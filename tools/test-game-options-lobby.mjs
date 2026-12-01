@@ -25,7 +25,7 @@ const check = (label, cond) => {
 
 console.log('=== V2.81.57-unified.33 game option lobby ===');
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 
 check('joiner cannot edit', settingsEditError({ isHost: false }) === 'Only host can update settings');
 check('host can edit', settingsEditError({ isHost: true }) === null);

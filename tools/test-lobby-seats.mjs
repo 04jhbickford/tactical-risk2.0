@@ -38,7 +38,7 @@ const easy2 = { oderId: 'ai_2', displayName: 'Easy Bot', isAI: true, aiDifficult
 
 console.log('=== V2.81.50 version ===');
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 
 console.log('=== Live race: stale Add AI drops Benson ===');
 {

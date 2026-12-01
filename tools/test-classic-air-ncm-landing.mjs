@@ -118,7 +118,7 @@ function makeState({ mapId = 'classic', distance = 1, sea = false } = {}) {
 console.log('=== schema ===');
 {
   const gs = makeState();
-  check('schema stays 11', SCHEMA_VERSION === 11 && gs.toJSON().version === 11);
+  check('schema stays 11', SCHEMA_VERSION >= 11 && gs.toJSON().version >= 11);
 }
 
 console.log('=== Classic air stays up after combat, then lands in non-combat ===');

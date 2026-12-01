@@ -3,12 +3,13 @@
 // multiplayer core (syncManager) can both import it without coupling UI code
 // into the sync path. Bump GAME_VERSION for every deployed change.
 
-export const GAME_VERSION = 'V2.81.57-unified.70';
+export const GAME_VERSION = 'V2.81.57-unified.71';
 
 // Schema version of the serialized game state (mirrors gameState.toJSON().version).
 // Bump only when the persisted state shape changes; a mismatch here is a harder
 // compatibility signal than the display version.
-export const SCHEMA_VERSION = 11;
+// 12: matchLog, lastIncomeRound, incomeHoldingsSnapshot, activeCombatSession.
+export const SCHEMA_VERSION = 12;
 
 // unified.15 → [15, 0]. unified.15.1 → [15, 1]. Absent suffix → null.
 export function unifiedReleaseParts(version) {
@@ -21,8 +22,8 @@ export function unifiedReleaseParts(version) {
 // only the first two numbers, and every unified.N display stamp is V2.81,
 // so the display stamp never prompts that tab. V2.82 is newer than V2.81.
 // The unified suffix is what this build compares. A newer doc
-// (V2.82-unified.71) prompts a stale unified.70 tab.
-// Our own write (V2.82-unified.70) does not. A V2.82-unified.69 doc does not.
+// (V2.82-unified.72) prompts a stale unified.71 tab.
+// Our own write (V2.82-unified.71) does not. A V2.82-unified.70 doc does not.
 // Older docs
 // (V2.82-unified.68 / .67 / .66 / .65 / .64 / .63 / .62 / .61 / .60 / .59 / .58 / .57 / .56 / .55 / .54 / .53 / .52 / .51 / .50 / .49 / .48 / .47 / .46 / .45 / .44 / .43 / .42 / .41 / .40 / .39 / .38 / .37 / .36 / .35 / .34 / .33 / .32 / .31 / .30 / .29 / .28 / .27 / .26 / .25 / .24 / .23 / .22 / .21 / .20.2 / .20.1 / .20 / .19) do not prompt this tab.
 // A non-zero unified patch is kept; a zero patch is omitted.

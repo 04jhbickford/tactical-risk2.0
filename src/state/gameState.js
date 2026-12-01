@@ -35,6 +35,7 @@ import { airCombatMoveMayOccupy, landOnlySeaAttackIllegal, moveSelectionProfile,
 import { aaShotTargets, applyAaRolls } from './aaFire.js';
 import { cascadeUndoIndexes } from './moveUndo.js';
 import { emitGameEvent, summarizeUnits } from '../multiplayer/gameEventLog.js';
+import { formatTurnPingSummary } from '../multiplayer/discordTurnPing.js';
 import { notePhaseSnapshot } from '../multiplayer/phaseSnapshot.js';
 import {
   absorbLedgerIds,
@@ -90,6 +91,7 @@ function cloneMoveHistory(rows) {
     const copy = { ...row };
     if (Array.isArray(row.units)) copy.units = row.units.map((unit) => ({ ...unit }));
     if (Array.isArray(row.shipIds)) copy.shipIds = row.shipIds.slice();
+    if (row.priorShipFlags) copy.priorShipFlags = JSON.parse(JSON.stringify(row.priorShipFlags));
     return copy;
   });
 }
@@ -298,6 +300,48 @@ export const LAND_BRIDGES = CLASSIC_LAND_BRIDGES;
 // never block.
 const BRIDGE_BLOCKING_SHIPS = new Set(['submarine', 'destroyer', 'cruiser', 'battleship', 'carrier']);
 
+// Panama canal. The map spells the eastern zone "Carribean". Both spellings
+// are the same gate. The two sea zones stay separate and adjacent; the hop
+// costs one naval movement and requires control of Panama.
+const PANAMA_CANAL_STEPS = Object.freeze([
+  Object.freeze(['Carribean Sea Zone', 'West Panama Sea Zone']),
+  Object.freeze(['Caribbean Sea Zone', 'West Panama Sea Zone']),
+]);
+
+function isPanamaCanalStep(from, to) {
+  return PANAMA_CANAL_STEPS.some(([a, b]) => (
+    (a === from && b === to) || (b === from && a === to)
+  ));
+}
+
+function snapshotMoveFlags(unit) {
+  if (!unit) return null;
+  const row = (list) => (Array.isArray(list) ? list.map((item) => ({
+    moved: !!item?.moved,
+    movementUsed: Number(item?.movementUsed) || 0,
+  })) : []);
+  return {
+    moved: !!unit.moved,
+    movementUsed: Number(unit.movementUsed) || 0,
+    cargo: row(unit.cargo),
+    aircraft: row(unit.aircraft),
+  };
+}
+
+function restoreMoveFlags(unit, snap) {
+  if (!unit) return;
+  const apply = (target, flags) => {
+    if (!target) return;
+    if (flags?.moved) target.moved = true;
+    else delete target.moved;
+    if (flags?.movementUsed) target.movementUsed = flags.movementUsed;
+    else delete target.movementUsed;
+  };
+  apply(unit, snap);
+  (unit.cargo || []).forEach((item, i) => apply(item, snap?.cargo?.[i]));
+  (unit.aircraft || []).forEach((item, i) => apply(item, snap?.aircraft?.[i]));
+}
+
 // Starting IPCs by player count for Risk mode
 export const STARTING_IPCS_BY_PLAYER_COUNT = {
   2: 35,
@@ -471,6 +515,14 @@ export class GameState {
     // Turn events for turn summary modal (multiplayer)
     // Tracks battles, territory captures, etc. for showing what happened during other players' turns
     this.turnEvents = [];
+    // Whole-match log in turn-ping shape, one section per player turn.
+    this.matchLog = [];
+    // playerId -> round already paid. Stops a mid-turn rules change paying twice.
+    this.lastIncomeRound = {};
+    // Ownership at the moment income was calculated for the current turn.
+    this.incomeHoldingsSnapshot = null;
+    // Conduct-combat round the desktop refresh should reopen.
+    this.activeCombatSession = null;
 
     // Build lookups
     this.territoryByName = {};
@@ -910,6 +962,8 @@ export class GameState {
     this.turnPhase = TURN_PHASES.DEVELOP_TECH;
     this.currentPlayerIndex = 0;
     this._initFriendlyTerritoriesAtTurnStart();
+    // Starting PUs are the opening bank. Do not add territory income on top.
+    this._seedOpeningIncomeGuard();
   }
 
   _initRiskMode(selectedPlayers, options = {}) {
@@ -1116,9 +1170,20 @@ export class GameState {
 
   // What Collect Income adds. omitTerritories drops those lands and
   // any continent that needed them. The preview and the payout share this.
-  incomePayout(playerId = this.currentPlayer?.id, { omitTerritories } = {}) {
+  incomePayout(playerId = this.currentPlayer?.id, { omitTerritories, owners } = {}) {
     if (!playerId) return { amount: 0, lines: [], capitalLost: false };
-    if (!this.canCollectIncome(playerId)) {
+    const useSnapshot = owners && typeof owners === 'object';
+    const ownerOf = (territory) => (useSnapshot ? (owners[territory] ?? null) : this.getOwner(territory));
+    const capitalTerritory = this.playerState[playerId]?.capitalTerritory;
+    const capitalHeld = !capitalTerritory || ownerOf(capitalTerritory) === playerId;
+    if (!useSnapshot && !this.canCollectIncome(playerId)) {
+      return {
+        amount: 0,
+        lines: [{ kind: 'capital', name: 'Capital lost', ipc: 0 }],
+        capitalLost: true,
+      };
+    }
+    if (useSnapshot && !capitalHeld) {
       return {
         amount: 0,
         lines: [{ kind: 'capital', name: 'Capital lost', ipc: 0 }],
@@ -1128,14 +1193,16 @@ export class GameState {
     const omit = omitTerritories instanceof Set
       ? omitTerritories
       : new Set(omitTerritories || []);
-    const capitalTerritory = this.playerState[playerId]?.capitalTerritory;
     const capitalIpc = capitalIpcValue(this.gameOptions);
     const override = nonCapitalIpcOverride(this.gameOptions);
     const lines = [];
     let income = 0;
 
-    for (const [territory, state] of Object.entries(this.territoryState || {})) {
-      if (state?.owner !== playerId || omit.has(territory)) continue;
+    const territories = useSnapshot
+      ? Object.keys(owners)
+      : Object.keys(this.territoryState || {});
+    for (const territory of territories) {
+      if (ownerOf(territory) !== playerId || omit.has(territory)) continue;
       if (territory === capitalTerritory) {
         income += capitalIpc;
         if (capitalIpc) lines.push({ kind: 'territory', name: territory, ipc: capitalIpc, capital: true });
@@ -1156,7 +1223,7 @@ export class GameState {
     }
 
     for (const continent of this.continents || []) {
-      if (!this._controlsContinent(playerId, continent.name, omit)) continue;
+      if (!this._controlsContinent(playerId, continent.name, omit, useSnapshot ? owners : null)) continue;
       const bonus = Number(continent.bonus) || 0;
       if (!bonus) continue;
       income += bonus;
@@ -1165,11 +1232,20 @@ export class GameState {
     return { amount: income, lines, capitalLost: false };
   }
 
-  _controlsContinent(playerId, continentName, omit) {
+  _controlsContinent(playerId, continentName, omit, owners = null) {
     const continent = (this.continents || []).find((c) => c.name === continentName);
     if (!continent) return false;
     const skip = omit instanceof Set ? omit : new Set();
-    return continent.territories.every((t) => !skip.has(t) && this.getOwner(t) === playerId);
+    const ownerOf = (territory) => (owners ? (owners[territory] ?? null) : this.getOwner(territory));
+    return continent.territories.every((t) => !skip.has(t) && ownerOf(t) === playerId);
+  }
+
+  _ownerSnapshot() {
+    const owners = {};
+    for (const [name, state] of Object.entries(this.territoryState || {})) {
+      owners[name] = state?.owner ?? null;
+    }
+    return owners;
   }
 
   // Preview collect-income IPCs. Does not mutate.
@@ -1535,6 +1611,8 @@ export class GameState {
         const connT = this.territoryByName[conn];
         // Only move to water territories
         if (!connT?.isWater) continue;
+        // Panama canal is one sea step, and only for the player who controls Panama.
+        if (!this.canalTransitAllowed(territory, conn, playerId)) continue;
 
         queue.push({
           territory: conn,
@@ -1748,9 +1826,11 @@ export class GameState {
   }
 
   // A blocked land bridge still exists for air. Land movement refuses a
-  // hop that is not already in the territory's own connection list, and
-  // only while an enemy warship sits in a sea zone that bridge crosses.
+  // hop that is not already in the territory's own connection list.
+  // An enemy warship in a sea zone that bridge crosses blocks it.
   // Own and allied ships never block. Transports never block.
+  // A submarine still blocks unless the crossing player has a destroyer
+  // in that zone. That destroyer does not clear any other enemy warship.
   landBridgeBlocks(t1Name, t2Name, playerId = this.currentPlayer?.id) {
     if (this.gameOptions?.landBridgeBlocking !== true) return false;
     if (!this.hasLandBridge(t1Name, t2Name)) return false;
@@ -1759,17 +1839,41 @@ export class GameState {
     const right = this.territoryByName?.[t2Name]?.connections || [];
     if (right.includes(t1Name)) return false;
     const defs = this._unitDefs || this.unitDefs || null;
+    return this.landBridgeSeaZones(t1Name, t2Name).some((zone) => (
+      this._enemyFleetBlocksLandBridge(zone, playerId, defs)
+    ));
+  }
+
+  // Enemy warships in the bridge's own sea zone block it. Transports never
+  // do. A submarine, including a submerged one, still blocks when other
+  // enemy warships are absent, unless the crossing player has a destroyer
+  // in that zone. That destroyer does not clear any other enemy warship.
+  _enemyFleetBlocksLandBridge(zone, playerId, defs) {
     const isWarship = (type) => type !== 'transport'
       && (defs?.[type] ? !!defs[type].isSea : BRIDGE_BLOCKING_SHIPS.has(type));
-    return this.landBridgeSeaZones(t1Name, t2Name).some((zone) => (
-      (this.units?.[zone] || []).some((unit) => (
-        isWarship(unit?.type)
-        && (Number(unit.quantity) || 0) > 0
-        && unit.owner
-        && unit.owner !== playerId
-        && !this.areAllies(playerId, unit.owner)
-      ))
+    const stacks = this.units?.[zone] || [];
+    const enemies = stacks.filter((unit) => (
+      isWarship(unit?.type)
+      && (Number(unit.quantity) || 0) > 0
+      && unit.owner
+      && unit.owner !== playerId
+      && !this.areAllies(playerId, unit.owner)
     ));
+    if (!enemies.length) return false;
+    const isSub = (unit) => unit?.type === 'submarine';
+    if (enemies.some((unit) => !isSub(unit))) return true;
+    const moverDestroyer = stacks.some((unit) => (
+      unit?.type === 'destroyer'
+      && unit.owner === playerId
+      && (Number(unit.quantity) || 0) > 0
+    ));
+    return !moverDestroyer;
+  }
+
+  // One movement. Uncontrolled transit is refused. Zones stay distinct.
+  canalTransitAllowed(from, to, playerId = this.currentPlayer?.id) {
+    if (!isPanamaCanalStep(from, to)) return true;
+    return !!playerId && this.getOwner('Panama') === playerId;
   }
 
   _stripDisabledUnitFamilies() {
@@ -2427,6 +2531,7 @@ export class GameState {
       this.phase = GAME_PHASES.PLAYING;
       this.turnPhase = TURN_PHASES.DEVELOP_TECH;
       this._initFriendlyTerritoriesAtTurnStart();
+      this._seedOpeningIncomeGuard();
       notePhaseSnapshot(this);
     } else {
       // Advance to the next player who still has units to place, skipping fully-deployed
@@ -3297,6 +3402,8 @@ export class GameState {
       this.conqueredThisTurn[player.id] = false;
     }
     this._clearMovedFlags();
+    // IPCs for the turn that is starting, before Develop Tech.
+    this.beginTurnIncome();
     this._notify();
     this.autoSave(); // Auto-save after each turn
     emitGameEvent('phase', {
@@ -3432,7 +3539,7 @@ export class GameState {
           }
         }
         landLooseAirIfLeavingAirPhase();
-        this._collectIncome();
+        // Income was paid at the start of this turn. Do not pay it again.
         // Auto-advance to next player
         this.nextTurn();
         return;
@@ -3598,6 +3705,10 @@ export class GameState {
     // Ship ids are a second write path and follow the same rule.
     if ((seaUnits.length > 0 || (options.shipIds && options.shipIds.length > 0)) && !toT?.isWater) {
       return { success: false, error: 'Naval units can only move to sea zones' };
+    }
+    if ((seaUnits.length > 0 || (options.shipIds && options.shipIds.length > 0))
+      && !this.canalTransitAllowed(fromTerritory, toTerritory, player.id)) {
+      return { success: false, error: 'Panama Canal requires control of Panama' };
     }
     if (seaUnits.length > 0) {
       // Get max sea movement range of units being moved
@@ -3805,6 +3916,7 @@ export class GameState {
 
     // Track which ship IDs were moved (for move history)
     const movedShipIds = [];
+    const priorShipFlags = {};
 
     // Handle moving specific ships by ID (carriers/transports with cargo)
     // IMPORTANT: Don't return early - continue to process unitsToMove as well
@@ -3818,6 +3930,7 @@ export class GameState {
         }
 
         const ship = fromUnits[shipIdx];
+        priorShipFlags[shipId] = snapshotMoveFlags(ship);
         const shipDef = unitDefs[ship.type];
         const maxMove = shipDef?.movement || 2;
         const movementUsed = ship.movementUsed || 0;
@@ -4204,6 +4317,7 @@ export class GameState {
       to: toTerritory,
       units: unitsToMove.map(u => ({ ...u })),
       shipIds: movedShipIds.length > 0 ? movedShipIds : undefined,
+      priorShipFlags: Object.keys(priorShipFlags).length ? priorShipFlags : undefined,
       player: player.id,
       captured, // Track if territory was captured for undo
       previousOwner: isEnemy ? toOwner : null,
@@ -4374,7 +4488,39 @@ export class GameState {
     return true;
   }
 
-  // Undo one listed row. Later moves stay until their own Undo is clicked.
+  // Amphibious unload plus the naval move that delivered those ships.
+  // Newest first so cargo is back aboard before the hulls return home.
+  _indexesForUndo(index) {
+    const history = this.moveHistory || [];
+    const move = history[index];
+    const lock = this.undoLockMoveCount || 0;
+    const picked = new Set([index]);
+    if (move?.isAmphibious) {
+      let expectTo = move.from;
+      let shipIds = new Set(move.transportId ? [move.transportId] : []);
+      for (let i = index - 1; i >= lock; i--) {
+        const earlier = history[i];
+        if (!earlier || earlier.player !== move.player || earlier.to !== expectTo) continue;
+        const earlierShips = earlier.shipIds || [];
+        const overlaps = shipIds.size
+          ? earlierShips.some((id) => shipIds.has(id))
+          : earlierShips.length > 0 || (earlier.units || []).some((unit) => (
+            unit.type === 'transport' || unit.type === 'carrier'
+          ));
+        if (!overlaps) continue;
+        picked.add(i);
+        if (earlierShips.length) shipIds = new Set([...shipIds, ...earlierShips]);
+        expectTo = earlier.from;
+      }
+    }
+    for (const i of cascadeUndoIndexes(history, index)) {
+      if (i === index || history[i]?.isAmphibious) picked.add(i);
+    }
+    return [...picked].sort((a, b) => b - a);
+  }
+
+  // Undo one listed row. An amphibious unload also undoes the fleet that
+  // carried it. Other later moves stay until their own Undo is clicked.
   undoMoveAt(index) {
     const blocked = this._movementUndoPhaseError();
     if (blocked) return blocked;
@@ -4389,7 +4535,7 @@ export class GameState {
     if (this._moveHasLaterContinuation(index) && !this._moveUnitsStillAtDestination(this.moveHistory[index])) {
       return { success: false, error: 'Undo the later move of these units first' };
     }
-    const order = [index];
+    const order = this._indexesForUndo(index);
     const player = this.currentPlayer;
     if (!player) return { success: false, error: 'No current player' };
     for (const i of order) {
@@ -4427,14 +4573,13 @@ export class GameState {
           }
         }
 
-        // Put cargo back on transport
+        // Put cargo back on the transport as one body per slot, the same
+        // shape loading uses, with no moved flag.
         if (transport) {
           transport.cargo = transport.cargo || [];
-          const existingCargo = transport.cargo.find(c => c.type === moveUnit.type);
-          if (existingCargo) {
-            existingCargo.quantity = (existingCargo.quantity || 1) + moveUnit.quantity;
-          } else {
-            transport.cargo.push({ type: moveUnit.type, quantity: moveUnit.quantity, owner: player.id });
+          const count = Math.max(1, Number(moveUnit.quantity) || 1);
+          for (let n = 0; n < count; n++) {
+            transport.cargo.push({ type: moveUnit.type, owner: player.id });
           }
         }
       }
@@ -4462,10 +4607,20 @@ export class GameState {
         const shipIdx = toUnits.findIndex(u => u.id === shipId);
         if (shipIdx >= 0) {
           const ship = toUnits.splice(shipIdx, 1)[0];
-          delete ship.moved;
-          // Reset movement counter - reduce by 1 for this undone move
-          if (ship.movementUsed) {
-            ship.movementUsed = Math.max(0, ship.movementUsed - 1);
+          const prior = lastMove.priorShipFlags?.[shipId];
+          if (prior) {
+            restoreMoveFlags(ship, prior);
+          } else {
+            delete ship.moved;
+            if (ship.movementUsed) {
+              ship.movementUsed = Math.max(0, ship.movementUsed - 1);
+            }
+            if (!ship.movementUsed) delete ship.movementUsed;
+            for (const item of [...(ship.cargo || []), ...(ship.aircraft || [])]) {
+              if (!item) continue;
+              delete item.moved;
+              delete item.movementUsed;
+            }
           }
           fromUnits.push(ship);
         }
@@ -6141,28 +6296,52 @@ export class GameState {
     });
   }
 
+  // The round play begins is already funded by starting IPCs.
+  _seedOpeningIncomeGuard() {
+    const round = Number(this.round) || 1;
+    if (!this.lastIncomeRound || typeof this.lastIncomeRound !== 'object') this.lastIncomeRound = {};
+    for (const player of this.players || []) {
+      if (player?.id) this.lastIncomeRound[player.id] = round;
+    }
+  }
+
+  // Pay this turn's income once, from the start-of-turn snapshot when one
+  // was taken. lastIncomeRound blocks a second payout in the same round.
+  beginTurnIncome() {
+    const player = this.currentPlayer;
+    if (!player || this.phase !== GAME_PHASES.PLAYING) return;
+    const round = Number(this.round) || 1;
+    if (this.lastIncomeRound?.[player.id] === round) return;
+    this.incomeHoldingsSnapshot = {
+      playerId: player.id,
+      round,
+      owners: this._ownerSnapshot(),
+    };
+    this._collectIncome({ owners: this.incomeHoldingsSnapshot.owners });
+  }
+
   // Collect income from territories
-  _collectIncome() {
+  _collectIncome({ owners = null } = {}) {
     const player = this.currentPlayer;
     if (!player) return;
+    const round = Number(this.round) || 1;
+    if (!this.lastIncomeRound || typeof this.lastIncomeRound !== 'object') this.lastIncomeRound = {};
+    if (this.lastIncomeRound[player.id] === round) return;
 
-    // Repair damaged battleships at turn end (A&A Anniversary rule)
+    // Repair damaged battleships when income is paid.
     this._repairPlayerBattleships(player.id);
 
-    // Cannot collect income if capital is captured
-    if (!this.canCollectIncome(player.id)) {
-      return;
+    const income = this.incomePayout(player.id, owners ? { owners } : {}).amount;
+    if (income > 0 && this.playerState[player.id]) {
+      const ipcBefore = ipcMapFromState(this);
+      this.playerState[player.id].ipcs += income;
+      this._emitLedger('ui', {
+        playerId: player.id,
+        ipcBefore,
+        payload: { action: 'collectIncome', ipcDelta: income },
+      });
     }
-
-    const income = this.incomePayout(player.id).amount;
-
-    const ipcBefore = ipcMapFromState(this);
-    this.playerState[player.id].ipcs += income;
-    this._emitLedger('ui', {
-      playerId: player.id,
-      ipcBefore,
-      payload: { action: 'collectIncome', ipcDelta: income },
-    });
+    this.lastIncomeRound[player.id] = round;
   }
 
   _clearMovedFlags() {
@@ -6643,6 +6822,8 @@ export class GameState {
     this.turnEvents.push({
       type: 'combat',
       playerId: attackerId,
+      round: this.round,
+      turnOwnerId: this.currentPlayer?.id || attackerId,
       timestamp: Date.now(),
       territory: result.territory ?? null,
       attacker: result.attacker ?? null,
@@ -6659,6 +6840,41 @@ export class GameState {
         victimIpcsAfter: Number(result.victimIpcsAfter) || 0,
       } : {}),
     });
+    this._rebuildMatchLog();
+  }
+
+  // One collapsible section per player turn, in the turn-ping line shape.
+  _rebuildMatchLog() {
+    const groups = new Map();
+    for (const ev of this.turnEvents || []) {
+      if (!ev || ev.undone === true) continue;
+      if (ev.type !== 'combat' && ev.type !== 'territory_captured') continue;
+      const round = Number(ev.round) || 1;
+      const playerId = ev.turnOwnerId || ev.attackerId || ev.playerId || ev.toPlayer || '';
+      if (!playerId) continue;
+      const key = `${round}:${playerId}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          round,
+          playerId,
+          playerName: this._playerLabel(playerId) || playerId,
+          events: [],
+        });
+      }
+      groups.get(key).events.push(ev);
+    }
+    this.matchLog = [...groups.values()].map((group) => ({
+      key: group.key,
+      round: group.round,
+      playerId: group.playerId,
+      playerName: group.playerName,
+      lines: formatTurnPingSummary(group.events, {
+        actorId: group.playerId,
+        players: this.players || [],
+      }).split('\n'),
+    }));
+    return this.matchLog;
   }
 
   // Get combat log for display
@@ -6678,11 +6894,14 @@ export class GameState {
     this.turnEvents.push({
       type: 'territory_captured',
       playerId: toPlayer,
+      round: this.round,
+      turnOwnerId: this.currentPlayer?.id || toPlayer,
       timestamp: Date.now(),
       territory,
       fromPlayer,
       toPlayer
     });
+    this._rebuildMatchLog();
   }
 
   // Get turn events since a given index
@@ -8173,7 +8392,7 @@ export class GameState {
 
   toJSON() {
     return omitUndefinedDeep({
-      version: 11, // v11: Added turn events for turn summary modal
+      version: 12, // v12: match log, turn-start income guard, combat session
       // Additive (no schema bump). Missing on old saves loads as classic.
       mapId: this.mapId || CLASSIC_MAP_ID,
       gameMode: this.gameMode,
@@ -8226,6 +8445,16 @@ export class GameState {
       factoriesAtTurnStart: Array.from(this.factoriesAtTurnStart || []),
       // v11: Turn events for turn summary modal (multiplayer)
       turnEvents: this.turnEvents,
+      // v12: whole-match log, income guard, and the open combat round.
+      matchLog: (this.matchLog || []).map((section) => ({
+        ...section,
+        lines: Array.isArray(section?.lines) ? section.lines.slice() : [],
+      })),
+      lastIncomeRound: { ...(this.lastIncomeRound || {}) },
+      incomeHoldingsSnapshot: this.incomeHoldingsSnapshot || null,
+      activeCombatSession: this.activeCombatSession
+        ? { ...this.activeCombatSession }
+        : null,
       // Additive (no schema bump): last ~40 AA/combat dice + force snapshots.
       combatTelemetry: (this.combatTelemetry || []).map((entry) => ({ ...entry })),
       // Additive config (no schema bump): AI-when-unattended policy (Bug 2).
@@ -8379,6 +8608,29 @@ export class GameState {
 
     // v11: Restore turn events for turn summary modal
     this.turnEvents = data.turnEvents || [];
+    this.matchLog = Array.isArray(data.matchLog)
+      ? data.matchLog.map((section) => ({
+        ...section,
+        lines: Array.isArray(section?.lines) ? section.lines.slice() : [],
+      }))
+      : [];
+    if (!this.matchLog.length && this.turnEvents.length) this._rebuildMatchLog();
+    if (data.lastIncomeRound && typeof data.lastIncomeRound === 'object' && !Array.isArray(data.lastIncomeRound)) {
+      this.lastIncomeRound = { ...data.lastIncomeRound };
+    } else if (this.phase === GAME_PHASES.PLAYING && this.players?.[this.currentPlayerIndex]?.id) {
+      // An in-progress game from before turn-start income must not be paid
+      // again for the turn it is already in.
+      const id = this.players[this.currentPlayerIndex].id;
+      this.lastIncomeRound = { [id]: Number(this.round) || 1 };
+    } else {
+      this.lastIncomeRound = {};
+    }
+    this.incomeHoldingsSnapshot = data.incomeHoldingsSnapshot && typeof data.incomeHoldingsSnapshot === 'object'
+      ? data.incomeHoldingsSnapshot
+      : null;
+    this.activeCombatSession = data.activeCombatSession && typeof data.activeCombatSession === 'object'
+      ? { ...data.activeCombatSession }
+      : null;
     this.combatTelemetry = Array.isArray(data.combatTelemetry)
       ? data.combatTelemetry.map((entry) => ({ ...entry }))
       : [];
@@ -8476,6 +8728,33 @@ export class GameState {
       };
       input.click();
     });
+  }
+
+  setActiveCombatSession(session) {
+    if (!session) {
+      this.activeCombatSession = null;
+    } else {
+      const copy = {
+        territory: session.territory || null,
+        combatRound: Number(session.combatRound) || 1,
+        phase: session.phase || 'ready',
+        pendingAttackerCasualties: Number(session.pendingAttackerCasualties) || 0,
+        pendingDefenderCasualties: Number(session.pendingDefenderCasualties) || 0,
+        aaFired: !!session.aaFired,
+        bombardmentFired: !!session.bombardmentFired,
+        submarineFirstStrikeFired: !!session.submarineFirstStrikeFired,
+        attackerSubmergedSubs: Number(session.attackerSubmergedSubs) || 0,
+        defenderSubmergedSubs: Number(session.defenderSubmergedSubs) || 0,
+      };
+      if (session.selectedAttackerCasualties) {
+        copy.selectedAttackerCasualties = { ...session.selectedAttackerCasualties };
+      }
+      if (session.selectedDefenderCasualties) {
+        copy.selectedDefenderCasualties = { ...session.selectedDefenderCasualties };
+      }
+      this.activeCombatSession = copy;
+    }
+    if (!this._suppressPersist && !this.isMultiplayer) this.autoSave();
   }
 
   // Auto-save to localStorage for pass-and-play

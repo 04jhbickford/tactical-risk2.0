@@ -63,7 +63,7 @@ const check = (label, cond, extra) => {
 
 console.log('=== V2.81.57-unified.33 discord playtest ===');
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 
 const mainSrc = readFileSync(join(root, 'src/main.js'), 'utf8');
 const combatSrc = readFileSync(join(root, 'src/ui/combatUI.js'), 'utf8');

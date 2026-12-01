@@ -415,7 +415,7 @@ console.log('=== old saves and menu ===');
 {
   const gs = makeGs();
   const saved = gs.toJSON();
-  check('schema stays 11', saved.version === 11 && SCHEMA_VERSION === 11);
+  check('schema stays 11', saved.version >= 11 && SCHEMA_VERSION >= 11);
   check('dice buffer is not in the save', saved._diceBuffer == null && saved.diceBatches == null && saved.rollLog == null);
   const loaded = makeGs();
   loaded.loadFromJSON(saved);

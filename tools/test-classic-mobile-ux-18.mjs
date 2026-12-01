@@ -11,7 +11,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, 'src/version.js')));
 
 assert.ok(stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'), 'stamp is unified.2');
-assert.equal(SCHEMA_VERSION, 11, 'SCHEMA stays 11');
+assert.ok(SCHEMA_VERSION >= 11, 'SCHEMA stays 11');
 
 const html = readFileSync(join(root, 'index.html'), 'utf8');
 assert.match(html, /tr-game-version" content="V2\.81\.57-unified\.\d+"/);

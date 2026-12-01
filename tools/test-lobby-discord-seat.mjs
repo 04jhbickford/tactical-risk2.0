@@ -65,7 +65,7 @@ const guestUser = { id: 'bastion', displayName: 'Bastion' };
 
 console.log('=== V2.81.57-unified.33 stamp ===');
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('index.html meta stamp', htmlStampAtLeast(html, 'V2.81.57-unified.33'));

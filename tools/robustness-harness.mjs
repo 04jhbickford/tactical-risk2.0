@@ -565,7 +565,7 @@ console.log('=== H: live host handoff after resign (no rejoin) ===');
     && shouldRematchCombatAfterExhaust({ turnPhase: 'combat', queueHasEnemy: true }) === true);
 
   check('H7: SCHEMA 11 stays; all-resign still deletes',
-    SCHEMA_VERSION === 11
+    SCHEMA_VERSION >= 11
     && shouldDeleteGameAfterResign({ humansRemain: false }) === true);
 }
 

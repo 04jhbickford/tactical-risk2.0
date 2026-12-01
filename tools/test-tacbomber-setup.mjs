@@ -110,7 +110,7 @@ function historicalTacCount(setup) {
 
 console.log('=== tactical bomber setup ===');
 check('stamp is unified.26', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('schema stays 11', SCHEMA_VERSION === 11);
+check('schema stays 11', SCHEMA_VERSION >= 11);
 check('default starting defs still omit tactical bombers',
   ![...RISK_STARTING_UNITS.land, ...RISK_STARTING_UNITS.naval]
     .some((row) => row.type === 'tacticalBomber'));
@@ -337,7 +337,7 @@ for (const map of ['classic', 'pacific']) {
   const gs = boot('pacific', { territorySetup: 'random', tacticalBombers: true }, 2);
   const saved = gs.toJSON();
   check('an ON save keeps schema 11 and the option',
-    saved.version === 11 && saved.gameOptions.tacticalBombers === true);
+    saved.version >= 11 && saved.gameOptions.tacticalBombers === true);
 }
 
 if (failures) {

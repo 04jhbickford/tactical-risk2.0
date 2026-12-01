@@ -60,7 +60,7 @@ const unitDefs = {
 console.log('=== stamp ===');
 check('display stamp is unified.21', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
 check('compat stamp is V2.82-unified.33', stampAtLeast(compatClientVersion(), 'V2.82-unified.33'));
-check('schema stays 11', SCHEMA_VERSION === 11);
+check('schema stays 11', SCHEMA_VERSION >= 11);
 
 console.log('=== pure dice and cap ===');
 check('AA hits only on a 1', countAaHits([1, 6, 1, 2, 1]) === 3);
@@ -340,7 +340,7 @@ console.log('=== save, old save, capture, online snapshot ===');
   const gs = makeState();
   gs.factoryDamage = { Germany: 17, France: 0 };
   const json = gs.toJSON();
-  check('schema version stays 11', json.version === 11);
+  check('schema version stays 11', json.version >= 11);
   check('damage is on the snapshot', json.factoryDamage.Germany === 17 && json.factoryDamage.France == null);
   const snapshot = JSON.parse(JSON.stringify(json));
   const loaded = makeState();

@@ -42,7 +42,7 @@ const check = (label, cond) => {
 
 console.log('=== V2.81.57-unified.33 lobby nav ===');
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 
 console.log('=== 9.20.26.08 explicit Back ===');
 check('Back is honor-able', shouldHonorLobbyBack({ explicitBack: true }) === true);

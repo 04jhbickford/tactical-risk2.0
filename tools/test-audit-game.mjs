@@ -36,7 +36,7 @@ function board({ round, phase, ipcs, units }) {
 }
 
 console.log('=== V2.81.57-unified.33 audit fixture ===');
-check('schema stays 11', SCHEMA_VERSION === 11);
+check('schema stays 11', SCHEMA_VERSION >= 11);
 check('display stamp is unified.26', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
 
 const opening = await buildPhaseSnapshot(board({

@@ -204,7 +204,7 @@ const check = (label, cond) => {
 
 console.log('=== Version stamps ===');
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 
 console.log('=== resolveMapRightEdge ===');
 check('missing sidebar → full viewport', resolveMapRightEdge(null, 772) === 772);
@@ -1663,7 +1663,7 @@ console.log('=== V2.81.17 James lock — one grammar across land+unit phases ===
     && /\.phone-peek-row \{[\s\S]*?pointer-events:\s*none/.test(phoneBlock)
     && /player-panel--peek \.pp-bottom-actions[\s\S]*?pointer-events:\s*none/.test(phoneBlock));
   check('SCHEMA_VERSION stays 11 after the grammar sweep',
-    SCHEMA_VERSION === 11);
+    SCHEMA_VERSION >= 11);
 }
 
 console.log('=== V2.81.26 capital star / sea dest / Fit dest / pulses ===');

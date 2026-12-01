@@ -13,6 +13,9 @@ export function moveContinues(later, earlier) {
   if (types.size && laterTypes.some((t) => types.has(t))) return true;
   const ships = new Set(earlier.shipIds || []);
   if ((later.shipIds || []).some((id) => ships.has(id))) return true;
+  // An amphibious unload continues the naval move that delivered its transport.
+  if (later.isAmphibious && later.transportId && ships.has(later.transportId)) return true;
+  if (later.isAmphibious && types.has('transport')) return true;
   if (!types.size && !(earlier.shipIds || []).length && !laterTypes.length && !(later.shipIds || []).length) {
     return true;
   }

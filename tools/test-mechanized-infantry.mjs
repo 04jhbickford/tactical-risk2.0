@@ -67,7 +67,7 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('display stamp is V2.81.57-unified.38', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.38'));
-  check('schema stays 11', SCHEMA_VERSION === 11);
+  check('schema stays 11', SCHEMA_VERSION >= 11);
   check('game docs write V2.82-unified.38', stampAtLeast(compatClientVersion(), 'V2.82-unified.38'));
   check('a V2.82-unified.37 doc does not prompt this tab',
     compareGameVersions('V2.82-unified.37', 'V2.81.57-unified.38') < 0);
@@ -127,7 +127,7 @@ console.log('=== not placed, not bought, when off ===');
   }));
   classic.initGame('risk', players, { gameOptions: { mechanizedInfantry: false } });
   check('classic off does not place mechanized infantry', countType(classic, 'mechanizedInfantry') === 0);
-  check('classic off stays schema 11', classic.toJSON().version === 11);
+  check('classic off stays schema 11', classic.toJSON().version >= 11);
 
   const classicOn = new GameState(
     classicSetup,

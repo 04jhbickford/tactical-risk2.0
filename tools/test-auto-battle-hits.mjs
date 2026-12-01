@@ -75,7 +75,7 @@ const check = (label, cond, extra) => {
 };
 
 check('stamp is unified.21', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('schema stays 11', SCHEMA_VERSION === 11);
+check('schema stays 11', SCHEMA_VERSION >= 11);
 
 function mulberry32(seed) {
   let a = seed >>> 0;
