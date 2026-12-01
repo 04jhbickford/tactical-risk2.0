@@ -87,6 +87,7 @@ function paintGameStamp() {
 paintGameStamp();
 import { ContinentPanel } from './ui/continentPanel.js';
 import { GameState, GAME_PHASES, TURN_PHASES, shouldShowPurchase } from './state/gameState.js';
+import { shouldResumeLocalDesktopSave } from './state/localDesktopResume.js';
 import { ncmAirWarningCopy, shouldPromptNcmAirWarning } from './state/ncmAirCheck.js';
 import { confirmNcmAirWarning } from './ui/ncmAirWarning.js';
 import { moveUnitsWithRaidPrompt, presentStrategicRaid } from './ui/raidPrompt.js';
@@ -97,6 +98,7 @@ import { AIController } from './ai/aiController.js';
 import { normalizeAiDifficulty } from './ai/difficulty.js';
 import { normalizeAiSpecialization } from './ai/specialization.js';
 import { ActionLog } from './ui/actionLog.js';
+import { MatchLogPanel } from './ui/matchLogPanel.js';
 import { BugTracker } from './ui/bugTracker.js';
 import { AirLandingUI } from './ui/airLandingUI.js';
 import { RocketUI } from './ui/rocketUI.js';
@@ -562,6 +564,7 @@ async function init() {
 
   // Action Log (game event log)
   const actionLog = new ActionLog();
+  const matchLogPanel = new MatchLogPanel();
 
   // Rules Panel
   const rulesPanel = new RulesPanel();
@@ -2383,6 +2386,8 @@ async function init() {
     });
     actionLog.show();
     actionLog.logTurnStart(gameState.currentPlayer, gameState.round);
+    matchLogPanel.setGameState(gameState);
+    matchLogPanel.show();
 
     // Continent Panel (includes Risk cards)
     continentPanel.setUnitDefs(unitDefs);
@@ -2724,6 +2729,11 @@ async function init() {
 
     // Wire up all game components
     wireUpGameComponents();
+    if (gameState.phase === GAME_PHASES.PLAYING
+      && gameState.turnPhase === TURN_PHASES.COMBAT
+      && (gameState.combatQueue || []).length > 0) {
+      combatUI.showNextCombat();
+    }
 
     // Start with map overview - no auto-pan
     camera.dirty = true;
@@ -2772,6 +2782,25 @@ async function init() {
       && !!(lastAtBoot?.gameId || lastAtBoot?.lobbyCode)
     )
   );
+  let resumedLocalDesktop = false;
+  if (!bootResume) {
+    const localSave = GameState.loadAutoSave();
+    if (shouldResumeLocalDesktopSave({
+      width: bootWidth,
+      save: localSave,
+      onlineMatch: !!(bootLast?.gameId || bootLast?.lobbyCode),
+    })) {
+      resumedLocalDesktop = true;
+      lobby.hide();
+      reportStartupStatus('Restoring saved game…', 80);
+      try {
+        await lobby.onStart(null, null, { loadFromSave: localSave });
+      } catch (err) {
+        console.warn('[Main] Local desktop resume failed', err);
+        resumedLocalDesktop = false;
+      }
+    }
+  }
   if (bootResume) {
     lobby.hide();
     reportStartupStatus('Rejoining match…', 70);
@@ -2781,9 +2810,11 @@ async function init() {
       reportStartupStatus('Ready', 92);
       dismissStartupLoader();
     }
-  } else {
+  } else if (!resumedLocalDesktop) {
     reportStartupStatus('Home ready', 100);
     await openHomeAfterSplash();
+    dismissStartupLoader();
+  } else {
     dismissStartupLoader();
   }
 

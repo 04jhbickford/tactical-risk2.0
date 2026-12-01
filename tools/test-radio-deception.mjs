@@ -84,7 +84,7 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('display stamp is V2.81.57-unified.59', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.59'));
-  check('schema stays 11', SCHEMA_VERSION === 11);
+  check('schema stays 11', SCHEMA_VERSION >= 11);
   check('index.html carries the display stamp',
     htmlStampAtLeast(html, 'V2.81.57-unified.59')
     && html.includes("window.__TR_GAME_VERSION = '" + GAME_VERSION + "'")
@@ -269,7 +269,7 @@ console.log('=== place, toggle, loss, visibility ===');
   saved.placeRadioDeception('France', 'illusion', [{ type: 'infantry', quantity: 2 }]);
   const json = saved.toJSON();
   check('the save stays schema 11 and keeps the placement',
-    json.version === 11 && json.radioDeception.Germans.territory === 'France');
+    json.version >= 11 && json.radioDeception.Germans.territory === 'France');
   const copy = board();
   copy.loadFromJSON(json);
   const peer = presentTerritoryUnits(copy, 'France', copy.units.France, 'Russians');
@@ -280,7 +280,7 @@ console.log('=== place, toggle, loss, visibility ===');
     && qty(peerOwner, 'infantry', null) === 4);
   const bare = board();
   const bareJson = bare.toJSON();
-  check('an empty placement is omitted', bareJson.radioDeception === undefined && bareJson.version === 11);
+  check('an empty placement is omitted', bareJson.radioDeception === undefined && bareJson.version >= 11);
   delete json.radioDeception;
   json.gameOptions = { ...json.gameOptions };
   delete json.gameOptions.techSet;

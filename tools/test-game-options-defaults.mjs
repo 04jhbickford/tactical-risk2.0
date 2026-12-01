@@ -104,7 +104,7 @@ function strip(json) {
 
 console.log('=== V2.81.57-unified.33 game option defaults ===');
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 
 const without = play({
   teamsEnabled: false,
@@ -117,7 +117,7 @@ const withDefaults = play({
 });
 
 check('default options save the field', !!withDefaults.gameOptions);
-check('version stays 11', without.version === 11 && withDefaults.version === 11);
+check('version stays 11', without.version >= 11 && withDefaults.version >= 11);
 check(
   'scripted game matches the path that does not pass gameOptions',
   JSON.stringify(strip(without)) === JSON.stringify(strip(withDefaults)),

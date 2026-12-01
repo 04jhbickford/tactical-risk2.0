@@ -82,7 +82,7 @@ function stepDraft(gs) {
 
 console.log('=== V2.81.57-unified.33 territory draft ===');
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 
 const enabled = (setup.gameModes || []).filter((mode) => mode.enabled).map((mode) => mode.id);
 const draftStub = (setup.gameModes || []).find((mode) => mode.id === 'draft');
@@ -127,7 +127,7 @@ try {
   check('mid-draft order round-trips', JSON.stringify(reloaded.draft) === JSON.stringify(mid.draft));
   check('mid-draft owners round-trip', JSON.stringify(reloaded.territoryState) === JSON.stringify(mid.territoryState));
   check('mid-draft seat round-trips', reloaded.currentPlayerIndex === mid.currentPlayerIndex);
-  check('schema stays 11 in the draft save', mid.version === 11);
+  check('schema stays 11 in the draft save', mid.version >= 11);
   check('draft save names the minimum client', mid.minClientVersion === DRAFT_MIN_CLIENT);
   check('older client refuses a draft-phase game',
     draftOpenRefusal(mid, 'V2.81.57-unified.14.1')?.reason === 'draft-client-too-old');

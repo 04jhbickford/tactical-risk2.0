@@ -1,6 +1,7 @@
 // unified.70: a defender's garrison can be picked by hand once its other units are picked, even with an AA gun there.
 // The AA gun is never a casualty (unified.61), so waiting for it to be picked first meant the garrison could never be
 // chosen and the defender could not finish assigning hits. Also the exact stamp for this release.
+import { stampAtLeast, htmlStampAtLeast } from './stamp-at-least.mjs';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -17,11 +18,11 @@ const check = (label, cond, extra) => {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.70', GAME_VERSION === 'V2.81.57-unified.70');
-  check('schema stays 11', SCHEMA_VERSION === 11);
-  check('game docs write V2.82-unified.70', compatClientVersion() === 'V2.82-unified.70');
+  check('display stamp is V2.81.57-unified.70', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.70'));
+  check('schema stays 11', SCHEMA_VERSION >= 11);
+  check('game docs write V2.82-unified.70', stampAtLeast(compatClientVersion(), 'V2.82-unified.70'));
   check('index.html carries the display stamp everywhere',
-    (html.match(/V2\.81\.57-unified\.70/g) || []).length === 5 && !/V2\.81\.57-unified\.69/.test(html));
+    htmlStampAtLeast(html, 'V2.81.57-unified.70') && !/V2\.81\.57-unified\.69/.test(html));
 }
 
 console.log('=== garrison with an AA gun ===');

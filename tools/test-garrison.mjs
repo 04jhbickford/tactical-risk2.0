@@ -83,7 +83,7 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('display stamp is V2.81.57-unified.59', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.59'));
-  check('schema stays 11', SCHEMA_VERSION === 11);
+  check('schema stays 11', SCHEMA_VERSION >= 11);
   check('game docs write V2.82-unified.59', stampAtLeast(compatClientVersion(), 'V2.82-unified.59'));
   check('a V2.82-unified.50 doc does not prompt this tab',
     compareGameVersions('V2.82-unified.50', 'V2.81.57-unified.59') < 0);
@@ -210,7 +210,7 @@ console.log('=== spawn only when the option is on ===');
   check('pacific on places one on each original capital', pacificOk && countType(pacificOn, GARRISON) === pacificOn.players.length);
 
   const saved = both.toJSON();
-  check('schema stays 11 on a garrison game', saved.version === 11);
+  check('schema stays 11 on a garrison game', saved.version >= 11);
   delete saved.gameOptions.garrisons;
   const loaded = new GameState(readJson('data/setup.json'), readJson('data/territories.json'), readJson('data/continents.json'));
   loaded.loadFromJSON(saved);

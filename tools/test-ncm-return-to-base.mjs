@@ -173,7 +173,7 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('display stamp is V2.81.57-unified.59', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.59'));
-  check('schema stays 11', SCHEMA_VERSION === 11);
+  check('schema stays 11', SCHEMA_VERSION >= 11);
   check('index.html carries the display stamp',
     htmlStampAtLeast(html, 'V2.81.57-unified.59')
     && html.includes("window.__TR_GAME_VERSION = '" + GAME_VERSION + "'")

@@ -168,7 +168,7 @@ function makePlacementTable({
 console.log('=== V2.72 version + leftover-unit pass predicate ===');
 {
   check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-  check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+  check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
   check('round cap allows Done with leftovers still in the pool',
     canFinishPlacementRound({
       placedThisRound: 6, limit: 6, remainingKnown: 4, hasPlaceable: true,

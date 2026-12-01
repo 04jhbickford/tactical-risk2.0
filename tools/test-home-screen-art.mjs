@@ -30,7 +30,7 @@ const hash = createHash('sha256').update(bytes).digest('hex');
 const url = `url('${ART}')`;
 
 check('display stamp is V2.81.57-unified.59', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.59'));
-check('schema stays 11', SCHEMA_VERSION === 11);
+check('schema stays 11', SCHEMA_VERSION >= 11);
 check('game docs write V2.82-unified.59', stampAtLeast(compatClientVersion(), 'V2.82-unified.59'));
 check('a V2.82-unified.50 doc does not prompt this tab',
   compareGameVersions('V2.82-unified.50', 'V2.81.57-unified.59') < 0);

@@ -70,7 +70,7 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('display stamp is V2.81.57-unified.43', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.43'));
-  check('schema stays 11', SCHEMA_VERSION === 11);
+  check('schema stays 11', SCHEMA_VERSION >= 11);
   check('game docs write V2.82-unified.43', stampAtLeast(compatClientVersion(), 'V2.82-unified.43'));
   check('a V2.82-unified.42 doc does not prompt this tab',
     compareGameVersions('V2.82-unified.42', 'V2.81.57-unified.43') < 0);

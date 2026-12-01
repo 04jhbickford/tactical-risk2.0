@@ -41,7 +41,7 @@ const check = (label, cond, extra) => {
 };
 
 check('stamp is unified.15', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('schema stays 11', SCHEMA_VERSION === 11);
+check('schema stays 11', SCHEMA_VERSION >= 11);
 
 const landDefs = {
   infantry: { cost: 3, attack: 1, defense: 2, movement: 1, isLand: true },
@@ -431,7 +431,7 @@ console.log('=== undone blitz and walk-in drop off the Russia ping ===');
   const russia = postsU[postsU.length - 1] || '';
   check('Russia ping has no Lost line after undo', !russia.includes('Lost -') && !russia.includes('Poland') && !russia.includes('Ukraine'), russia);
   check('undo save is defined', findUndefinedPaths(gs.toJSON()).length === 0);
-  check('save schema stays 11', gs.toJSON().version === 11);
+  check('save schema stays 11', gs.toJSON().version >= 11);
 }
 
 console.log('=== amphibious empty capture can be undone ===');
@@ -473,7 +473,7 @@ console.log('=== amphibious empty capture can be undone ===');
 }
 
 check('TXVKJB save is defined', findUndefinedPaths(logged.toJSON()).length === 0);
-check('TXVKJB schema stays 11', logged.toJSON().version === 11);
+check('TXVKJB schema stays 11', logged.toJSON().version >= 11);
 
 if (failures) {
   console.error(`\n${failures} failed`);

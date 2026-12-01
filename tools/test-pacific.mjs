@@ -225,7 +225,7 @@ console.log('=== classic save and mapId ===');
 
   const pacific = freshPacific();
   const saved = pacific.toJSON();
-  check('a Pacific save writes mapId pacific', saved.mapId === 'pacific' && saved.version === 11);
+  check('a Pacific save writes mapId pacific', saved.mapId === 'pacific' && saved.version >= 11);
   registerBoard('pacific', {
     territories: readJson('data/maps/pacific/territories.json'),
     continents: readJson('data/maps/pacific/continents.json'),

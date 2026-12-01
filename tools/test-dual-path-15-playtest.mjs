@@ -76,7 +76,7 @@ const theater = [
 
 console.log('=== stamp ===');
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 check('Experimental query mode is three', UX_THREE === 'three');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');

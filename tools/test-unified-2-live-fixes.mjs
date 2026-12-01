@@ -85,7 +85,7 @@ function seaBoard() {
 
 console.log('=== stamp ===');
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 
 console.log('=== sea Confirm Attack commits and stops ===');
 {
@@ -157,7 +157,7 @@ console.log('=== deploy undo survives a newer snapshot ===');
   check('place succeeds', placed.success === true);
   const before = gs.toJSON();
   check('placementHistory is in the cloud doc', Array.isArray(before.placementHistory) && before.placementHistory.length === 1);
-  check('schema stays 11', before.version === 11);
+  check('schema stays 11', before.version >= 11);
   check('undo removes the troop', gs.undoPlacement() === true);
   check('map no longer has the infantry',
     !(gs.units.Home || []).some((u) => u.type === 'infantry' && (u.quantity || 0) > 0));

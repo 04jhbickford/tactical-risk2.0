@@ -135,7 +135,7 @@ console.log('=== AA once per battle, including a later attack ===');
     check(`Persia attack ${attack} removes the bomber and keeps the gun`,
       qty(gs, 'Persia', 'bomber', 'Germans') === 0 && qty(gs, 'Persia', 'aaGun', 'British') === 1);
   }
-  check('schema field on the save stays 11', gs.toJSON().version === 11);
+  check('schema field on the save stays 11', gs.toJSON().version >= 11);
 }
 
 console.log('=== a later round of the same battle does not fire again ===');

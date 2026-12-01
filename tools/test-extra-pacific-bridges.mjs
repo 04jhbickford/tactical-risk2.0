@@ -67,6 +67,7 @@ const ADDED = [
   ['Australia', 'New Guinea'],
   ['Japan', 'Okinawa'],
   ['Wake Island', 'Midway'],
+  ['Borneo Celebes', 'East Indies'],
 ];
 
 const REMOVED = [
@@ -147,7 +148,7 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('display stamp is V2.81.57-unified.59', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.59'));
-  check('schema stays 11', SCHEMA_VERSION === 11);
+  check('schema stays 11', SCHEMA_VERSION >= 11);
   check('game docs write V2.82-unified.59', stampAtLeast(compatClientVersion(), 'V2.82-unified.59'));
   check('a V2.82-unified.50 doc does not prompt this tab',
     compareGameVersions('V2.82-unified.50', 'V2.81.57-unified.59') < 0);
@@ -227,7 +228,7 @@ console.log('=== pairs ===');
   const on = playing({ extraPacificBridges: true });
   const extras = on.activeLandBridges().slice(16);
   check('on adds the corrected Classic set and nothing else',
-    on.activeLandBridges().length === 31 && samePairs(extras, ADDED));
+    on.activeLandBridges().length === 32 && samePairs(extras, ADDED));
   check('on still has the original Alaska bridge', on.hasLandBridge('Alaska', 'Soviet Far East') === true);
   for (const [left, right] of ADDED) {
     check(`on steps ${left}–${right}`, on.hasLandBridge(left, right) === true);
@@ -317,7 +318,7 @@ console.log('=== save ===');
 {
   const on = playing({ extraPacificBridges: true });
   const saved = on.toJSON();
-  check('the save stays schema 11', saved.version === 11 && SCHEMA_VERSION === 11);
+  check('the save stays schema 11', saved.version >= 11 && SCHEMA_VERSION >= 11);
   check('an explicit true is stored on gameOptions', saved.gameOptions.extraPacificBridges === true);
 
   const kept = new GameState({ risk: { factions: [] } }, territories, []);

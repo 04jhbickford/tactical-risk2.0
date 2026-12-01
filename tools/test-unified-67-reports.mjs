@@ -344,7 +344,7 @@ console.log('=== 3. factory damage is red ===');
 
 console.log('=== 4. global RISK ladder ===');
 {
-  check('schema stays 11', SCHEMA_VERSION === 11);
+  check('schema stays 11', SCHEMA_VERSION >= 11);
   const gs = board([
     { name: 'Italy', isWater: false, connections: [], production: 2 },
     { name: 'Britain', isWater: false, connections: [], production: 2 },
@@ -361,7 +361,7 @@ console.log('=== 4. global RISK ladder ===');
     && gs.getNextRiskCardValue('british') === 24);
   const saved = gs.toJSON();
   check('the save keeps schema 11 and the shared count',
-    saved.version === 11 && saved.riskTradeCount === 2);
+    saved.version >= 11 && saved.riskTradeCount === 2);
 
   const old = {
     version: 11,

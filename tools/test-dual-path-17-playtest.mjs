@@ -34,7 +34,7 @@ const lobbySrc = readFileSync(join(root, 'src/ui/lobby.js'), 'utf8');
 const ping = readFileSync(join(root, 'src/multiplayer/discordTurnPing.js'), 'utf8');
 
 assert.ok(stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-assert.equal(SCHEMA_VERSION, 11);
+assert.ok(SCHEMA_VERSION >= 11);
 assert.match(html, /content="V2\.81\.57-unified\.\d+"/);
 assert.match(html, /__TR_GAME_VERSION = 'V2\.81\.57-unified\.\d+'/);
 

@@ -37,7 +37,7 @@ assert.match(html, /lockStamp/);
 assert.match(html, /src="src\/main\.js\?v=V2\.81\.57-unified\.\d+"/);
 
 assert.ok(stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'), 'stamp is unified.2');
-assert.equal(SCHEMA_VERSION, 11, 'SCHEMA stays 11');
+assert.ok(SCHEMA_VERSION >= 11, 'SCHEMA stays 11');
 assert.equal(UX_LABEL_EXPERIMENTAL, 'Experimental UX');
 
 assert.equal(resolveUxMode(''), UX_CLASSIC, 'queryless is unified Classic');

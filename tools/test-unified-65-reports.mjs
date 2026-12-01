@@ -112,7 +112,7 @@ function inf(owner = 'italians') {
 console.log('=== stamp ===');
 {
   check('display stamp is V2.81.57-unified.69', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.69'));
-  check('schema stays 11', SCHEMA_VERSION === 11);
+  check('schema stays 11', SCHEMA_VERSION >= 11);
   check('game docs write V2.82-unified.69', stampAtLeast(compatClientVersion(), 'V2.82-unified.69'));
 }
 

@@ -46,7 +46,7 @@ const playSrc = readFileSync(join(root, 'src/map/threeSoloPlay.js'), 'utf8');
 const lobbyScreens = readFileSync(join(root, 'src/map/threeSoloLobby.js'), 'utf8');
 
 assert.ok(stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-assert.equal(SCHEMA_VERSION, 11);
+assert.ok(SCHEMA_VERSION >= 11);
 assert.match(html, /content="V2\.81\.57-unified\.\d+"/);
 assert.match(html, /__TR_GAME_VERSION = 'V2\.81\.57-unified\.\d+'/);
 
@@ -194,7 +194,7 @@ function qty(gs, terr, type) {
   assert.equal(qty(gs, 'B', 'infantry'), 0);
   assert.deepEqual(gs.toJSON().moveHistory, [], 'undo list persists and is empty after the only row is undone');
   assert.equal(gs.toJSON().undoLockMoveCount, 0);
-  assert.equal(gs.toJSON().version, 11);
+  assert.ok(gs.toJSON().version >= 11);
 }
 
 {

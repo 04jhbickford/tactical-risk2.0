@@ -415,7 +415,12 @@ export class CombatUI {
     }
 
     this.currentTerritory = this.gameState.combatQueue[0];
+    const savedSession = this.gameState.activeCombatSession || null;
     this._initCombatState();
+    if (savedSession?.territory === this.currentTerritory) {
+      this._applySavedCombatSession(savedSession);
+    }
+    this._persistCombatSession();
     this._render();
     this.el.classList.remove('hidden');
     this._syncCombatChromeFlag();
@@ -440,6 +445,7 @@ export class CombatUI {
   }
 
   hide() {
+    this.gameState?.setActiveCombatSession?.(null);
     flushDiceBuffer(this.gameState);
     this.el.classList.add('hidden');
     this._syncCombatChromeFlag();
@@ -611,6 +617,48 @@ export class CombatUI {
       this.combatState.winner = 'defender';
     }
     this._applyOpeningSeaRules();
+  }
+
+  _persistCombatSession() {
+    if (!this.gameState?.setActiveCombatSession || !this.currentTerritory || !this.combatState) return;
+    const state = this.combatState;
+    this.gameState.setActiveCombatSession({
+      territory: this.currentTerritory,
+      combatRound: state.combatRound || 1,
+      phase: state.phase || 'ready',
+      pendingAttackerCasualties: state.pendingAttackerCasualties || 0,
+      pendingDefenderCasualties: state.pendingDefenderCasualties || 0,
+      selectedAttackerCasualties: state.selectedAttackerCasualties || {},
+      selectedDefenderCasualties: state.selectedDefenderCasualties || {},
+      aaFired: !!state.aaFired,
+      bombardmentFired: !!state.bombardmentFired,
+      submarineFirstStrikeFired: !!state.submarineFirstStrikeFired,
+      attackerSubmergedSubs: state.attackerSubmergedSubs || 0,
+      defenderSubmergedSubs: state.defenderSubmergedSubs || 0,
+    });
+  }
+
+  _applySavedCombatSession(saved) {
+    if (!this.combatState || !saved) return;
+    if (saved.combatRound) this.combatState.combatRound = Number(saved.combatRound) || 1;
+    if (saved.phase) this.combatState.phase = saved.phase;
+    if (saved.pendingAttackerCasualties) {
+      this.combatState.pendingAttackerCasualties = Number(saved.pendingAttackerCasualties) || 0;
+    }
+    if (saved.pendingDefenderCasualties) {
+      this.combatState.pendingDefenderCasualties = Number(saved.pendingDefenderCasualties) || 0;
+    }
+    if (saved.selectedAttackerCasualties) {
+      this.combatState.selectedAttackerCasualties = { ...saved.selectedAttackerCasualties };
+    }
+    if (saved.selectedDefenderCasualties) {
+      this.combatState.selectedDefenderCasualties = { ...saved.selectedDefenderCasualties };
+    }
+    if (saved.aaFired) this.combatState.aaFired = true;
+    if (saved.bombardmentFired) this.combatState.bombardmentFired = true;
+    if (saved.submarineFirstStrikeFired) this.combatState.submarineFirstStrikeFired = true;
+    if (saved.attackerSubmergedSubs) this.combatState.attackerSubmergedSubs = saved.attackerSubmergedSubs;
+    if (saved.defenderSubmergedSubs) this.combatState.defenderSubmergedSubs = saved.defenderSubmergedSubs;
   }
 
   // Subs facing only aircraft leave the fight and stay in the zone.
@@ -2161,6 +2209,7 @@ export class CombatUI {
       // Continue combat
       this.combatState.phase = 'ready';
       this.combatState.combatRound = (this.combatState.combatRound || 1) + 1;
+      this._persistCombatSession();
       this.combatState.pendingAttackerCasualties = 0;
       this.combatState.pendingDefenderCasualties = 0;
       this.combatState.selectedAttackerCasualties = {};

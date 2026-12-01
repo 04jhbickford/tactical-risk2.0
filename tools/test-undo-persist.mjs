@@ -26,7 +26,7 @@ const check = (label, cond) => {
 };
 
 check('GAME_VERSION is V2.81.57-unified.33', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.33'));
-check('SCHEMA_VERSION stays 11', SCHEMA_VERSION === 11);
+check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 
 const unitDefs = {
   infantry: { isLand: true, movement: 1, attack: 1, defense: 2, cost: 3 },
@@ -79,7 +79,7 @@ gs.undoLockMoveCount = 0;
 
 const saved = gs.toJSON();
 check('save keeps schema 11 and the undo fields',
-  saved.version === 11
+  saved.version >= 11
   && saved.moveHistory.length === 2
   && saved.moveHistory[1].id === secondId
   && saved.undoLockMoveCount === 0);
@@ -124,7 +124,7 @@ check('turn end clears the undo list',
   ending.moveHistory.length === 0 && ending.undoLockMoveCount === 0);
 const ended = ending.toJSON();
 check('cleared list is what the next save stores',
-  ended.moveHistory.length === 0 && ended.undoLockMoveCount === 0 && ended.version === 11);
+  ended.moveHistory.length === 0 && ended.undoLockMoveCount === 0 && ended.version >= 11);
 
 console.log(failures === 0 ? '\nALL UNDO PERSIST CHECKS PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

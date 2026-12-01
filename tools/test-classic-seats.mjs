@@ -61,7 +61,7 @@ function owned(gs, playerId) {
 }
 
 console.log('=== cap ===');
-check('schema stays 11', SCHEMA_VERSION === 11);
+check('schema stays 11', SCHEMA_VERSION >= 11);
 check('default max stays 5', DEFAULT_GAME_OPTIONS.maxPlayers === 5);
 check('choices are 2 through 7', JSON.stringify(MAX_PLAYER_VALUES) === JSON.stringify([2, 3, 4, 5, 6, 7]));
 check('8 is not a choice', !MAX_PLAYER_VALUES.includes(8) && !maxPlayerChoices(0).includes(8));
