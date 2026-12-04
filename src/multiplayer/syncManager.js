@@ -16,6 +16,7 @@ import { CLASSIC_MAP_ID, loadMapDecision, mapIdFromDoc, resolveMapId, UNKNOWN_MA
 import { protectedGameOptions, restoreProtectedGameOptions } from '../gameOptions.js';
 import { DRAFT_MIN_CLIENT, draftOpenRefusal } from '../state/territoryDraft.js';
 import { createPushQueue } from './pushCoalesce.js';
+import { PUSH_TRANSACTION_TIMEOUT_MS, withTimeout } from './pushTimeout.js';
 import { deferredSnapshotShouldApply, shouldApplyRemoteGameState } from '../state/placementPass.js';
 import {
   canPushFromConfirmedSeat,
@@ -749,7 +750,7 @@ export class SyncManager {
     const writtenPlayer = this.gameState?.players?.[writtenIndex] || currentPlayer || null;
     const writtenSeat = confirmedSeatFromPlayer(writtenPlayer, writtenIndex);
 
-    const pushedVersion = await runTransaction(this.db, async (transaction) => {
+    const pushedVersion = await withTimeout(runTransaction(this.db, async (transaction) => {
       const snapshot = await transaction.get(gameRef);
       if (!snapshot.exists()) return null;
 
@@ -779,7 +780,7 @@ export class SyncManager {
         ...this._compatDocFields(state),
       });
       return decision.version;
-    });
+    }), PUSH_TRANSACTION_TIMEOUT_MS, 'Firestore save transaction');
 
     if (pushedVersion === null) return { status: 'gone' };
     if (pushedVersion === -1) return { status: 'stale' };
