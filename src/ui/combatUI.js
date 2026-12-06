@@ -1938,10 +1938,29 @@ export class CombatUI {
     }
   }
 
+  _retreatDestinations() {
+    if (!this.gameState?.getRetreatDestinations || !this.currentTerritory) return [];
+    return this.gameState.getRetreatDestinations(this.currentTerritory) || [];
+  }
+
+  _retreatButtonHtml() {
+    if (this._retreatDestinations().length > 0) {
+      return `<button class="combat-btn retreat" data-action="retreat">Retreat</button>`;
+    }
+    return `<button class="combat-btn retreat" disabled title="No retreat from this battle">Retreat</button>`;
+  }
+
+  _retreatChoiceNote() {
+    const water = !!this.gameState?.territoryByName?.[this.currentTerritory]?.isWater;
+    const who = water
+      ? 'Ships go to one sea zone they came from.'
+      : 'All land units go to one adjacent friendly territory an attacker came from.';
+    return `${who} Aircraft stay here and land during Noncombat Move.`;
+  }
+
   _checkAirLanding() {
-    // Classic does not pick a landing when the battle ends, including a
-    // retreat. The aircraft stay on the hex and fly during non-combat.
-    // Pacific still lands at the end of the battle and on a retreat.
+    // No map opens a landing sheet when the battle or the retreat ends.
+    // The aircraft stay on the hex and fly during non-combat.
     if (airLandsDuringNonCombat(this.gameState)) {
       this.combatState.phase = 'resolved';
       return;
@@ -3140,9 +3159,6 @@ export class CombatUI {
         html += `</div></div>`;
       }
 
-      // A&A Rule: Land units from amphibious assault cannot retreat - they must fight to the death
-      const isAmphibiousAssault = this.gameState.hasAmphibiousAssault(this.currentTerritory);
-
       html += `
         <button class="combat-btn roll" data-action="roll">
           <span class="btn-icon">🎲</span> Roll Dice
@@ -3150,10 +3166,7 @@ export class CombatUI {
         <button class="combat-btn auto" data-action="auto-battle">
           <span class="btn-icon">⚡</span> Auto Battle
         </button>
-        ${isAmphibiousAssault ?
-          `<button class="combat-btn retreat" disabled title="Amphibious assault units cannot retreat">Retreat</button>` :
-          `<button class="combat-btn retreat" data-action="retreat">Retreat</button>`
-        }
+        ${this._retreatButtonHtml()}
       `;
     } else if (phase === 'selectRetreat') {
       // Ships and land units share one destination. Aircraft do not.
@@ -3161,7 +3174,7 @@ export class CombatUI {
       html += `
         <div class="retreat-selection">
           <div class="retreat-header">Select Retreat Destination</div>
-          <p class="retreat-air-note">Aircraft will choose their own landing.</p>
+          <p class="retreat-air-note">${this._retreatChoiceNote()}</p>
           <div class="retreat-options">
             ${retreatOptions.map(dest => `
               <button class="combat-btn retreat-dest-btn" data-action="confirm-retreat" data-destination="${dest}">
@@ -3321,7 +3334,7 @@ export class CombatUI {
     if (phase === 'selectRetreat') {
       const { retreatOptions } = this.combatState;
       return `
-        <p class="phone-combat-blurb">Tap one territory. Ships and land units go there. Aircraft will choose their own landing.</p>
+        <p class="phone-combat-blurb">Tap one territory. ${this._retreatChoiceNote()}</p>
         <div class="retreat-selection">
           ${(retreatOptions || []).map((dest) => `
             <button class="combat-btn retreat-dest-btn" data-action="confirm-retreat" data-destination="${dest}">${dest}</button>
@@ -3385,7 +3398,6 @@ export class CombatUI {
   }
 
   _renderPhoneCombatCta(phase) {
-    const isAmphibiousAssault = this.gameState.hasAmphibiousAssault(this.currentTerritory);
     if (phase === 'bombardment') {
       return `<button class="combat-btn roll" data-action="fire-bombardment">Confirm: Fire Shore Bombardment</button>`;
     }
@@ -3417,9 +3429,7 @@ export class CombatUI {
         <button class="combat-btn roll" data-action="roll">Confirm: Roll combat</button>
         <div class="phone-combat-cta-secondary">
           <button class="combat-btn auto" data-action="auto-battle">Auto Battle</button>
-          ${isAmphibiousAssault
-            ? `<button class="combat-btn retreat" disabled title="Amphibious assault units cannot retreat">Retreat</button>`
-            : `<button class="combat-btn retreat" data-action="retreat">Retreat</button>`}
+          ${this._retreatButtonHtml()}
         </div>`;
     }
     if (phase === 'selectCasualties') {
@@ -4706,8 +4716,8 @@ export class CombatUI {
   _executeRetreat(destination) {
     this.combatState.isRetreating = true;
 
-    // Ships and land units share the destination. Aircraft stay for the
-    // landing picker, or the AI lands them on the best legal option.
+    // Ships and land units share the destination. Aircraft stay on the
+    // hex and land during non-combat.
     const retreatResult = this.gameState.retreatToTerritory(this.currentTerritory, destination);
     if (!retreatResult.success) {
       console.warn('Retreat failed:', retreatResult.error);

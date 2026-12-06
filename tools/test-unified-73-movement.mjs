@@ -273,7 +273,7 @@ console.log('=== H fighter non-combat undo after combat ===');
     { undone, battle: qty(gs, 'Battle', 'fighter'), base: qty(gs, 'Base', 'fighter'), stacks: gs.units.Base });
 }
 
-console.log('=== I Classic retreat does not ask for a landing; Pacific still does ===');
+console.log('=== I retreat does not ask for a landing on either map ===');
 {
   const territories = [
     { name: 'Home', isWater: false, connections: ['Battle'] },
@@ -318,8 +318,8 @@ console.log('=== I Classic retreat does not ask for a landing; Pacific still doe
     classic.prompts === 0 && classic.phase === 'resolved' && classic.fighters === 2,
     classic);
   const pacific = ask('pacific');
-  check('Pacific retreat still opens the landing sheet',
-    pacific.prompts === 1 && pacific.phase === 'airLanding',
+  check('Pacific retreat does not open the landing sheet',
+    pacific.prompts === 0 && pacific.phase === 'resolved' && pacific.fighters === 2,
     pacific);
 }
 

@@ -185,12 +185,12 @@ console.log('=== Classic combat does not open the landing picker ===');
     ui.combatState.phase === 'resolved' && prompts === 0);
 }
 
-console.log('=== Pacific still lands when combat ends ===');
+console.log('=== Pacific leaves aircraft for non-combat too ===');
 {
   const gs = makeState({ mapId: 'pacific', distance: 1 });
   gs.nextPhase();
-  check('Pacific moves the fighter off the battle as combat ends',
-    qty(gs, 'Battle', 'fighter') === 0 && qty(gs, 'Home', 'fighter') === 1);
+  check('Pacific leaves the fighter on the battle hex',
+    qty(gs, 'Battle', 'fighter') === 1 && gs.turnPhase === TURN_PHASES.NON_COMBAT_MOVE);
   const ui = new CombatUI();
   ui.setGameState(gs);
   ui.setUnitDefs(unitDefs);
@@ -203,15 +203,15 @@ console.log('=== Pacific still lands when combat ends ===');
     isRetreating: false,
   };
   ui._checkAirLanding();
-  check('Pacific still opens the landing picker when the battle ends',
-    ui.combatState.phase === 'airLanding' && prompts === 1);
+  check('Pacific does not open the landing picker when the battle ends',
+    ui.combatState.phase === 'resolved' && prompts === 0);
   ui._airLandingDelegatedTerritory = null;
   ui.combatState.isRetreating = true;
   ui.combatState.phase = 'selectCasualties';
   prompts = 0;
   ui._checkAirLanding();
-  check('Pacific retreat still opens the landing picker',
-    ui.combatState.phase === 'airLanding' && prompts === 1);
+  check('Pacific retreat does not open the landing picker',
+    ui.combatState.phase === 'resolved' && prompts === 0);
 }
 
 console.log('=== Classic AI lands during non-combat, not as combat ends ===');

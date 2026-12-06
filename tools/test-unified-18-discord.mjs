@@ -189,7 +189,7 @@ check('S5 cargo on a selected transport is not moved twice',
   const ui = Object.create(CombatUI.prototype);
   ui.el = { classList: { add() {}, contains() { return false; } } };
   ui._syncCombatChromeFlag = () => {};
-  // Pacific still prompts once. Classic retreat does not open this sheet.
+  // Every map leaves retreating aircraft for non-combat. No landing sheet.
   ui.gameState = { mapId: 'pacific', getAirLandingOptions: () => [{ territory: 'Home' }] };
   ui.unitDefs = { fighter: { isAir: true } };
   ui.currentTerritory = 'France';
@@ -200,7 +200,7 @@ check('S5 cargo on a selected transport is not moved twice',
   ui.onAirLandingRequired = () => { prompts += 1; };
   ui._checkAirLanding();
   ui._checkAirLanding();
-  check('S6 one landing prompt per retreat', prompts === 1 && ui.combatState.phase === 'airLanding');
+  check('S6 a retreat does not open the landing sheet', prompts === 0 && ui.combatState.phase === 'resolved');
 }
 
 {

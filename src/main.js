@@ -801,6 +801,16 @@ async function init() {
         }
         break;
 
+      case 'pick-tech':
+        if (gameState.phase === GAME_PHASES.PLAYING
+          && gameState.turnPhase === TURN_PHASES.DEVELOP_TECH
+          && data?.techId
+          && gameState.mustPickTech?.(gameState.currentPlayer?.id)) {
+          gameState.unlockTech(gameState.currentPlayer.id, data.techId);
+          camera.dirty = true;
+        }
+        break;
+
       case 'roll-tech':
         // Inline tech roll - PLAYING + DEVELOP_TECH only.
         // Keep-tokens may roll dice already carried, with no new purchase.
@@ -920,6 +930,9 @@ async function init() {
         if (!pass?.ok) {
           playerPanel.setWaitingForSync(false);
           break;
+        }
+        if (gameState.phase === GAME_PHASES.PLAYING && gameState.playTurnOrderLine) {
+          actionLog.log('turn-order', { message: gameState.playTurnOrderLine });
         }
         notifyTurnSwap(prevSeat, gameState.currentPlayer);
         if (syncManager) {

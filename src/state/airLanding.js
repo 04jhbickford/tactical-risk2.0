@@ -394,10 +394,10 @@ export function isAirUnitType(type, unitDefs = {}) {
   return KNOWN_AIR.has(type);
 }
 
-// Pacific still lands or crashes aircraft as combat ends. Classic leaves
-// them airborne and lands them during non-combat movement.
+// Every map leaves aircraft in the contested space. They land during
+// non-combat movement, within the range they have left.
 export function airLandsDuringNonCombat(gameState) {
-  return (gameState?.mapId || 'classic') !== 'pacific';
+  return !!gameState;
 }
 
 // Movement left after the combat-move flight. Null means this hop is not
@@ -615,10 +615,9 @@ function looseUnmovedAirQty(gameState, territory, type, playerId) {
     .reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0);
 }
 
-// Classic non-combat. Each airborne stack with movement left and a recorded
-// origin that is already a legal landing (same rules as Return to base after
-// a Pacific battle). Friendly land the aircraft already occupies is not
-// airborne. Pacific stays on the post-combat landing sheet.
+// Non-combat on every map. Each airborne stack with movement left and a
+// recorded origin that is already a legal landing can go home. Friendly
+// land the aircraft already occupies is not airborne.
 export function listNcmReturnToBaseMoves(gameState, unitDefs = {}) {
   if (!airLandsDuringNonCombat(gameState)) return [];
   if (gameState?.turnPhase !== NON_COMBAT_MOVE) return [];

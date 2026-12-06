@@ -345,7 +345,10 @@ console.log('=== B19: ships-only inland does not deadlock ===');
   const pass = gs.finishPlacementRound(seaDefs, { allowNavalSkip: true });
   check('Done/skip from inland commits', pass.ok === true);
   check('seat leaves James (does not bounce back onto leftover ships)',
-    gs.currentPlayer?.id === 'p2');
+    pass.ok === true
+    && gs.phase === 'playing'
+    && gs.playTurnOrderRolled === true
+    && ['p1', 'p2'].includes(gs.currentPlayer?.id));
   check('James leftover ships no longer block the pass',
     gs.hasPlaceableUnits('p1', seaDefs) === false);
 }
@@ -394,7 +397,10 @@ console.log('=== B19-James: 1/6 naval-only on a legal sea can Done/skip ===');
     gs.canFinishPlacementRound('p1', seaDefs, { allowNavalSkip: true }) === true);
   const pass = gs.finishPlacementRound(seaDefs, { allowNavalSkip: true });
   check('James seat advances after skip at 1/6',
-    pass.ok === true && gs.currentPlayer?.id === 'p2');
+    pass.ok === true
+    && gs.phase === 'playing'
+    && gs.playTurnOrderRolled === true
+    && ['p1', 'p2'].includes(gs.currentPlayer?.id));
 }
 
 console.log('=== V2.81.49 after Confirm, next type / same land is a new gesture ===');

@@ -2009,6 +2009,7 @@ export class PlayerPanel {
 
     if (mobile) {
       html += peek ? '' : this._renderSeatChip(chrome);
+      html += this._renderTurnOrderNotice();
       html += this._renderHostReconnectHint();
       html += this._renderPhoneDetentTabs();
       html += `<div class="phone-tray-body">`;
@@ -2032,6 +2033,7 @@ export class PlayerPanel {
 
       // Phase indicator
       html += this._renderPhaseIndicator(phase, turnPhase);
+      html += this._renderTurnOrderNotice();
 
       // Note: Waiting state is now shown inline in Actions tab, not as overlay
       // This allows Players, Territory, Log tabs to remain fully functional while waiting
@@ -2223,11 +2225,15 @@ export class PlayerPanel {
       const hasUnplacedUnits = turnPhase === TURN_PHASES.MOBILIZE && unplacedUnits > 0;
       const mustCashRisk = turnPhase === TURN_PHASES.PURCHASE
         && !!this.gameState.mustCashRiskCards?.(player.id);
+      const mustPickTech = turnPhase === TURN_PHASES.DEVELOP_TECH
+        && !!this.gameState.mustPickTech?.(player.id);
 
       if (hasUnresolvedCombats) {
         warningHtml = `<div class="pp-bottom-warning">⚠️ Resolve all battles before advancing</div>`;
       } else if (mustCashRisk) {
         warningHtml = `<div class="pp-bottom-warning">Cash in required</div>`;
+      } else if (mustPickTech) {
+        warningHtml = `<div class="pp-bottom-warning">Choose a technology before ending Develop Tech</div>`;
       } else if (hasUnplacedUnits) {
         const unitWord = unplacedUnits > 1 ? 'units' : 'unit';
         warningHtml = `<div class="pp-bottom-warning">⚠️ Place all ${unplacedUnits} purchased ${unitWord} first — click a factory (or adjacent sea zone) on the map, then use + / All in the Actions tab</div>`;
@@ -2238,7 +2244,7 @@ export class PlayerPanel {
         label: turnPhase === TURN_PHASES.DEVELOP_TECH
           ? (desktop ? 'End Phase - Develop Technology' : 'Develop technology')
           : `End Phase · ${TURN_PHASE_NAMES[turnPhase] || 'Phase'}`,
-        disabled: hasUnresolvedCombats || hasUnplacedUnits || airLandingActive || mustCashRisk,
+        disabled: hasUnresolvedCombats || hasUnplacedUnits || airLandingActive || mustCashRisk || mustPickTech,
       };
     } else if (phase === GAME_PHASES.CAPITAL_PLACEMENT
       || (phase === GAME_PHASES.TERRITORY_DRAFT && isMobileShell())) {
@@ -2518,6 +2524,20 @@ export class PlayerPanel {
           ${this._renderHostReconnectHint()}
         </div>
       </div>`;
+  }
+
+  _escapeHint(text) {
+    return String(text || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  _renderTurnOrderNotice() {
+    const line = this.gameState?.playTurnOrderLine;
+    if (!line || this.gameState?.phase !== GAME_PHASES.PLAYING) return '';
+    if ((Number(this.gameState.round) || 1) > 1) return '';
+    return `<div class="pp-hint" data-turn-order="1">${this._escapeHint(line)}</div>`;
   }
 
   _renderPhaseIndicator(phase, turnPhase) {
@@ -3040,6 +3060,9 @@ export class PlayerPanel {
 
   _renderLogTab() {
     let html = '<div class="pp-log-tab">';
+    if (this.gameState?.playTurnOrderLine) {
+      html += `<div class="pp-log-entry" data-turn-order="1"><span class="pp-log-msg">${this._escapeHint(this.gameState.playTurnOrderLine)}</span></div>`;
+    }
 
     if (this.actionLog && this.actionLog.entries) {
       const entries = this.actionLog.entries.slice(-50); // Last 50 entries
@@ -3500,6 +3523,22 @@ export class PlayerPanel {
           <span>IPCs: ${ipcs}</span>
           <span class="pp-tech-cost-note">${note}</span>
         </div>`;
+
+    if (mode !== 'buy' && this.gameState.mustPickTech?.(player.id)) {
+      const pending = this.gameState.pendingTechPick || {};
+      const rolls = (pending.rolls || []).join(', ');
+      const left = Number(pending.picks) || 1;
+      const choose = left === 1 ? 'a technology' : `${left} technologies`;
+      html += `<div class="pp-hint">Rolled ${rolls || 'a 6'}. Choose ${choose} before ending Develop Tech.</div>`;
+      html += `<div class="pp-tech-list">`;
+      for (const techId of this.gameState.getAvailableTechs(player.id) || []) {
+        const tech = resolveTechInfo(techId, TECHNOLOGIES, this.gameState?.gameOptions);
+        html += `<button class="pp-action-btn primary" data-action="pick-tech" data-tech="${techId}">${tech?.name || techId}</button>`;
+        if (tech?.description) html += `<div class="pp-tech-item-desc">${tech.description}</div>`;
+      }
+      html += `</div></div>`;
+      return html;
+    }
 
     if (mode === 'buy') {
       html += `<p class="pp-tech-item-desc">Technologies are bought during Purchase for ${DIRECT_TECH_IPC_COST} IPCs each.</p>`;
@@ -3964,6 +4003,13 @@ export class PlayerPanel {
           maxLabel: moveBadge ? `${moveBadge.remaining} left` : '',
         });
       }
+    } else if (shouldShowTechResearch(phase, turnPhase) && this.gameState.mustPickTech?.(player.id)) {
+      let picks = '';
+      for (const techId of this.gameState.getAvailableTechs(player.id) || []) {
+        const tech = resolveTechInfo(techId, TECHNOLOGIES, this.gameState?.gameOptions);
+        picks += `<button type="button" class="pp-action-btn primary" data-action="pick-tech" data-tech="${techId}">${tech?.name || techId}</button>`;
+      }
+      return picks ? `<div class="pp-tech-list">${picks}</div>` : '';
     } else if (shouldShowTechResearch(phase, turnPhase)) {
       const n = this.techDiceCount || 0;
       const ipcs = this.gameState.getIPCs(player.id);
@@ -6052,7 +6098,7 @@ export class PlayerPanel {
         if (action === 'next-phase') {
           const stillCombat = this.gameState?.turnPhase === TURN_PHASES.COMBAT
             && (this.gameState?.combatQueue?.length || 0) > 0;
-          if (stillCombat || this.gameState?.mustCashRiskCards?.()) {
+          if (stillCombat || this.gameState?.mustCashRiskCards?.() || this.gameState?.mustPickTech?.()) {
             this._scheduleRender();
             return;
           }
@@ -6164,6 +6210,12 @@ export class PlayerPanel {
             ? this.selectedTerritory.name
             : (territory || '');
           if (this.onAction && name) this.onAction('pick-territory', { territory: name });
+          return;
+        }
+
+        if (action === 'pick-tech') {
+          const techId = btn.dataset.tech;
+          if (this.onAction && techId) this.onAction('pick-tech', { techId });
           return;
         }
 

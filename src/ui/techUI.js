@@ -352,13 +352,9 @@ export class TechUI {
     this.picksLeft = result.picks ?? (result.success ? 1 : 0);
     this.breakthrough = this.picksLeft > 0;
     this._showCenteredDiceResult(result.rolls.length, result, false);
-    if (this.picksLeft > 0) {
-      const playerId = this.gameState.currentPlayer?.id;
-      if (playerId) this._showCenteredTechSelection(result.rolls, playerId);
-      return;
-    }
-    // Same result card as a manual roll. Hide it before the next phase tip.
-    setTimeout(() => this._hideCenteredDiceResult(), 2000);
+    // The side pane owns the technology choice so End Phase stays visible.
+    const hold = this.picksLeft > 0 ? 900 : 2000;
+    setTimeout(() => this._hideCenteredDiceResult(), hold);
   }
 
   // Inline roll - shows centered dice result instead of full modal
@@ -390,21 +386,12 @@ export class TechUI {
     this.picksLeft = result.picks ?? (result.success ? 1 : 0);
     this.breakthrough = this.picksLeft > 0;
 
-    // Show final result
+    // Show final result. A breakthrough is chosen in the side pane.
     this._showCenteredDiceResult(total, result, false);
-
-    // If breakthrough, show tech selection in centered overlay
-    if (this.picksLeft > 0) {
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      this._showCenteredTechSelection(result.rolls, player.id);
-    } else {
-      // Auto-hide after 2 seconds if no breakthrough
-      await new Promise(resolve => setTimeout(resolve, 2000));
-      this._hideCenteredDiceResult();
-      if (this.onComplete) {
-        this.onComplete();
-      }
-    }
+    const hold = this.picksLeft > 0 ? 900 : 2000;
+    await new Promise(resolve => setTimeout(resolve, hold));
+    this._hideCenteredDiceResult();
+    if (this.picksLeft <= 0 && this.onComplete) this.onComplete();
   }
 
   _showCenteredDiceResult(diceCount, result, isRolling) {
