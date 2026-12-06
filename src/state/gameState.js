@@ -3452,6 +3452,23 @@ export class GameState {
     }
   }
 
+  // Held keep-tokens roll when Research ends, same path as the Roll button.
+  // In-memory only (not serialized). Schema stays 12.
+  _autoRollCarriedTech() {
+    if (this.phase !== GAME_PHASES.PLAYING) return null;
+    if (this.turnPhase !== TURN_PHASES.DEVELOP_TECH) return null;
+    if (this.gameOptions?.techAcquisition !== 'keep') return null;
+    const player = this.currentPlayer;
+    if (!player) return null;
+    const tokens = Number(this.playerTechs?.[player.id]?.techTokens) || 0;
+    if (tokens <= 0) return null;
+    if (this._techRolledRound?.[player.id] === this.round) return null;
+    this.pendingTechRollReveal = { rolling: true };
+    const result = this.rollTechDice(player.id);
+    this.pendingTechRollReveal = result?.rolls?.length ? result : null;
+    return this.pendingTechRollReveal;
+  }
+
   // Advance to the next turn phase
   nextPhase() {
     // Turn phases only exist inside the PLAYING phase. Refusing to advance
@@ -3466,6 +3483,9 @@ export class GameState {
       console.warn('Cannot leave Purchase: six RISK cards must be cashed');
       return;
     }
+    // Keep-mode tokens are rolled every Research phase. A roll already
+    // made this turn (the Roll button, or this same leave) is not repeated.
+    this._autoRollCarriedTech();
     this.lastNcmAirCrashes = [];
 
     let currentIndex = TURN_PHASE_ORDER.indexOf(this.turnPhase);
@@ -6976,6 +6996,8 @@ export class GameState {
     // for the next turn; a breakthrough spends the tokens that were rolled.
     const kept = keep && picks === 0;
     if (!kept) techState.techTokens = 0;
+    if (!this._techRolledRound) this._techRolledRound = {};
+    this._techRolledRound[playerId] = this.round;
 
     this._notify();
     flushDiceBuffer(this);

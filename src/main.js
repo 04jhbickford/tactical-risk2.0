@@ -33,7 +33,7 @@ import { getBoard, registerBoard } from './map/boardCatalog.js';
 import { legalMoveForDestination } from './state/combatMoveEligibility.js';
 import { MapRenderer } from './map/mapRenderer.js';
 import { TerritoryRenderer } from './map/territoryRenderer.js';
-import { TerritoryMap } from './map/territoryMap.js';
+import { TerritoryMap, resolveOwnedIslandCapitalHit } from './map/territoryMap.js';
 import { UnitRenderer } from './map/unitRenderer.js';
 import {
   PlayerPanel,
@@ -155,6 +155,7 @@ import { leaveGame, isAllResignDeleteFailure, retryDeleteFinishedGame } from './
 import {
   applySurrenderToState,
   resolveResignPlayerId,
+  shouldLeaveLobbyAfterResign,
 } from './multiplayer/surrenderCore.js';
 import {
   resolveHostOderId,
@@ -2130,6 +2131,7 @@ async function init() {
       }
       unbindGameEventLog();
       unbindPhaseSnapshots();
+      victoryScreen.hide();
       if (multiplayerLobby) {
         multiplayerLobby.hide();
       }
@@ -2172,11 +2174,17 @@ async function init() {
         return;
       }
       if (gameState && resignId) {
+        const alreadyOver = !!(gameState.gameOver || gameState.winner);
         const json = gameState.toJSON();
         const result = applySurrenderToState(json, resignId);
         if (result.changed) {
           gameState.loadFromJSON(json);
-          if (!result.humansRemain || result.gameOver) {
+          if (shouldLeaveLobbyAfterResign({
+            gameOver: alreadyOver || !!gameState.gameOver,
+            winner: gameState.winner,
+            humansRemain: !!result.humansRemain,
+            surrenderEndedGame: !!result.gameOver,
+          })) {
             leaveToLobby();
             return;
           }
@@ -2222,7 +2230,13 @@ async function init() {
 
     tooltip.setGameState(gameState);
     unitTooltip.setGameState(gameState);
-    gameState.subscribe(() => { camera.dirty = true; });
+    gameState.subscribe(() => {
+      camera.dirty = true;
+      const reveal = gameState.pendingTechRollReveal;
+      if (!reveal?.rolls?.length) return;
+      gameState.pendingTechRollReveal = null;
+      techUI.revealCompletedRoll(reveal);
+    });
     territoryRenderer.setGameState(gameState);
     continentPanel.setGameState(gameState);
     unitRenderer = new UnitRenderer(gameState, territories, unitDefs);
@@ -2334,6 +2348,7 @@ async function init() {
 
     // Tech UI
     techUI.setGameState(gameState);
+    techUI.onRevealHidden = () => phaseGuide.sync();
     techUI.setOnComplete(() => {
       camera.dirty = true;
       // Auto-advance from tech phase when done. Require PLAYING —
@@ -2889,6 +2904,16 @@ async function init() {
     return false;
   };
 
+  const capitalPlacementHit = (hit, x, y) => resolveOwnedIslandCapitalHit({
+    hit,
+    x,
+    y,
+    phase: gameState?.phase,
+    playerId: gameState?.currentPlayer?.id,
+    getOwner: (name) => gameState?.getOwner?.(name),
+    territories,
+  });
+
   const applyPhoneSetupPeekFromPointer = (e) => {
     if (!gameState || !isMobileShell() || !isPhoneSetupPlacementPhase(gameState.phase)) return false;
     if (isPhoneHudChromeTarget(e.target)
@@ -2913,7 +2938,7 @@ async function init() {
       return false;
     }
     let world = camera.screenToWorld(e.clientX, e.clientY);
-    let hit = territoryMap.hitTest(wrapX(world.x), world.y);
+    let hit = capitalPlacementHit(territoryMap.hitTest(wrapX(world.x), world.y), wrapX(world.x), world.y);
     if (!hit && shouldRefitPhoneSetupHit({
       mobile: true,
       phase: gameState.phase,
@@ -2922,7 +2947,7 @@ async function init() {
       resizeCanvas();
       fitPhoneCamera();
       world = camera.screenToWorld(e.clientX, e.clientY);
-      hit = territoryMap.hitTest(wrapX(world.x), world.y);
+      hit = capitalPlacementHit(territoryMap.hitTest(wrapX(world.x), world.y), wrapX(world.x), world.y);
     }
     if (!hit) return false;
     if (!shouldCommitPhoneSetupTap({
@@ -3389,7 +3414,7 @@ async function init() {
       }
       const world = camera.screenToWorld(e.clientX, e.clientY);
       const wrappedWorldX = wrapX(world.x);
-      const hit = territoryMap.hitTest(wrappedWorldX, world.y);
+      const hit = capitalPlacementHit(territoryMap.hitTest(wrappedWorldX, world.y), wrappedWorldX, world.y);
       console.log('[MouseUp] Hit test result:', hit?.name || 'null');
 
       // DEBUG: Log sea zone click coordinates for positioning naval units

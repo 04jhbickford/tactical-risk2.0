@@ -89,3 +89,71 @@ export class TerritoryMap {
     return { minX, minY, maxX, maxY };
   }
 }
+
+// Solomon Islands and Caroline Islands are clusters of tiny polygons.
+// A click in the gap between islets hits the surrounding sea zone
+// (Solomon bbox is ~9% land). During Place Capital, a sea hit inside
+// an owned island's bounds resolves to that island. Open sea stays sea.
+export const OWNED_ISLAND_CAPITAL_PAD = 16;
+
+export function territoryPolygonBounds(territory) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let any = false;
+  for (const poly of territory?.polygons || []) {
+    for (const pt of poly) {
+      const x = pt?.[0];
+      const y = pt?.[1];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      any = true;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return any ? { minX, minY, maxX, maxY } : null;
+}
+
+export function resolveOwnedIslandCapitalHit({
+  hit = null,
+  x = null,
+  y = null,
+  phase = '',
+  playerId = null,
+  getOwner = null,
+  territories = null,
+  pad = OWNED_ISLAND_CAPITAL_PAD,
+} = {}) {
+  if (phase !== 'capital_placement' || !hit?.isWater) return hit;
+  if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y))) return hit;
+  if (!playerId || typeof getOwner !== 'function') return hit;
+  const px = Number(x);
+  const py = Number(y);
+  const byName = new Map();
+  for (const territory of territories || []) {
+    if (territory?.name) byName.set(territory.name, territory);
+  }
+  let best = null;
+  let bestD = Infinity;
+  for (const name of hit.connections || []) {
+    const land = byName.get(name);
+    if (!land || land.isWater) continue;
+    if (getOwner(land.name) !== playerId) continue;
+    const bounds = territoryPolygonBounds(land);
+    if (!bounds) continue;
+    const near = px >= bounds.minX - pad && px <= bounds.maxX + pad
+      && py >= bounds.minY - pad && py <= bounds.maxY + pad;
+    if (!near) continue;
+    const cx = (bounds.minX + bounds.maxX) / 2;
+    const cy = (bounds.minY + bounds.maxY) / 2;
+    const dist = Math.hypot(px - cx, py - cy);
+    if (dist < bestD) {
+      best = land;
+      bestD = dist;
+    }
+  }
+  return best || hit;
+}

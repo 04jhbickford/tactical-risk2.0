@@ -841,9 +841,9 @@ export const PHONE_FACTION_HOME_LAND = {
   ANZAC: 'Australia',
 };
 
-/** Skeptic probe lands. A 2p deal often assigns China to the human;
- *  that must still be inspect, never `Place Capital: China`. Home land
- *  of this seat is never inspect-only. */
+/** Skeptic probe names. Unowned taps on these lands stay inspect.
+ *  Owned land is a legal capital either way. Home land of this seat
+ *  is never inspect-only. */
 export const PHONE_CAPITAL_INSPECT_LANDS = new Set([
   'China',
   'Wake Island',
