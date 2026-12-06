@@ -6,6 +6,8 @@ import { presentTerritoryUnits } from '../state/radioDeception.js';
 
 /** Same red the drag uses for an enemy destination. Black stroke stays. */
 export const FACTORY_DAMAGE_COLOR = '#e74c3c';
+/** White background for factory damage digits. */
+export const FACTORY_DAMAGE_BG = '#ffffff';
 
 /** Digits drawn on the factory icon when damage is above 0. Empty when undamaged. */
 export function factoryDamageDigits(damage) {
@@ -188,6 +190,10 @@ export class UnitRenderer {
     ctx.lineJoin = 'round';
     ctx.miterLimit = 2;
     ctx.lineWidth = Math.max(1 / z, fontPx * 0.18);
+    const w = ctx.measureText(text).width;
+    const pad = fontPx * 0.15;
+    ctx.fillStyle = FACTORY_DAMAGE_BG;
+    ctx.fillRect(origin.x - pad, origin.y - pad, w + pad * 2, fontPx + pad * 2);
     ctx.strokeStyle = 'rgba(0,0,0,0.92)';
     ctx.strokeText(text, origin.x, origin.y);
     ctx.fillStyle = FACTORY_DAMAGE_COLOR;

@@ -295,6 +295,8 @@ console.log('=== 3. factory damage number ===');
     restore() {},
     strokeText(text, x, y) { calls.push({ op: 'stroke', text, x, y }); },
     fillText(text, x, y) { calls.push({ op: 'fill', text, x, y }); },
+    measureText(text) { return { width: 10 * String(text).length }; },
+    fillRect() {},
   };
   const draw = UnitRenderer.prototype._drawFactoryDamageOnIcon;
   draw.call({}, ctx, 100, 200, 24, 0, 1);
