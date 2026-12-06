@@ -332,6 +332,8 @@ console.log('=== 3. factory damage is red ===');
     restore() {},
     strokeText() { calls.push({ op: 'stroke', strokeStyle: this.strokeStyle }); },
     fillText() { calls.push({ op: 'fill', fillStyle: this.fillStyle }); },
+    measureText(text) { return { width: 10 * String(text).length }; },
+    fillRect() {},
   };
   UnitRenderer.prototype._drawFactoryDamageOnIcon.call({}, ctx, 100, 200, 24, 4, 1);
   const fill = calls.find((row) => row.op === 'fill');
