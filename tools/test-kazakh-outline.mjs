@@ -111,9 +111,9 @@ check('Kazakh name, owner, and IPC are unchanged',
   && kazakh.production === 1
   && kazakh.originalOwner === 'Russians'
   && kazakh.continent === 'Middle East');
-check('Kazakh connects to Afghanistan and keeps its other neighbors',
+check('Kazakh connects to Afghanistan and keeps its other neighbors except India',
   JSON.stringify(kazakh.connections) === JSON.stringify([
-    'Afghanistan', 'Caspian Sea Zone', 'China', 'India', 'Novosibirsk', 'Persia', 'Russia',
+    'Afghanistan', 'Caspian Sea Zone', 'China', 'Novosibirsk', 'Persia', 'Russia',
   ]));
 {
   const poly = readFileSync(join(root, 'map/polygons.txt'), 'utf8');
