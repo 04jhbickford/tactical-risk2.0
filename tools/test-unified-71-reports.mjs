@@ -42,9 +42,9 @@ function quiet(gs) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.71', GAME_VERSION === 'V2.81.57-unified.71');
+  check('display stamp is this release or later than .71', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.71'));
   check('schema is 12', SCHEMA_VERSION === 12);
-  check('index.html carries .71', (html.match(/V2\.81\.57-unified\.71/g) || []).length >= 5);
+  check('index.html carries the current stamp', (html.match(new RegExp(GAME_VERSION.replace(/\./g, '\\.'), 'g')) || []).length >= 5);
   check('index.html has no leftover .70 stamp', !/V2\.81\.57-unified\.70/.test(html));
   check('stamp is at least .71', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.71'));
   check('toJSON writes schema 12', new GameState({ risk: { factions: [] } }, [], []).toJSON().version === 12);

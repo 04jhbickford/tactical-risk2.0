@@ -210,16 +210,18 @@ export function resolvePhoneCapitalPeekAction({
 } = {}) {
   if (phase !== GAME_PHASES.CAPITAL_PLACEMENT) return null;
   if (!hasHit) return PHONE_CAPITAL_PEEK_IGNORE;
-  const probe = inspectOnly
-    || isPhoneCapitalInspectOnlyLand(landName, currentPlayerId);
-  if (tappedIsOwnedLand && !probe) return PHONE_CAPITAL_PEEK_CONFIRM;
+  // Owned land always confirms. The inspect list only labels an
+  // unowned / enemy tap; it never blocks a capital the seat owns.
+  if (tappedIsOwnedLand) return PHONE_CAPITAL_PEEK_CONFIRM;
+  if (!tappedIsOwnedLand && (inspectOnly || isPhoneCapitalInspectOnlyLand(landName, currentPlayerId))) {
+    return PHONE_CAPITAL_PEEK_INSPECT;
+  }
   if (tappedIsLand || tappedIsWater) return PHONE_CAPITAL_PEEK_INSPECT;
   return PHONE_CAPITAL_PEEK_IGNORE;
 }
 
-/** Desktop and phone Place Capital share this: owned home land names
- *  Confirm; inspect-only / enemy / water clears the peek so Confirm
- *  cannot stick to "just any territory". */
+/** Desktop and phone Place Capital share this: any owned land names
+ *  Confirm. Enemy / unowned / sea clears the peek. */
 export function applyCapitalPlacementPeek({
   phase,
   hit = null,

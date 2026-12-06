@@ -344,6 +344,23 @@ export class TechUI {
     }
   }
 
+  // End Phase already rolled carried keep-tokens. Show that result.
+  // Do not roll again and do not stack a second toast on the phase tip.
+  revealCompletedRoll(result) {
+    if (!result?.rolls?.length || !this.gameState) return;
+    this.lastRolls = result.rolls;
+    this.picksLeft = result.picks ?? (result.success ? 1 : 0);
+    this.breakthrough = this.picksLeft > 0;
+    this._showCenteredDiceResult(result.rolls.length, result, false);
+    if (this.picksLeft > 0) {
+      const playerId = this.gameState.currentPlayer?.id;
+      if (playerId) this._showCenteredTechSelection(result.rolls, playerId);
+      return;
+    }
+    // Same result card as a manual roll. Hide it before the next phase tip.
+    setTimeout(() => this._hideCenteredDiceResult(), 2000);
+  }
+
   // Inline roll - shows centered dice result instead of full modal
   async performInlineRoll(diceCount) {
     if (!shouldShowTechResearch(this.gameState?.phase, this.gameState?.turnPhase)) {
@@ -470,6 +487,7 @@ export class TechUI {
       }
       overlay.classList.add('hidden');
     }
+    try { this.onRevealHidden?.(); } catch { /* guide sync is optional */ }
   }
 
   _showCenteredTechSelection(rolls, playerId) {

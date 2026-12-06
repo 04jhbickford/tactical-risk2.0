@@ -954,6 +954,39 @@ export function bindDiscordTurnPing(gameState, {
   for (const player of playersAtBind) rememberSeat(player, bindCursor);
   rememberSeat(gameState.currentPlayer, bindCursor);
 
+  const jobForSeat = (seatId, player) => {
+    const uxMode = getUxMode();
+    const players = Array.isArray(gameState.players) ? gameState.players : [];
+    const recipient = turnPingHeaderIdentity(player, seatId);
+    const priorEvents = turnEventsSince(gameState, seatCursors.get(seatId) ?? bindCursor);
+    return {
+      player,
+      gameId: getGameId() || '',
+      turnIndex: turnIndexOf({
+        round: gameState.round,
+        currentPlayerIndex: gameState.currentPlayerIndex,
+        phase: gameState.phase,
+        placementRound: gameState.placementRound,
+      }),
+      seatId,
+      phase: phaseLabelOf(gameState),
+      summary: formatRecipientLossSummary(priorEvents, {
+        recipientId: seatId,
+        players,
+      }),
+      actorName: recipient.displayName,
+      actorFaction: recipient.power,
+      deepLink: buildDeepLink({
+        origin: getOrigin(),
+        uxMode,
+        gameCode: getGameId(),
+      }),
+      uxMode,
+      storage,
+      post,
+    };
+  };
+
   const report = (value) => {
     try { onResult?.(value); } catch { /* diagnostics only */ }
     return value;
@@ -977,43 +1010,13 @@ export function bindDiscordTurnPing(gameState, {
       lastSeat = nextSeat;
       if (prevSeat) seatCursors.set(prevSeat, turnEventCount(gameState));
       if (!seatCursors.has(nextSeat)) seatCursors.set(nextSeat, bindCursor);
-      const priorEvents = turnEventsSince(gameState, seatCursors.get(nextSeat));
       if (!hadPrev) return;
       if (isApplyingRemote()) {
         pending = null;
         return;
       }
       const player = gameState.currentPlayer;
-      const uxMode = getUxMode();
-      const players = Array.isArray(gameState.players) ? gameState.players : [];
-      const recipient = turnPingHeaderIdentity(player, nextSeat);
-      const summary = formatRecipientLossSummary(priorEvents, {
-        recipientId: nextSeat,
-        players,
-      });
-      const job = {
-        player,
-        gameId: getGameId() || '',
-        turnIndex: turnIndexOf({
-          round: gameState.round,
-          currentPlayerIndex: gameState.currentPlayerIndex,
-          phase: gameState.phase,
-          placementRound: gameState.placementRound,
-        }),
-        seatId: nextSeat,
-        phase: phaseLabelOf(gameState),
-        summary,
-        actorName: recipient.displayName,
-        actorFaction: recipient.power,
-        deepLink: buildDeepLink({
-          origin: getOrigin(),
-          uxMode,
-          gameCode: getGameId(),
-        }),
-        uxMode,
-        storage,
-        post,
-      };
+      const job = jobForSeat(nextSeat, player);
       if (deferUntilPushConfirmed) {
         pending = { seat: nextSeat, job };
         return;
@@ -1040,5 +1043,27 @@ export function bindDiscordTurnPing(gameState, {
   unbind.discardPendingPing = () => {
     pending = null;
   };
+
+  // The seat that opens Place Capital never changes, so the subscribe
+  // path above never sees it. One ping, same dedupe key as a later rebind.
+  try {
+    const openingSeat = seatKeyOf(gameState);
+    const placed = (gameState.players || []).some((player) => {
+      const id = player?.id || player?.oderId;
+      const row = id ? gameState.playerState?.[id] : null;
+      return !!(row?.hasPlacedCapital || row?.capitalTerritory);
+    }) || Object.values(gameState.territoryState || {}).some((row) => row?.isCapital);
+    if (
+      openingSeat
+      && gameState.phase === 'capital_placement'
+      && turnEventCount(gameState) === 0
+      && !placed
+      && !isApplyingRemote()
+    ) {
+      dispatch(jobForSeat(openingSeat, gameState.currentPlayer));
+    }
+  } catch {
+    /* never block the game */
+  }
   return unbind;
 }

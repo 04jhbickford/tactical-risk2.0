@@ -44,7 +44,6 @@ import {
   shouldShowPhonePeekMax,
   shouldShowPhoneDeployChip,
   phonePointerHint,
-  isPhoneCapitalInspectOnlyLand,
   remainingEligibleOfType,
   shouldCommitPhoneIconTap,
   shouldClearPhoneIconAfterExhausted,
@@ -570,12 +569,11 @@ export function resolvePhoneCapitalCta({
 } = {}) {
   if (phase !== GAME_PHASES.CAPITAL_PLACEMENT) return null;
   if (isOwnedLand !== true) return null;
-  // Named Confirm mounts only from the owned peek name. An inspect
-  // selection (China / Wake / Germany / Japan) must not win.
+  // Named Confirm mounts only from the owned peek name.
   const name = landName
     || ((territory && !territory.isWater) ? territory.name : null);
   if (!name) return null;
-  if (isPhoneCapitalInspectOnlyLand(name, currentPlayerId)) return null;
+  // Owned land is always a legal capital, including the old inspect names.
   return {
     action: 'place-capital',
     label: `Confirm: Capital in ${name}`,
@@ -607,7 +605,6 @@ export function resolvePhoneCapitalCommitLand({
   for (const name of names) {
     if (seen.has(name)) continue;
     seen.add(name);
-    if (isPhoneCapitalInspectOnlyLand(name, currentPlayerId)) continue;
     if (getOwner(name) === currentPlayerId) return name;
   }
   return null;
@@ -2736,7 +2733,7 @@ export class PlayerPanel {
       }
 
       if (turnPhase === TURN_PHASES.COLLECT_INCOME) {
-        html += `<div class="pp-hint">Income will be collected automatically</div>`;
+        html += `<div class="pp-hint">Income is collected at the start of your turn</div>`;
       }
 
       html += this._renderRadioDeception(player);

@@ -2083,7 +2083,7 @@ console.log('=== V2.81.34 Fit fills-only + China inspect ===');
 {
   const mainSrc = readFileSync(join(root, 'src/main.js'), 'utf8');
   const rendererSrc = readFileSync(join(root, 'src/map/territoryRenderer.js'), 'utf8');
-  check('China / Wake / Germany / Japan are inspect-only even if the deal assigned them',
+  check('probe names stay inspect when unowned; owned China still places a capital',
     isPhoneCapitalInspectOnlyLand('China', 'Russians') === true
     && isPhoneCapitalInspectOnlyLand('Wake Island', 'Russians') === true
     && isPhoneCapitalInspectOnlyLand('Germany', 'Russians') === true
@@ -2092,21 +2092,26 @@ console.log('=== V2.81.34 Fit fills-only + China inspect ===');
     && isPhoneCapitalInspectOnlyLand('Russia', 'Russians') === false
     && resolvePhoneCapitalPeekAction({
       phase: GAME_PHASES.CAPITAL_PLACEMENT,
-      tappedIsOwnedLand: true, tappedIsLand: true, hasHit: true,
+      tappedIsOwnedLand: false, tappedIsLand: true, hasHit: true,
       landName: 'China', currentPlayerId: 'Russians',
     }) === PHONE_CAPITAL_PEEK_INSPECT
+    && resolvePhoneCapitalPeekAction({
+      phase: GAME_PHASES.CAPITAL_PLACEMENT,
+      tappedIsOwnedLand: true, tappedIsLand: true, hasHit: true,
+      landName: 'China', currentPlayerId: 'Russians',
+    }) === PHONE_CAPITAL_PEEK_CONFIRM
     && resolvePhoneCapitalCta({
       phase: GAME_PHASES.CAPITAL_PLACEMENT,
       landName: 'China',
       isOwnedLand: true,
       currentPlayerId: 'Russians',
-    }) === null
+    })?.label === 'Confirm: Capital in China'
     && resolvePhoneCapitalCommitLand({
       dataTerritory: 'China',
       peekedLandName: 'China',
       currentPlayerId: 'Russians',
       getOwner: () => 'Russians',
-    }) === null
+    }) === 'China'
     && resolvePhoneCapitalCta({
       phase: GAME_PHASES.CAPITAL_PLACEMENT,
       landName: 'Russia',
@@ -2292,11 +2297,11 @@ console.log('=== V2.81.41 capital Confirm + merged outline seams ===');
     currentPlayerId: 'Russians',
     getOwner: () => 'Russians',
   });
-  check('desktop/phone owned peek names Confirm; China inspect does not',
+  check('desktop/phone owned peek names Confirm, including owned China',
     peekOwned.capitalLandName === 'Ukraine S.S.R.'
     && peekOwned.peek === PHONE_CAPITAL_PEEK_CONFIRM
-    && peekChina.capitalLandName === null
-    && peekChina.peek === PHONE_CAPITAL_PEEK_INSPECT
+    && peekChina.capitalLandName === 'China'
+    && peekChina.peek === PHONE_CAPITAL_PEEK_CONFIRM
     && isCapitalPlacementCommitted(true) === true
     && isCapitalPlacementCommitted({ success: false }) === false
     && isCapitalPlacementCommitted(false) === false

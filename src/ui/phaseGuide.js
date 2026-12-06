@@ -320,6 +320,12 @@ export class PhaseGuide {
       this._show(this._forceId);
       return;
     }
+    // The carried-dice result owns the screen. A phase tip under it
+    // reads as two notices for one End Phase.
+    if (this.gameState?.pendingTechRollReveal) {
+      this.hide();
+      return;
+    }
     if (id && shouldAutoShowPhaseGuide(id, store, this._autoCtx())) this._show(id);
     else this.hide();
   }

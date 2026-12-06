@@ -1,5 +1,13 @@
 // Victory screen overlay displayed when the game ends
 
+export function hideVictoryOverlay(root = typeof document !== 'undefined' ? document : null) {
+  const el = root?.getElementById?.('victoryOverlay');
+  if (!el?.classList) return false;
+  el.classList.add('hidden');
+  el.classList.remove('visible');
+  return true;
+}
+
 export class VictoryScreen {
   constructor() {
     this.gameState = null;
@@ -92,7 +100,6 @@ export class VictoryScreen {
   }
 
   hide() {
-    this.el.classList.add('hidden');
-    this.el.classList.remove('visible');
+    if (this.el) hideVictoryOverlay({ getElementById: () => this.el });
   }
 }

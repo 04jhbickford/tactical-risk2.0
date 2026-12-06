@@ -13,6 +13,21 @@ const PHASE_PLAYING = 'playing';
 const PHASE_UNIT_PLACEMENT = 'unit_placement';
 const TURN_PHASE_TECH = 'develop_tech';
 
+// A finished game leaves the table even when another human seat is still
+// listed. applySurrenderToState does not set gameOver again if the winner
+// was already recorded, so hot-seat Resign used to stay on the victory overlay.
+export function shouldLeaveLobbyAfterResign({
+  gameOver = false,
+  winner = null,
+  humansRemain = false,
+  surrenderEndedGame = false,
+} = {}) {
+  if (gameOver || winner) return true;
+  if (surrenderEndedGame) return true;
+  if (!humansRemain) return true;
+  return false;
+}
+
 // Mutates the serialized state in place. Returns a summary:
 // { changed, currentPlayerId, gameOver, humansRemain }
 export function applySurrenderToState(state, oderId) {
