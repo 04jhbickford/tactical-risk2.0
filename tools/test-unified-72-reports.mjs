@@ -80,7 +80,7 @@ function capitalState(land) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.72', GAME_VERSION === 'V2.81.57-unified.72');
+  check('display stamp is this release or later than .72', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.72'));
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('stamp is at least .72', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.72'));
   const stampRe = new RegExp(GAME_VERSION.replace(/\./g, '\\.'), 'g');

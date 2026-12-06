@@ -189,7 +189,8 @@ check('S5 cargo on a selected transport is not moved twice',
   const ui = Object.create(CombatUI.prototype);
   ui.el = { classList: { add() {}, contains() { return false; } } };
   ui._syncCombatChromeFlag = () => {};
-  ui.gameState = { getAirLandingOptions: () => [{ territory: 'Home' }] };
+  // Pacific still prompts once. Classic retreat does not open this sheet.
+  ui.gameState = { mapId: 'pacific', getAirLandingOptions: () => [{ territory: 'Home' }] };
   ui.unitDefs = { fighter: { isAir: true } };
   ui.currentTerritory = 'France';
   ui.combatState = {

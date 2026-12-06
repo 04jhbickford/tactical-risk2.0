@@ -1939,10 +1939,10 @@ export class CombatUI {
   }
 
   _checkAirLanding() {
-    // Classic does not pick a landing when the battle ends. The aircraft
-    // stay on the hex and fly during non-combat. A retreat still asks,
-    // and Pacific still lands at the end of the battle.
-    if (airLandsDuringNonCombat(this.gameState) && !this.combatState?.isRetreating) {
+    // Classic does not pick a landing when the battle ends, including a
+    // retreat. The aircraft stay on the hex and fly during non-combat.
+    // Pacific still lands at the end of the battle and on a retreat.
+    if (airLandsDuringNonCombat(this.gameState)) {
       this.combatState.phase = 'resolved';
       return;
     }

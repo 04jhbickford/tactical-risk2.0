@@ -4611,7 +4611,10 @@ export class PlayerPanel {
     // Land units - use land reachability + adjacent sea zones with transports
     if (landUnits.length > 0 && !from.isWater) {
       // Use minimum movement of all land units (they move together)
-      const minMovement = Math.min(...landUnits.map(u => u.def.movement || 1));
+      const minMovement = Math.min(...landUnits.map((u) => (
+        this.gameState.landMovementRemaining?.(fromTerritory.name, u.type, player.id, u.def)
+        ?? (u.def.movement || 1)
+      )));
       const landBlitz = landBlitzOptions(landUnits, { isCombatMove });
       const reachable = this.gameState.getReachableTerritoriesForLand(
         fromTerritory.name, minMovement, player.id, isCombatMove, landBlitz

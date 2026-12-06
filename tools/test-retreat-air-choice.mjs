@@ -68,6 +68,9 @@ function makeState(territories, { ai = false } = {}) {
     Americans: { ipcs: 20, capitalTerritory: 'Home' },
     Japanese: { ipcs: 20, capitalTerritory: 'Japan' },
   };
+  // Pacific still opens the retreat landing sheet. Classic leaves the
+  // aircraft for non-combat (unified.73).
+  gs.mapId = 'pacific';
   gs.unitDefs = unitDefs;
   gs._unitDefs = unitDefs;
   gs._notify = () => {};

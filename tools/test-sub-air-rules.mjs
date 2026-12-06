@@ -280,6 +280,8 @@ console.log('=== retreat air: sea zone parks the bomber, carrier takes the fight
 console.log('=== retreat UI shows no legal landing instead of deleting the bomber ===');
 {
   const gs = makeState();
+  // Pacific still shows the retreat landing note. Classic does not.
+  gs.mapId = 'pacific';
   gs.units[EAST] = [bomber(), cruiser(), { type: 'cruiser', owner: G, quantity: 1 }];
   gs.units[WEST] = [];
   gs.moveHistory = [{ from: WEST, to: EAST, player: J }];
