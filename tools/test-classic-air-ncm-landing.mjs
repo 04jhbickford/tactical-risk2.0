@@ -181,8 +181,8 @@ console.log('=== Classic combat does not open the landing picker ===');
   ui.combatState.isRetreating = true;
   ui.combatState.phase = 'selectCasualties';
   ui._checkAirLanding();
-  check('a retreat still asks where the aircraft will land',
-    ui.combatState.phase === 'airLanding' && prompts === 1);
+  check('a Classic retreat leaves the aircraft for non-combat',
+    ui.combatState.phase === 'resolved' && prompts === 0);
 }
 
 console.log('=== Pacific still lands when combat ends ===');
@@ -204,6 +204,13 @@ console.log('=== Pacific still lands when combat ends ===');
   };
   ui._checkAirLanding();
   check('Pacific still opens the landing picker when the battle ends',
+    ui.combatState.phase === 'airLanding' && prompts === 1);
+  ui._airLandingDelegatedTerritory = null;
+  ui.combatState.isRetreating = true;
+  ui.combatState.phase = 'selectCasualties';
+  prompts = 0;
+  ui._checkAirLanding();
+  check('Pacific retreat still opens the landing picker',
     ui.combatState.phase === 'airLanding' && prompts === 1);
 }
 

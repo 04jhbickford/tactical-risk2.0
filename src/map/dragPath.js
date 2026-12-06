@@ -60,7 +60,11 @@ function pathOf(info, kind) {
 }
 
 function landRoute(gameState, from, to, playerId, isCombatMove, land) {
-  const minMovement = Math.min(...land.map((unit) => unit.def.movement || 1));
+  const minMovement = Math.min(...land.map((unit) => (
+    typeof gameState.landMovementRemaining === 'function'
+      ? gameState.landMovementRemaining(from, unit.type, playerId, unit.def)
+      : (unit.def.movement || 1)
+  )));
   const blitz = landBlitzOptions(land, { isCombatMove });
   const reachable = gameState.getReachableTerritoriesForLand(
     from, minMovement, playerId, isCombatMove, blitz,

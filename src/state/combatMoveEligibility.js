@@ -128,7 +128,11 @@ export function combatMoveReachableDests(gameState, fromName, picked = {}, unitD
   const fromT = gameState.territoryByName?.[fromName];
 
   if (landUnits.length && !fromT?.isWater && typeof gameState.getReachableTerritoriesForLand === 'function') {
-    const minMovement = Math.min(...landUnits.map((u) => u.def.movement || 1));
+    const minMovement = Math.min(...landUnits.map((u) => (
+      typeof gameState.landMovementRemaining === 'function'
+        ? gameState.landMovementRemaining(fromName, u.type, playerId, u.def)
+        : (u.def.movement || 1)
+    )));
     const landBlitz = landBlitzOptions(landUnits, { isCombatMove: true });
     const reachable = gameState.getReachableTerritoriesForLand(fromName, minMovement, playerId, true, landBlitz);
     for (const [name, info] of reachable) {
@@ -278,8 +282,11 @@ function landCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isC
   const toT = gameState.territoryByName?.[toName];
   if (!def?.isLand || !toT) return false;
   if (isCombatMove && unit.type === 'aaGun') return false;
-  const range = def.movement || 1;
+  const range = typeof gameState.landMovementRemaining === 'function'
+    ? gameState.landMovementRemaining(fromName, unit.type, playerId, def)
+    : (def.movement || 1);
   const adjacent = (gameState.getConnections?.(fromName) || []).includes(toName);
+  if (range <= 0) return false;
   if (toT.isWater) {
     if (!friendlyTransportCanLoad(gameState, toName, playerId, [unit])) return false;
     return adjacent || range > 1;

@@ -92,6 +92,7 @@ function cloneMoveHistory(rows) {
     if (Array.isArray(row.units)) copy.units = row.units.map((unit) => ({ ...unit }));
     if (Array.isArray(row.shipIds)) copy.shipIds = row.shipIds.slice();
     if (row.priorShipFlags) copy.priorShipFlags = JSON.parse(JSON.stringify(row.priorShipFlags));
+    if (Array.isArray(row.landPrior)) copy.landPrior = row.landPrior.map((item) => ({ ...item }));
     return copy;
   });
 }
@@ -312,6 +313,15 @@ function isPanamaCanalStep(from, to) {
   return PANAMA_CANAL_STEPS.some(([a, b]) => (
     (a === from && b === to) || (b === from && a === to)
   ));
+}
+
+// Armour always spends movement one hop at a time. Mechanized infantry
+// does too; blitzing through empty enemy land still requires a paired tank
+// (landBlitzOptions). Movement 1 land units stay on the moved flag.
+function landUnitTracksMovement(type, def) {
+  return !!def?.isLand
+    && (Number(def.movement) || 1) > 1
+    && (type === 'armour' || type === MECHANIZED_INFANTRY);
 }
 
 function snapshotMoveFlags(unit) {
@@ -1746,6 +1756,21 @@ export class GameState {
     const reachable = this.getReachableTerritoriesForLand(fromTerritory, movementRange, playerId, true, blitz);
     const info = reachable.get(toTerritory);
     return info?.blitzedTerritories || [];
+  }
+
+  // Movement still available to the fastest stack of this land type.
+  // A stack that entered a defended territory has movementUsed set to its
+  // maximum, so it contributes nothing.
+  landMovementRemaining(territory, type, playerId, unitDef) {
+    const max = Number(unitDef?.movement) || 1;
+    if (!landUnitTracksMovement(type, unitDef)) return max;
+    const stacks = (this.units?.[territory] || []).filter((unit) => (
+      unit?.type === type && unit.owner === playerId && !unit.id
+    ));
+    if (!stacks.length) return max;
+    return stacks.reduce((best, unit) => (
+      Math.max(best, max - (Number(unit.movementUsed) || 0))
+    ), 0);
   }
 
   // The map's own land bridges, plus Classic's optional Pacific crossings.
@@ -3771,7 +3796,12 @@ export class GameState {
       const unitDef = unitDefs[landUnit.type];
       if (!unitDef) continue;
 
-      const movementRange = unitDef.movement || 1;
+      const movementRange = landUnitTracksMovement(landUnit.type, unitDef)
+        ? this.landMovementRemaining(fromTerritory, landUnit.type, player.id, unitDef)
+        : (unitDef.movement || 1);
+      if (landUnitTracksMovement(landUnit.type, unitDef) && movementRange <= 0) {
+        return { success: false, error: `${landUnit.type} has no movement remaining` };
+      }
 
       // Check terrain - allow loading onto transport during movement phases
       // Combat move loading allowed for amphibious assaults (per A&A rules)
@@ -3958,6 +3988,12 @@ export class GameState {
         if (movementUsed >= maxMove) {
           return { success: false, error: `Ship ${shipId} has no movement remaining` };
         }
+        // shipIds used to accept any sea hex. The same reach search grouped
+        // ships use also refuses a canal the player does not control.
+        const remaining = maxMove - movementUsed;
+        if (!this.canSeaUnitReach(fromTerritory, toTerritory, remaining, player.id, isCombatMove)) {
+          return { success: false, error: 'Sea zone not reachable within movement range' };
+        }
 
         // Remove from source
         fromUnits.splice(shipIdx, 1);
@@ -4006,9 +4042,34 @@ export class GameState {
     }
 
     const launchedFromCarrier = {};
+    const landPrior = [];
+    const destHadEnemyUnits = !toT?.isWater && (this.units[toTerritory] || []).some((unit) => (
+      unit
+      && unit.owner !== player.id
+      && !this.areAllies(player.id, unit.owner)
+      && (Number(unit.quantity) || 0) > 0
+    ));
     for (const moveUnit of unitsToMove) {
       const unitDef = unitDefs[moveUnit.type];
       if (!unitDef) continue;
+
+      const tracksLand = landUnitTracksMovement(moveUnit.type, unitDef) && !loadingOntoTransport;
+      const maxLand = unitDef.movement || 1;
+      let hop = 1;
+      if (tracksLand && !toT?.isWater) {
+        const range = this.landMovementRemaining(fromTerritory, moveUnit.type, player.id, unitDef);
+        const info = this.getLandUnitPath(
+          fromTerritory, toTerritory, range, player.id, isCombatMove, landBlitz,
+        );
+        if (info?.path?.length >= 2) hop = info.path.length - 1;
+      }
+      // Entering a defended territory ends the blitz. An unpaired mechanized
+      // infantry also stops on the enemy territory it captures.
+      const landLocks = tracksLand && isCombatMove && !toT?.isWater && (
+        destHadEnemyUnits
+        || (moveUnit.type === MECHANIZED_INFANTRY && landBlitz?.canBlitz !== true && !!isEnemy)
+      );
+      const landRows = [];
 
       // Helper to check if unit has remaining movement
       const hasRemainingMovement = (u) => {
@@ -4019,6 +4080,7 @@ export class GameState {
           const used = u.movementUsed || 0;
           return used < maxMove;
         }
+        if (tracksLand) return maxLand - (Number(u.movementUsed) || 0) >= hop;
         return true;
       };
 
@@ -4098,6 +4160,19 @@ export class GameState {
 
         // Track for sea unit multi-hop
         takenByMovementUsed[srcMovementUsed] = (takenByMovementUsed[srcMovementUsed] || 0) + toTake;
+        if (tracksLand) {
+          const nextMovementUsed = landLocks ? maxLand : srcMovementUsed + hop;
+          const row = {
+            type: moveUnit.type,
+            quantity: toTake,
+            movementUsed: srcMovementUsed,
+            moved: !!sourceUnit.moved,
+            nextMovementUsed,
+            nextMoved: landLocks || nextMovementUsed >= maxLand,
+          };
+          landRows.push(row);
+          landPrior.push(row);
+        }
 
         // A grouped carrier or transport stores its load on the stack.
         // Moving the hull by quantity used to leave that load behind and
@@ -4197,7 +4272,28 @@ export class GameState {
         // For sea units with movement > 1, track movementUsed to allow multi-hop
         const maxMovement = unitDef.movement || 1;
 
-        if (unitDef.isSea && maxMovement > 1) {
+        if (tracksLand) {
+          for (const row of landRows) {
+            const destUnit = toUnits.find((unit) => (
+              unit.type === moveUnit.type
+              && unit.owner === player.id
+              && !unit.id
+              && (Number(unit.movementUsed) || 0) === row.nextMovementUsed
+              && !!unit.moved === !!row.nextMoved
+            ));
+            if (destUnit) {
+              destUnit.quantity += row.quantity;
+            } else {
+              toUnits.push({
+                type: moveUnit.type,
+                quantity: row.quantity,
+                owner: player.id,
+                ...(row.nextMovementUsed ? { movementUsed: row.nextMovementUsed } : {}),
+                ...(row.nextMoved ? { moved: true } : {}),
+              });
+            }
+          }
+        } else if (unitDef.isSea && maxMovement > 1) {
           // Sea units with multi-hop capability need individual tracking
           // Units from different source stacks (different movementUsed) go to different dest stacks
 
@@ -4345,6 +4441,7 @@ export class GameState {
       loadedOntoCarrier: landingOnCarrier, // Track for undo - remove from aircraft
       launchedFromCarrier: Object.keys(launchedFromCarrier).length > 0 ? launchedFromCarrier : undefined,
       blitzedCaptures: blitzedCaptures.length > 0 ? blitzedCaptures : undefined, // Track blitzed territories for undo
+      ...(landPrior.length ? { landPrior } : {}),
       ...(Number.isInteger(captureEventIdx) ? { captureEventIdx } : {}),
       ...(raid && unitsToMove.some((unit) => unit.type === 'bomber' && (Number(unit.quantity) || 0) > 0)
         ? { raid: true }
@@ -4713,7 +4810,51 @@ export class GameState {
       // otherwise gone) must not be created again at the origin.
       for (const moveUnit of lastMove.units) {
         const wantRaid = !!lastMove.raid && moveUnit.type === 'bomber';
+        const priorRows = (lastMove.landPrior || []).filter((row) => row?.type === moveUnit.type);
+        if (priorRows.length) {
+          for (const row of priorRows) {
+            const nextUsed = Number(row.nextMovementUsed) || 0;
+            let dest = toUnits.find((unit) => (
+              unit.type === row.type && unit.owner === player.id && !unit.id
+              && (Number(unit.movementUsed) || 0) === nextUsed
+              && !!unit.moved === !!row.nextMoved
+            ));
+            if (!dest) {
+              dest = toUnits.find((unit) => (
+                unit.type === row.type && unit.owner === player.id && !unit.id && !!unit.moved === !!row.nextMoved
+              ));
+            }
+            const have = Number(dest?.quantity) || 0;
+            const take = Math.min(have, Number(row.quantity) || 0);
+            if (!dest || take <= 0) continue;
+            dest.quantity = have - take;
+            if (dest.quantity <= 0) {
+              const idx = toUnits.indexOf(dest);
+              if (idx >= 0) toUnits.splice(idx, 1);
+            }
+            const priorUsed = Number(row.movementUsed) || 0;
+            const priorMoved = !!row.moved;
+            const source = fromUnits.find((unit) => (
+              unit.type === row.type && unit.owner === player.id && !unit.id
+              && (Number(unit.movementUsed) || 0) === priorUsed
+              && !!unit.moved === priorMoved
+            ));
+            if (source) source.quantity += take;
+            else {
+              fromUnits.push({
+                type: row.type,
+                quantity: take,
+                owner: player.id,
+                ...(priorUsed ? { movementUsed: priorUsed } : {}),
+                ...(priorMoved ? { moved: true } : {}),
+              });
+            }
+          }
+          continue;
+        }
         const destUnit = toUnits.find(u => (
+          u.type === moveUnit.type && u.owner === player.id && !u.id && !!u.raid === wantRaid && u.moved
+        )) || toUnits.find(u => (
           u.type === moveUnit.type && u.owner === player.id && !u.id && !!u.raid === wantRaid
         )) || toUnits.find(u => u.type === moveUnit.type && u.owner === player.id && !u.id);
         const have = Number(destUnit?.quantity) || 0;
@@ -4725,15 +4866,17 @@ export class GameState {
           toUnits.splice(idx, 1);
         }
 
-        const sourceUnit = fromUnits.find(u => u.type === moveUnit.type && u.owner === player.id && !u.id);
+        const sourceUnit = fromUnits.find(u => (
+          u.type === moveUnit.type && u.owner === player.id && !u.id && !u.moved && !!u.raid === wantRaid
+        )) || fromUnits.find(u => u.type === moveUnit.type && u.owner === player.id && !u.id && !u.moved);
         if (sourceUnit) {
           sourceUnit.quantity += take;
-          delete sourceUnit.moved;
         } else {
           fromUnits.push({
             type: moveUnit.type,
             quantity: take,
             owner: player.id,
+            ...(wantRaid ? { raid: true } : {}),
           });
         }
       }

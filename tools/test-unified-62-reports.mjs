@@ -332,6 +332,8 @@ console.log('=== 6. return to base does not delete a retreating bomber ===');
     { name: 'Coast', isWater: false, connections: ['East'] },
   ];
   const gs = new GameState({ risk: { factions: [] } }, territories, []);
+  // Pacific still assigns the retreat landing. Classic leaves the bomber up.
+  gs.mapId = 'pacific';
   gs.players = [
     { id: 'Americans', name: 'Bastion', isAI: false },
     { id: 'Japanese', name: 'Japan', isAI: true },
