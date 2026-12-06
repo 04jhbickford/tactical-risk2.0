@@ -226,7 +226,8 @@ console.log('=== 2 Pacific aircraft stay and land in non-combat ===');
 console.log('=== 3 land retreat to one origin; sea retreat unchanged; air stays ===');
 {
   const territories = [
-    { name: 'Battle', isWater: false, connections: ['Home', 'Other', 'Sea'] },
+    { name: 'Battle', isWater: false, connections: ['Home', 'Other', 'Sea', 'Hostile'] },
+    { name: 'Hostile', isWater: false, connections: ['Battle'] },
     { name: 'Home', isWater: false, connections: ['Battle', 'Far'] },
     { name: 'Other', isWater: false, connections: ['Battle'] },
     { name: 'Far', isWater: false, connections: ['Home'] },
@@ -251,6 +252,7 @@ console.log('=== 3 land retreat to one origin; sea retreat unchanged; air stays 
     Home: { owner: 'usa' },
     Other: { owner: 'usa' },
     Far: { owner: 'usa' },
+    Hostile: { owner: 'japan' },
     Sea: { owner: null },
     Deep: { owner: null },
   };
@@ -265,6 +267,7 @@ console.log('=== 3 land retreat to one origin; sea retreat unchanged; air stays 
     Home: [],
     Other: [],
     Far: [],
+    Hostile: [],
     Sea: [],
     Deep: [],
   };
@@ -274,14 +277,20 @@ console.log('=== 3 land retreat to one origin; sea retreat unchanged; air stays 
     { from: 'Other', to: 'Battle', player: 'usa', units: [{ type: 'armour', quantity: 1 }] },
     { from: 'Far', to: 'Battle', player: 'usa', units: [{ type: 'infantry', quantity: 1 }] },
     { from: 'Sea', to: 'Battle', player: 'usa', units: [{ type: 'infantry', quantity: 1 }] },
+    { from: 'Hostile', to: 'Battle', player: 'usa', units: [{ type: 'infantry', quantity: 1 }] },
   ];
   gs._unitDefs = unitDefs;
   gs.unitDefs = unitDefs;
   quiet(gs);
   const options = gs.getRetreatDestinations('Battle');
-  check('land retreat offers only adjacent friendly origins',
-    options.includes('Home') && options.includes('Other') && !options.includes('Far') && !options.includes('Sea'),
+  check('land retreat offers only adjacent friendly origins (not a Far, Sea or enemy-held origin)',
+    options.includes('Home') && options.includes('Other') && !options.includes('Far') && !options.includes('Sea') && !options.includes('Hostile'),
     options);
+  const keptHistory = gs.moveHistory;
+  gs.moveHistory = keptHistory.filter((move) => move.from === 'Sea');
+  check('a purely amphibious attack has no land retreat',
+    gs.getRetreatDestinations('Battle').length === 0, gs.getRetreatDestinations('Battle'));
+  gs.moveHistory = keptHistory;
   const result = gs.retreatToTerritory('Battle', 'Home');
   check('every land unit goes to that one territory',
     result.success === true
@@ -366,6 +375,12 @@ console.log('=== 4 turn order is re-rolled once after placement ===');
     && gs.currentPlayer.id === 'c'
     && gs.playTurnOrderLine === 'Turn order: Cara, Alice',
     { orderAfter, line: gs.playTurnOrderLine, phase: gs.phase });
+  gs._shuffleArray = () => { throw new Error('re-rolled twice'); };
+  let rerolledTwice = false;
+  try { gs._rerollPlayTurnOrder(); } catch { rerolledTwice = true; }
+  check('a second placement end never re-rolls the order',
+    rerolledTwice === false
+    && gs.players.filter((player) => !player.surrendered).map((player) => player.id).join(',') === 'c,a');
   const saved = gs.toJSON();
   const again = new GameState({ risk: { factions: [] } }, territories, []);
   again._shuffleArray = () => { throw new Error('re-rolled'); };
