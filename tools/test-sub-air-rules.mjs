@@ -273,14 +273,14 @@ console.log('=== retreat air: sea zone parks the bomber, carrier takes the fight
   check('the fighter stays for its own landing', qty(gs, EAST, 'fighter') === 1);
   check('the cruiser retreated', qty(gs, WEST, 'cruiser') === 1);
   const parked = (gs.pendingAirLandings || []).flatMap((entry) => entry.units || []);
-  check('the bomber is parked for the end of non-combat movement', parked.some((unit) => unit.type === 'bomber' && unit.quantity === 1 && unit.parked === true), parked);
+  check('the bomber stays in the contested sea zone', qty(gs, EAST, 'bomber') === 1 && parked.length === 0, { parked, units: gs.units[EAST] });
   unbindGameEventLog();
 }
 
 console.log('=== retreat UI shows no legal landing instead of deleting the bomber ===');
 {
   const gs = makeState();
-  // Pacific still shows the retreat landing note. Classic does not.
+  // Every map leaves the bomber in the sea zone. No landing sheet.
   gs.mapId = 'pacific';
   gs.units[EAST] = [bomber(), cruiser(), { type: 'cruiser', owner: G, quantity: 1 }];
   gs.units[WEST] = [];
@@ -291,15 +291,12 @@ console.log('=== retreat UI shows no legal landing instead of deleting the bombe
   ui.setUnitDefs(unitDefs);
   ui.showNextCombat();
   ui._executeRetreat(WEST);
-  check('retreat UI names the missing landing', (ui.el?.innerHTML || '').includes(NO_LEGAL_AIR_LANDING_NOTE), ui.combatState?.phase);
-  const before = (gs.pendingAirLandings || []).flatMap((entry) => entry.units || []);
-  check('the bomber is parked before confirm', before.some((unit) => unit.type === 'bomber' && unit.quantity === 1));
-  ui._confirmAirLandings();
-  const after = (gs.pendingAirLandings || []).flatMap((entry) => entry.units || []);
-  const onBoard = Object.values(gs.units).flat().some((unit) => unit.type === 'bomber' && (unit.quantity || 0) > 0);
-  check('confirm does not delete the parked bomber or put it at sea', after.some((unit) => unit.type === 'bomber' && unit.quantity === 1) && !onBoard, {
-    after, units: gs.units,
-  });
+  check('retreat does not open a landing sheet',
+    (ui.combatState == null || ui.combatState.phase !== 'airLanding')
+    && !(ui.el?.innerHTML || '').includes(NO_LEGAL_AIR_LANDING_NOTE),
+    ui.combatState?.phase);
+  check('the bomber stays in the contested sea zone', qty(gs, EAST, 'bomber') === 1, gs.units);
+  check('the cruiser still retreated', qty(gs, WEST, 'cruiser') === 1);
 }
 
 console.log('=== land retreat Ukraine to Russia keeps the bomber and the fighter ===');

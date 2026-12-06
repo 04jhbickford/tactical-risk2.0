@@ -313,14 +313,16 @@ console.log('=== carrier and ally origins ===');
     && qty(grounded, 'Home', 'fighter') === 1);
 }
 
-console.log('=== Pacific non-combat does not take the Classic button path ===');
+console.log('=== Pacific non-combat uses the same return path ===');
 {
   const gs = makeState({ mapId: 'pacific' });
   park(gs, 'Battle', { type: 'fighter', quantity: 1, owner: 'usa' });
   gs.airUnitOrigins = { Battle: { fighter: { origin: 'Home', distance: 1, movement: 4 } } };
-  check('Pacific lists no non-combat return', listNcmReturnToBaseMoves(gs, unitDefs).length === 0);
-  check('Pacific apply leaves the fighter',
-    applyNcmReturnToBase(gs, unitDefs).moved === 0 && qty(gs, 'Battle', 'fighter') === 1);
+  check('Pacific lists the non-combat return', listNcmReturnToBaseMoves(gs, unitDefs).length === 1);
+  check('Pacific apply sends the fighter home',
+    applyNcmReturnToBase(gs, unitDefs).moved === 1
+    && qty(gs, 'Home', 'fighter') === 1
+    && qty(gs, 'Battle', 'fighter') === 0);
   const ai = makeState({ ai: true });
   park(ai, 'Battle', { type: 'fighter', quantity: 1, owner: 'usa' });
   ai.airUnitOrigins = { Battle: { fighter: { origin: 'Home', distance: 1, movement: 4 } } };

@@ -56,6 +56,7 @@ export class MultiplayerGuard {
       'buyTech',
       'purchaseTechDice',
       'rollTechDice',
+      'unlockTech',
       'placeRadioDeception',
       'clearRadioDeception',
       // Risk cards

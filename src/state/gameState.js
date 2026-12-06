@@ -469,6 +469,11 @@ export class GameState {
 
     // Tech research state: { playerId: { techTokens: n, unlockedTechs: [] } }
     this.playerTechs = {};
+    // A rolled 6 that has not been chosen yet. Additive. Omitted when clear.
+    this.pendingTechPick = null;
+    // Fresh turn order after initial placement. Additive. False until that roll.
+    this.playTurnOrderRolled = false;
+    this.playTurnOrderLine = '';
     // Additive. One Radio Deception placement per player. Omitted when empty.
     this.radioDeception = {};
     // Client-only. The seat this screen views as. Not serialized.
@@ -2541,23 +2546,8 @@ export class GameState {
     });
 
     if (!anyPlayerCanPlace) {
-      // All units placed (or unplaceable) — advance index once (original behaviour) then
-      // transition to the playing phase so the correct player goes first.
-      this.currentPlayerIndex++;
-      if (this.currentPlayerIndex >= this.players.length) {
-        this.currentPlayerIndex = 0;
-      }
-      // Don't hand the first playing turn to a surrendered player
-      let firstTurnGuard = 0;
-      while (this.players[this.currentPlayerIndex]?.surrendered && firstTurnGuard < this.players.length) {
-        this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
-        firstTurnGuard++;
-      }
-      this.phase = GAME_PHASES.PLAYING;
-      this.turnPhase = TURN_PHASES.DEVELOP_TECH;
-      this._initFriendlyTerritoriesAtTurnStart();
-      this._seedOpeningIncomeGuard();
-      notePhaseSnapshot(this);
+      // Placement is over. Roll a fresh order once for turn 1 onward.
+      this._beginPlayFromPlacement();
     } else {
       // Advance to the next player who still has units to place, skipping fully-deployed
       // and surrendered players. Without this a fully-deployed player must manually click
@@ -3330,13 +3320,52 @@ export class GameState {
   finishPlacement() {
     this.currentPlayerIndex++;
     if (this.currentPlayerIndex >= this.players.length) {
-      this.currentPlayerIndex = 0;
-      this.phase = GAME_PHASES.PLAYING;
-      // Initialize friendly territories for first turn
-      this._initFriendlyTerritoriesAtTurnStart();
-      notePhaseSnapshot(this);
+      this._beginPlayFromPlacement();
     }
     this._notify();
+  }
+
+  // Initial deployment keeps its own order. The first playing turn uses a
+  // new shuffle, stored on the players array so reload and rejoin do not
+  // roll again. Historical setups that never place units do not call this.
+  _beginPlayFromPlacement() {
+    this._rerollPlayTurnOrder();
+    this.phase = GAME_PHASES.PLAYING;
+    this.turnPhase = TURN_PHASES.DEVELOP_TECH;
+    this._initFriendlyTerritoriesAtTurnStart();
+    this._seedOpeningIncomeGuard();
+    notePhaseSnapshot(this);
+  }
+
+  _rerollPlayTurnOrder() {
+    if (this.playTurnOrderRolled) return;
+    const seated = [];
+    const out = [];
+    for (const player of this.players || []) {
+      if (player?.surrendered) out.push(player);
+      else seated.push(player);
+    }
+    this._shuffleArray(seated);
+    this.players = [...seated, ...out].map((player, index) => ({
+      ...player,
+      turnOrder: index,
+    }));
+    this.currentPlayerIndex = 0;
+    let guard = 0;
+    while (this.players[this.currentPlayerIndex]?.surrendered && guard < this.players.length) {
+      this.currentPlayerIndex = (this.currentPlayerIndex + 1) % this.players.length;
+      guard += 1;
+    }
+    this.playTurnOrderRolled = true;
+    const names = this.players.filter((player) => !player?.surrendered).map((player) => player.name);
+    this.playTurnOrderLine = `Turn order: ${names.join(', ')}`;
+    this.turnEvents.push({
+      type: 'turn_order',
+      round: Number(this.round) || 1,
+      message: this.playTurnOrderLine,
+      order: names.slice(),
+      timestamp: 0,
+    });
   }
 
   // A player is out of play if they surrendered, or are fully eliminated
@@ -3508,9 +3537,24 @@ export class GameState {
       console.warn('Cannot leave Purchase: six RISK cards must be cashed');
       return;
     }
+    if (this.turnPhase === TURN_PHASES.DEVELOP_TECH) {
+      this._autoPickPendingTech();
+      if (this.mustPickTech()) {
+        console.warn('Cannot leave Develop Tech until the breakthrough is chosen');
+        return;
+      }
+    }
     // Keep-mode tokens are rolled every Research phase. A roll already
     // made this turn (the Roll button, or this same leave) is not repeated.
+    // A 6 stays in Develop Tech until that technology is chosen.
     this._autoRollCarriedTech();
+    if (this.turnPhase === TURN_PHASES.DEVELOP_TECH) {
+      this._autoPickPendingTech();
+      if (this.mustPickTech()) {
+        console.warn('Cannot leave Develop Tech until the breakthrough is chosen');
+        return;
+      }
+    }
     this.lastNcmAirCrashes = [];
 
     let currentIndex = TURN_PHASE_ORDER.indexOf(this.turnPhase);
@@ -3535,8 +3579,7 @@ export class GameState {
         this._destroyNcmAirWithoutLanding(defs);
         return;
       }
-      // Classic air stays on the battle hex and flies home in non-combat.
-      // Pacific still lands or crashes on the way out of combat.
+      // Aircraft stay on the battle hex and fly home in non-combat.
       if (airLandsDuringNonCombat(this)) {
         this._releaseAirForNonCombatLanding(defs);
         return;
@@ -5013,9 +5056,12 @@ export class GameState {
       m.to === combatTerritory && m.player === player.id
     );
 
-    // Get unique origin territories. A sea battle retreats to sea.
-    // A land battle retreats to land.
     const battleWater = !!this.territoryByName[combatTerritory]?.isWater;
+    if (!battleWater) {
+      return this._landRetreatDestinations(player, combatTerritory, movesToRetreat);
+    }
+
+    // Sea retreat is unchanged: one sea zone the ships came from.
     const destinations = new Set();
     for (const move of movesToRetreat) {
       const originWater = !!this.territoryByName[move.from]?.isWater;
@@ -5028,6 +5074,25 @@ export class GameState {
     }
 
     return Array.from(destinations);
+  }
+
+  // Land retreat: one adjacent friendly territory that at least one
+  // attacking unit moved from. Every land unit in the battle goes there.
+  _landRetreatDestinations(player, combatTerritory, movesToRetreat) {
+    const adjacent = new Set(this.territoryByName[combatTerritory]?.connections || []);
+    const destinations = [];
+    const seen = new Set();
+    for (const move of movesToRetreat || []) {
+      const from = move?.from;
+      if (!from || seen.has(from) || !adjacent.has(from)) continue;
+      const info = this.territoryByName[from];
+      if (!info || info.isWater || info.impassable) continue;
+      const owner = this.getOwner(from);
+      if (owner !== player.id && !this.areAllies(player.id, owner)) continue;
+      seen.add(from);
+      destinations.push(from);
+    }
+    return destinations;
   }
 
   // Put fighters or tactical bombers onto a friendly carrier already at
@@ -5171,7 +5236,6 @@ export class GameState {
       }
     };
 
-    const airToPark = [];
     const destWater = !!this.territoryByName[destination]?.isWater;
     for (const unit of unitsToRetreat) {
       if (isAirUnitType(unit.type, unitDefs)) continue;
@@ -5181,27 +5245,8 @@ export class GameState {
       unit.quantity = 0;
     }
     this.units[destination] = destUnits;
-    // Aircraft do not follow the retreat destination. Each one keeps its
-    // remaining movement and uses the landing picker. Nothing in range is
-    // parked for the end-of-NCM check, not deleted.
-    for (const unit of unitsToRetreat) {
-      if (!isAirUnitType(unit.type, unitDefs)) continue;
-      const qty = Number(unit.quantity) || 0;
-      if (qty <= 0) continue;
-      const options = (this.getAirLandingOptions(combatTerritory, unit.type, unitDefs) || [])
-        .filter((opt) => airMayUseLandingOption(unit.type, opt));
-      if (options.length > 0) continue;
-      airToPark.push({
-        id: unit.id || `${unit.type}_retreat`,
-        type: unit.type,
-        quantity: qty,
-        owner: unit.owner || player.id,
-        parked: true,
-      });
-      unit.quantity = 0;
-    }
-    if (airToPark.length) this.addPendingAirLandings(combatTerritory, airToPark);
-    if (player.isAI) this._landRetreatingAir(combatTerritory, unitDefs);
+    // Aircraft stay in the contested space on every map, land and sea.
+    // They land during Noncombat Move, the same as aircraft that fought on.
 
     // Clean up empty units
     this.units[combatTerritory] = combatUnits.filter(u => (Number(u.quantity) || 0) > 0);
@@ -7141,6 +7186,9 @@ export class GameState {
     if (!kept) techState.techTokens = 0;
     if (!this._techRolledRound) this._techRolledRound = {};
     this._techRolledRound[playerId] = this.round;
+    if (picks > 0 && this.getAvailableTechs(playerId).length > 0) {
+      this.pendingTechPick = { playerId, picks, rolls: rolls.slice() };
+    }
 
     this._notify();
     flushDiceBuffer(this);
@@ -7182,8 +7230,39 @@ export class GameState {
     if (techState.unlockedTechs.includes(techId)) return false;
 
     techState.unlockedTechs.push(techId);
+    const pending = this.pendingTechPick;
+    if (pending && pending.playerId === playerId && Number(pending.picks) > 0) {
+      pending.picks -= 1;
+      if (pending.picks <= 0 || this.getAvailableTechs(playerId).length === 0) {
+        this.pendingTechPick = null;
+      }
+    }
     this._notify();
     return true;
+  }
+
+  // A breakthrough is still unpicked. End Phase stays in Develop Tech.
+  mustPickTech(playerId) {
+    const pending = this.pendingTechPick;
+    if (!pending || !(Number(pending.picks) > 0)) return false;
+    const id = playerId || this.currentPlayer?.id;
+    if (!id || pending.playerId !== id) return false;
+    if (this.phase !== GAME_PHASES.PLAYING || this.turnPhase !== TURN_PHASES.DEVELOP_TECH) return false;
+    return this.getAvailableTechs(id).length > 0;
+  }
+
+  // AI chooses the first researchable technology. A human pick is explicit.
+  _autoPickPendingTech() {
+    const player = this.currentPlayer;
+    if (!player?.isAI) return;
+    let guard = 0;
+    while (this.mustPickTech(player.id) && guard++ < 16) {
+      const techId = this.getAvailableTechs(player.id)[0];
+      if (!techId || !this.unlockTech(player.id, techId)) {
+        this.pendingTechPick = null;
+        break;
+      }
+    }
   }
 
   // Check if player has a tech
@@ -8345,9 +8424,9 @@ export class GameState {
     }
   }
 
-  // Host AI turn: fly Classic aircraft that are still airborne to the
-  // nearest legal landing. No legal spot stays on the board until the
-  // end of non-combat destroys it. Pacific is unchanged.
+  // Host AI turn: fly aircraft that are still airborne to the nearest
+  // legal landing. No legal spot stays on the board until the end of
+  // non-combat destroys it. Every map uses this path.
   landAirDuringNonCombat(unitDefs = this._unitDefs || this.unitDefs || {}) {
     if (!airLandsDuringNonCombat(this)) return { landed: 0 };
     const player = this.currentPlayer;
@@ -8584,6 +8663,14 @@ export class GameState {
       winner: this.winner,
       winCondition: this.winCondition,
       playerTechs: this.playerTechs,
+      // Additive (no schema bump). A 6 that still needs a technology.
+      pendingTechPick: this.pendingTechPick && Number(this.pendingTechPick.picks) > 0
+        ? {
+          playerId: this.pendingTechPick.playerId,
+          picks: Number(this.pendingTechPick.picks) || 0,
+          rolls: Array.isArray(this.pendingTechPick.rolls) ? this.pendingTechPick.rolls.slice() : [],
+        }
+        : undefined,
       // Additive (no schema bump). One placement per player. Omitted when
       // empty so an old save stays quiet. Lost territories are dropped first.
       radioDeception: (() => {
@@ -8599,6 +8686,9 @@ export class GameState {
       riskTradeCount: Math.max(0, Math.floor(Number(this.riskTradeCount) || 0)),
       unitsToPlace: cloneUnitsToPlace(this.unitsToPlace),
       placementRound: this.placementRound,
+      // Additive (no schema bump). The post-placement turn order, rolled once.
+      playTurnOrderRolled: this.playTurnOrderRolled === true ? true : undefined,
+      playTurnOrderLine: this.playTurnOrderLine || undefined,
       // Additive (no schema bump): mid-wave rejoin must restore the 6-unit cap.
       unitsPlacedThisRound: this.unitsPlacedThisRound || 0,
       // Additive (no schema bump): undo must survive refresh and peer hydrate.
@@ -8718,6 +8808,16 @@ export class GameState {
     this.winner = data.winner || null;
     this.winCondition = data.winCondition || null;
     this.playerTechs = data.playerTechs || {};
+    const pendingPick = data.pendingTechPick;
+    this.pendingTechPick = pendingPick && pendingPick.playerId && Number(pendingPick.picks) > 0
+      ? {
+        playerId: pendingPick.playerId,
+        picks: Number(pendingPick.picks) || 0,
+        rolls: Array.isArray(pendingPick.rolls) ? pendingPick.rolls.slice() : [],
+      }
+      : null;
+    this.playTurnOrderRolled = data.playTurnOrderRolled === true;
+    this.playTurnOrderLine = typeof data.playTurnOrderLine === 'string' ? data.playTurnOrderLine : '';
     this.radioDeception = normalizeRadioBook(data.radioDeception);
     this._sweepRadioDeception();
     this.riskCards = data.riskCards || {};

@@ -68,8 +68,7 @@ function makeState(territories, { ai = false } = {}) {
     Americans: { ipcs: 20, capitalTerritory: 'Home' },
     Japanese: { ipcs: 20, capitalTerritory: 'Japan' },
   };
-  // Pacific still opens the retreat landing sheet. Classic leaves the
-  // aircraft for non-combat (unified.73).
+  // Every map leaves retreating aircraft for non-combat (unified.76).
   gs.mapId = 'pacific';
   gs.unitDefs = unitDefs;
   gs._unitDefs = unitDefs;
@@ -128,24 +127,25 @@ console.log('=== land retreat: each aircraft picks a different friendly territor
   ui.combatState.phase = 'selectRetreat';
   ui._render();
   const phone = ui._renderPhoneCombatSelectBody('selectRetreat');
-  check('the retreat UI says aircraft choose their own landing',
-    (ui.el.innerHTML || '').includes('Aircraft will choose their own landing.')
-    && phone.includes('Aircraft will choose their own landing.'));
+  check('the retreat UI says aircraft land during non-combat',
+    (ui.el.innerHTML || '').includes('Aircraft stay here and land during Noncombat Move.')
+    && phone.includes('Aircraft stay here and land during Noncombat Move.')
+    && (ui.el.innerHTML || '').includes('All land units go to one adjacent friendly territory'));
   ui._executeRetreat('Home');
-  check('the landing picker opens', ui.combatState.phase === 'airLanding');
-  const ids = Object.fromEntries((ui.combatState.airUnitsToLand || []).map((unit) => [unit.type, unit.id]));
-  const fighterOptions = (ui.combatState.airUnitsToLand || []).find((unit) => unit.type === 'fighter')?.landingOptions || [];
-  check('the fighter still has remaining movement',
-    fighterOptions.some((opt) => opt.territory === 'Other' || opt.territory === 'Home'));
-  ui.combatState.selectedLandings = {
-    [ids.fighter]: 'Home',
-    [ids.bomber]: 'Other',
-  };
-  ui._confirmAirLandings();
+  check('the landing sheet stays closed', ui.combatState == null || ui.combatState.phase !== 'airLanding');
   check('infantry retreated to the one destination', qty(gs, 'Home', 'infantry', 'Americans') === 1 && qty(gs, 'Other', 'infantry', 'Americans') === 0);
-  check('the fighter and the bomber landed apart',
-    qty(gs, 'Home', 'fighter', 'Americans') === 1 && qty(gs, 'Other', 'bomber', 'Americans') === 1);
-  check('neither aircraft stayed over the battle', qty(gs, 'Battle', 'fighter') === 0 && qty(gs, 'Battle', 'bomber') === 0);
+  check('aircraft stay over the battle', qty(gs, 'Battle', 'fighter') === 1 && qty(gs, 'Battle', 'bomber') === 1);
+  gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  gs.combatQueue = [];
+  const fighterMove = gs.moveUnits('Battle', 'Home', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  const bomberMove = gs.moveUnits('Battle', 'Other', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('non-combat can send the fighter and the bomber to different lands',
+    fighterMove.success === true && bomberMove.success === true
+    && qty(gs, 'Home', 'fighter', 'Americans') === 1
+    && qty(gs, 'Other', 'bomber', 'Americans') === 1
+    && qty(gs, 'Battle', 'fighter') === 0
+    && qty(gs, 'Battle', 'bomber') === 0,
+    { fighterMove, bomberMove });
   const retreat = events.find((event) => event.kind === 'retreat');
   const logged = retreat?.fields?.payload?.units || [];
   check('the retreat log keeps real quantities',
@@ -193,28 +193,33 @@ console.log('=== naval retreat: fighter to a carrier, bomber to land ===');
     phase: 'ready',
   };
   ui._executeRetreat('West');
-  const byType = Object.fromEntries((ui.combatState.airUnitsToLand || []).map((unit) => [unit.type, unit]));
-  const bomberSeas = (byType.bomber?.landingOptions || []).filter((opt) => opt.isCarrier || opt.territory === 'West' || opt.territory === 'CarrierSea');
-  check('a bomber is not offered a sea zone', bomberSeas.length === 0, byType.bomber?.landingOptions);
-  check('the fighter can reach the other carrier',
-    (byType.fighter?.landingOptions || []).some((opt) => opt.territory === 'CarrierSea' && opt.isCarrier));
-  ui.combatState.selectedLandings = {
-    [byType.fighter.id]: 'CarrierSea',
-    [byType.bomber.id]: 'Coast',
-  };
-  ui._confirmAirLandings();
-  const carrier = (gs.units.CarrierSea || []).find((unit) => unit.id === 'carrier_away');
+  check('the landing sheet stays closed after a sea retreat',
+    ui.combatState == null || ui.combatState.phase !== 'airLanding');
   check('the cruiser used the single retreat sea zone', qty(gs, 'West', 'cruiser') === 1);
-  check('the fighter landed on the carrier elsewhere',
-    (carrier?.aircraft || []).some((craft) => craft.type === 'fighter' && craft.owner === 'Americans'));
-  check('the bomber landed on land', qty(gs, 'Coast', 'bomber') === 1 && qty(gs, 'West', 'bomber') === 0 && qty(gs, 'CarrierSea', 'bomber') === 0);
+  check('aircraft stay in the contested sea zone',
+    qty(gs, 'East', 'fighter') === 1 && qty(gs, 'East', 'bomber') === 1);
+  gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  gs.combatQueue = [];
+  const fighterMove = gs.moveUnits('East', 'CarrierSea', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  const bomberMove = gs.moveUnits('East', 'Coast', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  const carrier = (gs.units.CarrierSea || []).find((unit) => unit.id === 'carrier_away');
+  check('non-combat can put the fighter on the other carrier',
+    fighterMove.success === true
+    && (carrier?.aircraft || []).some((craft) => craft.type === 'fighter' && craft.owner === 'Americans'),
+    fighterMove);
+  check('non-combat can put the bomber on land',
+    bomberMove.success === true
+    && qty(gs, 'Coast', 'bomber') === 1
+    && qty(gs, 'West', 'bomber') === 0
+    && qty(gs, 'CarrierSea', 'bomber') === 0,
+    bomberMove);
   const retreat = events.find((event) => event.kind === 'retreat');
   const logged = retreat?.fields?.payload?.units || [];
   check('naval retreat log keeps real quantities', logged.length === 3 && logged.every((unit) => unit.quantity === 1), logged);
   unbindGameEventLog();
 }
 
-console.log('=== AI lands retreating air on the best legal option ===');
+console.log('=== AI leaves retreating air, then lands them in non-combat ===');
 {
   const territories = [
     { name: 'East', isWater: true, connections: ['West', 'CarrierSea', 'Coast'] },
@@ -238,8 +243,13 @@ console.log('=== AI lands retreating air on the best legal option ===');
   gs.moveHistory = [{ from: 'West', to: 'East', player: 'Americans' }];
   const result = gs.retreatToTerritory('East', 'West');
   check('AI retreat succeeds', result.success === true, result);
-  check('AI bomber takes the friendly land', qty(gs, 'Coast', 'bomber') === 1);
-  check('AI fighter prefers that land over the carrier', qty(gs, 'Coast', 'fighter') === 1);
+  check('AI aircraft stay in the contested sea zone',
+    qty(gs, 'East', 'bomber') === 1 && qty(gs, 'East', 'fighter') === 1 && qty(gs, 'West', 'cruiser') === 1);
+  gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  const landed = gs.landAirDuringNonCombat(unitDefs);
+  check('AI non-combat lands the bomber and the fighter on friendly land',
+    landed.landed === 2 && qty(gs, 'Coast', 'bomber') === 1 && qty(gs, 'Coast', 'fighter') === 1,
+    landed);
   const carrier = (gs.units.CarrierSea || []).find((unit) => unit.id === 'carrier_away');
   check('the carrier is still empty', !(carrier?.aircraft || []).length);
 }

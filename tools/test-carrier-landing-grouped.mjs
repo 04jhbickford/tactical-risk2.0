@@ -1,6 +1,5 @@
 // A fighter that lands on a grouped carrier survives.
-// Pacific still boards through the combat landing picker.
-// Classic boards during non-combat movement.
+// Every map boards during non-combat movement.
 // Run: node tools/test-carrier-landing-grouped.mjs
 
 import { readFileSync } from 'fs';
@@ -99,28 +98,10 @@ function seaBoard(carrierId) {
   return gs;
 }
 
-function landOnCarrier(carrierId) {
+function landDuringNonCombat(carrierId, mapId) {
   const gs = seaBoard(carrierId);
-  gs.mapId = 'pacific';
-  const ui = new CombatUI();
-  ui.setGameState(gs);
-  ui.setUnitDefs(unitDefs);
-  ui.showNextCombat();
-  ui.combatState.defenders = [];
-  ui.combatState.winner = 'attacker';
-  ui._checkAirLanding();
-  const air = ui.combatState.airUnitsToLand || [];
-  const label = `pacific ${carrierId || 'grouped'}`;
-  check(`${label} offers the battle-zone carrier`, (air[0]?.landingOptions || []).some((opt) => opt.territory === 'Red Sea' && opt.isCarrier));
-  ui.combatState.selectedLandings = { [air[0].id]: 'Red Sea' };
-  ui._confirmAirLandings();
-  return gs;
-}
-
-function landClassicDuringNonCombat(carrierId) {
-  const gs = seaBoard(carrierId);
-  gs.mapId = 'classic';
-  const label = `classic ${carrierId || 'grouped'}`;
+  gs.mapId = mapId;
+  const label = `${mapId} ${carrierId || 'grouped'}`;
   const ui = new CombatUI();
   ui.setGameState(gs);
   ui.setUnitDefs(unitDefs);
@@ -139,6 +120,14 @@ function landClassicDuringNonCombat(carrierId) {
   return gs;
 }
 
+function landOnCarrier(carrierId) {
+  return landDuringNonCombat(carrierId, 'pacific');
+}
+
+function landClassicDuringNonCombat(carrierId) {
+  return landDuringNonCombat(carrierId, 'classic');
+}
+
 function fightersAboard(gs) {
   return (gs.units['Red Sea'] || [])
     .filter((unit) => unit.type === 'carrier')
@@ -148,7 +137,7 @@ function fightersAboard(gs) {
 for (const id of [null, 'carrier_Germans_1']) {
   const gs = landOnCarrier(id);
   const label = `pacific ${id || 'grouped'}`;
-  check(`${label} fighter is on the carrier after finalize`, fightersAboard(gs) === 1, gs.units['Red Sea']);
+  check(`${label} fighter is on the carrier after non-combat`, fightersAboard(gs) === 1, gs.units['Red Sea']);
   const saved = gs.toJSON();
   const loaded = new GameState({ risk: { factions: [] } }, MAP, []);
   loaded.loadFromJSON(saved);

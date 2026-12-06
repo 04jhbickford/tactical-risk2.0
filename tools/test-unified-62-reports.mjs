@@ -56,7 +56,6 @@ const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(
 const { combatMoveReachableDests } = await import(pathToFileURL(join(root, 'src/state/combatMoveEligibility.js')));
 const { CombatUI } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')));
 const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')));
-const { returnToBaseAssignments } = await import(pathToFileURL(join(root, 'src/state/airLanding.js')));
 const { applyCasualtySelection } = await import(pathToFileURL(join(root, 'src/state/combatUnits.js')));
 const { formatRecipientLossSummary } = await import(pathToFileURL(join(root, 'src/multiplayer/discordTurnPing.js')));
 const { GAME_VERSION, SCHEMA_VERSION, compatClientVersion, compareGameVersions } = await import(pathToFileURL(join(root, 'src/version.js')));
@@ -332,7 +331,7 @@ console.log('=== 6. return to base does not delete a retreating bomber ===');
     { name: 'Coast', isWater: false, connections: ['East'] },
   ];
   const gs = new GameState({ risk: { factions: [] } }, territories, []);
-  // Pacific still assigns the retreat landing. Classic leaves the bomber up.
+  // Every map leaves the retreating bomber in the contested sea zone.
   gs.mapId = 'pacific';
   gs.players = [
     { id: 'Americans', name: 'Bastion', isAI: false },
@@ -380,23 +379,13 @@ console.log('=== 6. return to base does not delete a retreating bomber ===');
     isRetreating: false,
   };
   ui._executeRetreat('West');
-  const assigned = returnToBaseAssignments(
-    ui.combatState.airUnitsToLand,
-    gs.airUnitOrigins.East,
-    {},
-  );
-  ui.combatState.selectedLandings = assigned.selections;
-  ui.combatState.isRetreating = true;
-  ui._confirmAirLandings();
   const alive = ['East', 'West', 'Coast'].reduce((sum, name) => sum + qty(gs, name, 'bomber', 'Americans'), 0);
-  const parked = (gs.pendingAirLandings || []).reduce((sum, entry) => (
-    sum + (entry.units || []).reduce((inner, unit) => (
-      inner + (unit.type === 'bomber' ? (Number(unit.quantity) || 0) : 0)
-    ), 0)
-  ), 0);
-  check('the retreating bomber is still in the game after return to base',
-    alive + parked === 1,
-    { alive, parked, selections: assigned.selections, units: gs.units, pending: gs.pendingAirLandings });
+  check('the retreating bomber stays in the contested sea zone',
+    (ui.combatState == null || ui.combatState.phase !== 'airLanding')
+    && qty(gs, 'East', 'bomber', 'Americans') === 1
+    && alive === 1
+    && qty(gs, 'West', 'cruiser', 'Americans') === 1,
+    { phase: ui.combatState?.phase, alive, units: gs.units });
 }
 
 console.log('=== 7. an AA gun moves in non-combat and does not attack ===');
