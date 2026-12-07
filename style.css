@@ -21313,6 +21313,25 @@ html.mobile-shell.tech-active .tech-popup {
   gap: 12px;
   min-width: 0;
 }
+.go-unit-counts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.go-unit-counts[hidden] {
+  display: none;
+}
+.go-start-block,
+.mp-action-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #e7c56a;
+}
+@media (min-width: 641px) {
+  .go-row-unit { padding-left: 12px; }
+}
 .go-label { font-size: 13px; color: #cbd5e1; flex: 0 1 auto; min-width: 0; }
 .go-control.modern-select {
   min-width: 88px;

@@ -13,10 +13,16 @@ import {
   normalizeGameOptions,
   PACIFIC_HISTORICAL_SETUP,
   phoneOptionsLabel,
+  resolvedStartingUnits,
+  RISK_STARTING_UNITS,
   sliderReadout,
+  startingSliderTypes,
+  startingUnitCountsAreCustom,
+  startingUnitsStartBlock,
   techAcquisitionLabel,
   territorySetupLabel,
 } from '../gameOptions.js';
+import { formatUnitName } from '../utils/unitNames.js';
 import { CLASSIC_MAP_ID, getMap, listPickerMaps } from '../map/mapRegistry.js';
 import { TECH_SET_CLASSIC, TECH_SET_EXPANDED, techSetLabel } from '../state/radioDeception.js';
 
@@ -58,6 +64,36 @@ function toggleHtml(name, on, { editable, onLabel = 'On', offLabel = 'Off', extr
   const attr = pressed ? 'aria-pressed' : 'aria-checked';
   const role = pressed ? 'button' : 'switch';
   return `<button type="button" class="go-toggle ${extraClass}" data-go="${name}" ${id ? `id="${id}"` : ''} role="${role}" ${attr}="${on ? 'true' : 'false'}" ${editable ? '' : 'disabled'}>${on ? onLabel : offLabel}</button>`;
+}
+
+function unitCountSlider(type, value, editable) {
+  const label = formatUnitName(type);
+  const stored = Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : 0;
+  return `
+    <span class="go-slider">
+      <input type="range" class="go-slider-input" data-go="startingUnitCount" data-unit-type="${esc(type)}" data-count="${stored}" id="go-starting-unit-${esc(type)}" min="0" max="20" aria-label="${esc(label)} starting count" aria-valuemin="0" aria-valuemax="20" aria-valuenow="${stored}" aria-valuetext="${stored}" ${editable ? '' : 'disabled'}>
+      <span class="go-slider-readout" data-go-readout="startingUnitCount" data-unit-type="${esc(type)}">${stored}</span>
+    </span>`;
+}
+
+function startingUnitRows(options, editable) {
+  const resolved = resolvedStartingUnits(RISK_STARTING_UNITS, options);
+  const modify = options.startingUnitsEnabled === true;
+  const rows = startingSliderTypes(options).map((type) => `
+      <div class="go-row go-row-unit">
+        <span class="go-label">${esc(formatUnitName(type))}</span>
+        ${shownValue(editable, unitCountSlider(type, resolved.counts[type], editable), String(resolved.counts[type] ?? 0))}
+      </div>`).join('');
+  const block = startingUnitsStartBlock(options);
+  return `
+      <div class="go-row" title="Off keeps today's starting army. On sets a count for each type.">
+        <span class="go-label">Modify starting units</span>
+        ${shownValue(editable, toggleHtml('startingUnitsEnabled', modify, { editable }), modify ? 'On' : 'Off')}
+      </div>
+      <div class="go-unit-counts"${modify ? '' : ' hidden'}>
+        ${rows}
+        ${block ? `<p class="go-start-block" role="status">${esc(block)}</p>` : ''}
+      </div>`;
 }
 
 function sliderHtml(name, value, max, editable, label) {
@@ -202,10 +238,7 @@ function rowsHtml(options, { editable, teamsToggleId, teamsToggleClass, draftMod
         <span class="go-label">Air units</span>
         ${shownValue(editable, toggleHtml('airUnits', o.airUnits, { editable }), o.airUnits ? 'On' : 'Off')}
       </div>
-      <div class="go-row" title="Replaces every risk starting-row quantity. Standard keeps the catalog.">
-        <span class="go-label">Starting units</span>
-        ${shownValue(editable, sliderHtml('startingUnits', o.startingUnits, 20, editable, 'Starting units'), o.startingUnits == null ? 'Standard' : String(o.startingUnits))}
-      </div>
+      ${startingUnitRows(o, editable)}
     </div>
     <div class="go-group">
       <h3 class="go-group-label">Economy</h3>
@@ -261,9 +294,10 @@ export function renderGameOptionsPanel(raw, {
   const summary = describe(options);
   const phone = phoneOptionsLabel(options);
   const rows = rowsHtml(options, { editable, teamsToggleId, teamsToggleClass, draftMode, seatedCount, mapId });
+  const countsMeta = `data-counts-explicit="${startingUnitCountsAreCustom(options) ? '1' : '0'}" data-legacy-starting-units="${options.startingUnits == null ? '' : String(options.startingUnits)}"`;
   if (chrome === 'more') {
     return `
-    <section class="go-panel go-panel--more${open ? ' is-open' : ''}" data-game-options="1" data-editable="${editable ? '1' : '0'}" data-kept-extra="${options.extraPacificBridges ? '1' : '0'}">
+    <section class="go-panel go-panel--more${open ? ' is-open' : ''}" data-game-options="1" data-editable="${editable ? '1' : '0'}" data-kept-extra="${options.extraPacificBridges ? '1' : '0'}" ${countsMeta}>
       <button type="button" class="go-more" data-action="go-toggle" aria-expanded="${open ? 'true' : 'false'}">
         <span>More</span>
         <span class="go-summary-text">${esc(summary)}</span>
@@ -278,7 +312,7 @@ export function renderGameOptionsPanel(raw, {
   `;
   }
   return `
-    <section class="go-panel${open ? ' is-open' : ''}${sheet ? ' is-sheet' : ''}" data-game-options="1" data-editable="${editable ? '1' : '0'}" data-kept-extra="${options.extraPacificBridges ? '1' : '0'}">
+    <section class="go-panel${open ? ' is-open' : ''}${sheet ? ' is-sheet' : ''}" data-game-options="1" data-editable="${editable ? '1' : '0'}" data-kept-extra="${options.extraPacificBridges ? '1' : '0'}" ${countsMeta}>
       <button type="button" class="go-collapsed" data-action="go-toggle" aria-expanded="${open ? 'true' : 'false'}">
         <span>Game options</span>
         <span class="go-dot" aria-hidden="true">·</span>
@@ -339,6 +373,23 @@ export function readGameOptionsFrom(root) {
     if (kept === '0') return false;
     return undefined;
   };
+  const explicitCounts = panel?.dataset?.countsExplicit === '1';
+  const legacyRaw = panel?.dataset?.legacyStartingUnits;
+  const legacyStartingUnits = legacyRaw == null || legacyRaw === '' || !Number.isFinite(Number(legacyRaw))
+    ? null
+    : Math.floor(Number(legacyRaw));
+  const unitCounts = {};
+  let sawUnitCount = false;
+  panel.querySelectorAll('input[type="range"][data-unit-type]').forEach((el) => {
+    sawUnitCount = true;
+    const live = Number(el.value);
+    const stamped = Number(el.dataset.count);
+    const n = el.dataset.boundCount === '1' && Number.isFinite(live)
+      ? live
+      : (Number.isFinite(stamped) ? stamped : live);
+    if (!Number.isFinite(n) || n < 0) return;
+    unitCounts[el.dataset.unitType] = Math.floor(n);
+  });
   return normalizeGameOptions({
     startingIPCs: ipc ? Number(ipc.value) : undefined,
     startingArmy: army ? army.value : undefined,
@@ -359,7 +410,9 @@ export function readGameOptionsFrom(root) {
     capitalIpc: sliderValue('capitalIpc'),
     capitalFactoryOutput: sliderValue('capitalFactoryOutput'),
     purchasedFactoryOutput: sliderValue('purchasedFactoryOutput'),
-    startingUnits: sliderValue('startingUnits'),
+    startingUnits: explicitCounts ? null : (sawUnitCount ? legacyStartingUnits : sliderValue('startingUnits')),
+    startingUnitsEnabled: flag('startingUnitsEnabled'),
+    startingUnitCounts: explicitCounts ? unitCounts : null,
     territorySetup: valueOf('territorySetup')?.value,
     techAcquisition: valueOf('techAcquisition')?.value,
     techSet: valueOf('techSet')?.value,
@@ -389,6 +442,40 @@ function paintSummary(panel, options) {
     per.dataset.value = String(options.unitsPerRound);
     per.textContent = String(options.unitsPerRound);
   }
+  const countsBlock = panel.querySelector('.go-unit-counts');
+  if (countsBlock) countsBlock.hidden = options.startingUnitsEnabled !== true;
+  let note = panel.querySelector('.go-unit-counts .go-start-block');
+  const reason = startingUnitsStartBlock(options);
+  if (reason) {
+    if (!note && countsBlock && typeof document !== 'undefined' && document.createElement) {
+      note = document.createElement('p');
+      note.className = 'go-start-block';
+      note.setAttribute('role', 'status');
+      countsBlock.appendChild(note);
+    }
+    if (note) note.textContent = reason;
+  } else if (note) {
+    note.remove();
+  }
+  if (panel.dataset.countsExplicit !== '1') {
+    const resolved = resolvedStartingUnits(RISK_STARTING_UNITS, {
+      ...options,
+      startingUnitCounts: null,
+    });
+    panel.querySelectorAll('input[data-unit-type]').forEach((input) => {
+      const value = resolved.counts[input.dataset.unitType];
+      if (value == null) return;
+      const shown = String(value);
+      input.value = shown;
+      input.dataset.count = shown;
+      input.dataset.boundCount = '1';
+      input.setAttribute('aria-valuenow', shown);
+      input.setAttribute('aria-valuetext', shown);
+      const label = panel.querySelector(`[data-go-readout="startingUnitCount"][data-unit-type="${input.dataset.unitType}"]`);
+      if (label) label.textContent = shown;
+    });
+    panel.dataset.legacyStartingUnits = options.startingUnits == null ? '' : String(options.startingUnits);
+  }
   panel.querySelectorAll('.go-live-mirror').forEach((el) => {
     el.textContent = summary;
   });
@@ -404,6 +491,10 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
   if (!panel || panel.dataset.bound === '1') return;
   panel.dataset.bound = '1';
   placeBody(panel);
+  panel.querySelectorAll('input[data-count]').forEach((input) => {
+    input.value = input.dataset.count;
+    input.dataset.boundCount = '1';
+  });
 
   const onResize = () => {
     const phone = window.matchMedia('(max-width: 640px)').matches
@@ -486,7 +577,7 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
         mapSelect.value = CLASSIC_MAP_ID;
         if (typeof onMapChange === 'function') onMapChange(CLASSIC_MAP_ID);
       }
-      for (const name of ['multipleTech', 'landBridges', 'landBridgeBlocking', 'teams', 'tacticalBombers', 'mechanizedInfantry', 'extraPacificBridges', 'garrisons', 'nukes', 'navalUnits', 'airUnits']) {
+      for (const name of ['multipleTech', 'landBridges', 'landBridgeBlocking', 'teams', 'tacticalBombers', 'mechanizedInfantry', 'extraPacificBridges', 'garrisons', 'nukes', 'navalUnits', 'airUnits', 'startingUnitsEnabled']) {
         const el = panel.querySelector(`[data-go="${name}"]`);
         if (!el) continue;
         const on = !!next[name];
@@ -494,7 +585,9 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
         else el.setAttribute('aria-checked', on ? 'true' : 'false');
         el.textContent = on ? 'On' : 'Off';
       }
-      for (const name of ['nonCapitalIpc', 'capitalIpc', 'capitalFactoryOutput', 'purchasedFactoryOutput', 'startingUnits']) {
+      panel.dataset.countsExplicit = '0';
+      panel.dataset.legacyStartingUnits = '';
+      for (const name of ['nonCapitalIpc', 'capitalIpc', 'capitalFactoryOutput', 'purchasedFactoryOutput']) {
         const el = panel.querySelector(`[data-go="${name}"]`);
         if (!el) continue;
         el.value = '-1';
@@ -532,16 +625,49 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
       if (btn.hasAttribute('aria-pressed')) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       else btn.setAttribute('aria-checked', on ? 'true' : 'false');
       btn.textContent = on ? 'On' : 'Off';
+      if (name === 'startingUnitsEnabled') {
+        const block = panel.querySelector('.go-unit-counts');
+        if (block) block.hidden = !on;
+      }
       emit(normalizeGameOptions({ ...current, [name]: on }));
     });
   });
 
   const paintSlider = (input) => {
-    const readout = sliderReadout(input.dataset.go, Number(input.value));
+    const unit = input.dataset.unitType;
+    const readout = unit
+      ? String(Math.max(0, Math.floor(Number(input.value) || 0)))
+      : sliderReadout(input.dataset.go, Number(input.value));
+    if (unit) {
+      input.dataset.count = readout;
+      input.dataset.boundCount = '1';
+    }
     input.setAttribute('aria-valuenow', input.value);
     input.setAttribute('aria-valuetext', readout);
-    const label = panel.querySelector(`[data-go-readout="${input.dataset.go}"]`);
+    const label = unit
+      ? panel.querySelector(`[data-go-readout="${input.dataset.go}"][data-unit-type="${unit}"]`)
+      : panel.querySelector(`[data-go-readout="${input.dataset.go}"]`);
     if (label) label.textContent = readout;
+  };
+  const markUnitCounts = () => {
+    const army = panel.querySelector('[data-go="startingArmy"]')?.value;
+    const legacyRaw = panel.dataset.legacyStartingUnits;
+    const legacy = legacyRaw == null || legacyRaw === '' ? null : Number(legacyRaw);
+    const current = readGameOptionsFrom(panel);
+    const derived = resolvedStartingUnits(RISK_STARTING_UNITS, {
+      ...current,
+      startingArmy: army,
+      startingUnits: Number.isFinite(legacy) ? legacy : null,
+      startingUnitCounts: null,
+      startingUnitsEnabled: true,
+    }).counts;
+    const counts = {};
+    panel.querySelectorAll('input[data-unit-type]').forEach((el) => {
+      counts[el.dataset.unitType] = Math.max(0, Math.floor(Number(el.value) || 0));
+    });
+    const same = startingSliderTypes(current).every((type) => counts[type] === derived[type]);
+    panel.dataset.countsExplicit = same ? '0' : '1';
+    if (!same) panel.dataset.legacyStartingUnits = '';
   };
   panel.querySelectorAll('input[type="range"][data-go]').forEach((input) => {
     input.addEventListener('input', (e) => {
@@ -553,6 +679,7 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
       e.stopPropagation();
       if (!editable) return;
       paintSlider(input);
+      if (input.dataset.unitType) markUnitCounts();
       emit(readGameOptionsFrom(panel));
     });
     input.addEventListener('click', (e) => e.stopPropagation());

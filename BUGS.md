@@ -2,6 +2,14 @@
 
 ---
 
+## 12.07.26 — modify starting units
+
+Stamp `V2.81.57-unified.78`. Schema stays 12. The lobby control is an on/off toggle labelled Modify starting units, off by default. Off deals today's catalog army, 25 units, and Light or Heavy still scales that army. On opens one slider per catalog type, starting at those counts. A total of 0 disables Start and Ready and says to add at least one starting unit. Load and game sync clamp a zero total back to the catalog. With tactical bombers or mechanized infantry on, that unit gets its own slider, default 0, and the count adds to the total. With the option off, the slider is hidden and the count is 0. A saved lobby that only has the old single number still loads. The one infantry on each dealt territory, the capital factory, and the capital AA gun are unchanged. Pacific 1940 historical placements are unchanged.
+
+Discord wish from robfox007, report 1577471816203501660, approved by the owner.
+
+Receipt: `node tools/test-starting-unit-counts.mjs`.
+
 ## 11.26.26 — unified.70 garrison with an AA gun, test gate repaired
 
 Stamp `V2.81.57-unified.70`. Schema stays 11. With garrisons on, a defender holding infantry, an AA gun and its garrison can pick the garrison by hand once the infantry is picked. The garrison rule waited for every other unit to be picked first, but an AA gun is never a casualty (unified.61), so the garrison could never be chosen and the defender could not finish assigning hits. A `V2.82-unified.69` doc is older than this tab and does not prompt. A `V2.82-unified.71` doc does. Game docs write `clientVersion` through `compatClientVersion` (`V2.82-unified.70`).

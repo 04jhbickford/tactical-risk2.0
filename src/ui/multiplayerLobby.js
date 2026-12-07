@@ -38,6 +38,7 @@ import {
 import {
   lobbyChromeStatusAfter,
   lobbyListingButtons,
+  resolveGuestReadyControl,
   resolveHostLobbyPrimaryCta,
   resolveLobbyRoomChrome,
   shouldShowListInOpenGames,
@@ -52,6 +53,7 @@ import {
   optionsFromSettings,
   rulesChip,
   settingsEditError,
+  startingUnitsStartBlock,
 } from '../gameOptions.js';
 import { bindGameOptions, readGameOptionsFrom, readMapIdFrom, renderGameOptionsPanel } from './gameOptionsPanel.js';
 import { CLASSIC_MAP_ID, markMapChrome, UNKNOWN_MAP_MESSAGE } from '../map/mapRegistry.js';
@@ -1171,19 +1173,27 @@ export class MultiplayerLobby {
             const isFull = lobby.players.length >= lobby.settings.maxPlayers;
             const allHaveFactions = lobby.players.every(p => p.factionId);
             const canStart = lobby.players.length >= 2 && allHaveFactions && (isHost || isFull);
+            const unitBlock = startingUnitsStartBlock(roomOptions);
             const hostCta = resolveHostLobbyPrimaryCta({
               isHost,
               playerCount: lobby.players.length,
               allHaveFactions,
               hostHasFaction: !!(currentPlayer?.factionId && currentPlayer?.color),
+              gameOptions: roomOptions,
             });
+            const ready = resolveGuestReadyControl({
+              hasFaction: !!(currentPlayer?.factionId && currentPlayer?.color),
+              isReady: !!currentPlayer?.isReady,
+              gameOptions: roomOptions,
+            });
+            const hint = (text) => (text ? `<p class="mp-action-hint go-start-block" role="status">${text}</p>` : '');
 
             if (hostCta) {
               return `
                 <button class="mp-action-btn start" data-action="start" ${hostCta.disabled ? 'disabled' : ''}>
                   ${hostCta.label}
                 </button>
-                ${hostCta.hint ? `<p class="mp-action-hint">${hostCta.hint}</p>` : ''}
+                ${hint(hostCta.hint)}
                 ${listBtn && !unlistBtn ? `
                   <button class="mp-action-btn secondary" data-action="publish">
                     ${roomChrome.list.label}
@@ -1191,16 +1201,19 @@ export class MultiplayerLobby {
                 ` : ''}
               `;
             } else if (canStart) {
+              const blocked = !currentPlayer?.factionId || !currentPlayer?.color || !!unitBlock;
               return `<button class="mp-action-btn start" data-action="start"
-                        ${!currentPlayer?.factionId || !currentPlayer?.color ? 'disabled' : ''}>
+                        ${blocked ? 'disabled' : ''}>
                   Start Game
-                </button>`;
+                </button>
+                ${hint(unitBlock)}`;
             } else {
               return `
                 <button class="mp-action-btn ${currentPlayer?.isReady ? 'ready' : 'primary'}" data-action="ready"
-                        ${!currentPlayer?.factionId || !currentPlayer?.color ? 'disabled' : ''}>
-                  ${currentPlayer?.isReady ? 'Cancel Ready' : 'Ready Up'}
+                        ${ready.disabled ? 'disabled' : ''}>
+                  ${ready.label}
                 </button>
+                ${hint(ready.hint)}
                 <div class="mp-waiting-indicator">
                   <div class="waiting-dot"></div>
                   <span>Waiting for more players...</span>
@@ -1373,7 +1386,10 @@ export class MultiplayerLobby {
       if (this.mode === 'browse') this._loadBrowseGames();
     });
 
-    this.el.querySelector('[data-action="ready"]')?.addEventListener('click', async () => {
+    this.el.querySelector('[data-action="ready"]')?.addEventListener('click', async (e) => {
+      if (e.currentTarget?.disabled) return;
+      const block = startingUnitsStartBlock(optionsFromSettings(this.lobbyManager.getLobby()?.settings));
+      if (block) return;
       await this.lobbyManager.toggleReady();
     });
 

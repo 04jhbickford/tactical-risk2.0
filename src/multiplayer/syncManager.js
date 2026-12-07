@@ -13,7 +13,7 @@ import { getFirebaseDb } from './firebase.js';
 import { getAuthManager } from './auth.js';
 import { GAME_VERSION, compareGameVersions, compatClientVersion } from '../version.js';
 import { CLASSIC_MAP_ID, loadMapDecision, mapIdFromDoc, resolveMapId, UNKNOWN_MAP_MESSAGE } from '../map/mapRegistry.js';
-import { protectedGameOptions, restoreProtectedGameOptions } from '../gameOptions.js';
+import { clampSyncedGameState, protectedGameOptions, restoreProtectedGameOptions } from '../gameOptions.js';
 import { DRAFT_MIN_CLIENT, draftOpenRefusal } from '../state/territoryDraft.js';
 import { createPushQueue } from './pushCoalesce.js';
 import { PUSH_TRANSACTION_TIMEOUT_MS, withTimeout } from './pushTimeout.js';
@@ -104,7 +104,7 @@ export class SyncManager {
       });
       return false;
     }
-    const next = restoreProtectedGameOptions(state, docData?.protectedGameOptions);
+    const next = clampSyncedGameState(restoreProtectedGameOptions(state, docData?.protectedGameOptions));
     const refusal = draftOpenRefusal(next, GAME_VERSION);
     if (refusal) {
       console.warn(`[Sync] Refusing territory draft (need ${refusal.minClientVersion}, we are ${GAME_VERSION})`);

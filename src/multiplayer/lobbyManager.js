@@ -55,7 +55,7 @@ import {
 } from './lobbySeats.js';
 import { readRememberedDiscordSeat } from './discordTurnPing.js';
 import { buildHumanLobbySeat, shouldApplyDiscordWrite } from './discordSeat.js';
-import { mergeGameOptionsIntoSettings } from '../gameOptions.js';
+import { mergeGameOptionsIntoSettings, startingUnitsStartBlock } from '../gameOptions.js';
 import {
   CLASSIC_MAP_ID,
   isPlayableMapId,
@@ -827,6 +827,10 @@ export class LobbyManager {
     const user = this.authManager.getUser();
     const player = this.currentLobby.players.find(p => p.oderId === user.id);
     if (!player) return { success: false, error: 'Not in lobby' };
+    if (!player.isReady) {
+      const block = startingUnitsStartBlock(this.currentLobby.settings?.gameOptions, this.currentLobby.settings);
+      if (block) return { success: false, error: block };
+    }
 
     return this.updatePlayer({ isReady: !player.isReady });
   }
@@ -1107,6 +1111,8 @@ export class LobbyManager {
         if (live.players.some((p) => !p.factionId)) {
           return { success: false, error: 'All players must select a faction' };
         }
+        const unitBlock = startingUnitsStartBlock(live.settings?.gameOptions, live.settings);
+        if (unitBlock) return { success: false, error: unitBlock };
 
         const mapGate = this._blockUnknownMap(live);
         if (mapGate) return mapGate;

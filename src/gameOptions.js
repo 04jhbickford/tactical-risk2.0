@@ -5,6 +5,7 @@
 // Old saves omit `gameOptions` and load these defaults. SCHEMA stays 11.
 
 import { TECH_SET_CLASSIC, TECH_SET_EXPANDED, TECH_SET_VALUES } from './state/radioDeception.js';
+import { formatUnitName } from './utils/unitNames.js';
 
 export const DEFAULT_GAME_OPTIONS = Object.freeze({
   startingIPCs: 80,
@@ -52,15 +53,91 @@ export const DEFAULT_GAME_OPTIONS = Object.freeze({
   // Null keeps capital factory output at 20 and every other factory at 5.
   capitalFactoryOutput: null,
   purchasedFactoryOutput: null,
-  // Null keeps the catalog after Light or Heavy. A number replaces every
-  // risk starting-row quantity. It does not flatten a Pacific 1940 setup.
+  // Null keeps the catalog after Light or Heavy. A number is the legacy
+  // single slider: every starting type gets that count. It does not flatten
+  // a Pacific 1940 setup.
   startingUnits: null,
+  // Off keeps today's starting army. On opens one slider per type.
+  // A missing field stays off.
+  startingUnitsEnabled: false,
+  // Null derives each count from the catalog, or from the legacy single
+  // value. A map is one count per starting type.
+  startingUnitCounts: null,
 });
 
 export const STARTING_IPC_VALUES = Object.freeze([40, 60, 80, 100, 120, 150]);
 export const MAX_PLAYER_VALUES = Object.freeze([2, 3, 4, 5, 6, 7]);
 export const UNITS_PER_ROUND_VALUES = Object.freeze([3, 4, 5, 6, 7, 8, 9, 10]);
 export const STARTING_ARMY_VALUES = Object.freeze(['standard', 'light', 'heavy']);
+
+// Starting tray for Risk setup. Standard army sums to 25.
+// Fighters and carriers are placed independently. Tactical bombers and
+// mechanized infantry are not in this list. Each gets a slider only while
+// its own option is on, and that slider starts at 0.
+export const RISK_STARTING_UNITS = {
+  land: [
+    { type: 'bomber', quantity: 1 },
+    { type: 'fighter', quantity: 2 },
+    { type: 'armour', quantity: 3 },
+    { type: 'artillery', quantity: 3 },
+    { type: 'infantry', quantity: 9 },
+    { type: 'factory', quantity: 1 },
+  ],
+  naval: [
+    { type: 'battleship', quantity: 1 },
+    { type: 'carrier', quantity: 1 },
+    { type: 'cruiser', quantity: 1 },
+    { type: 'destroyer', quantity: 1 },
+    { type: 'submarine', quantity: 1 },
+    { type: 'transport', quantity: 1 },
+  ],
+};
+
+export function startingUnitTypes(base = RISK_STARTING_UNITS) {
+  return [...(base?.land || []), ...(base?.naval || [])].map((row) => row.type);
+}
+
+function optionalStartingTypes(gameOptions) {
+  const types = [];
+  if (gameOptions?.tacticalBombers === true) types.push('tacticalBomber');
+  if (gameOptions?.mechanizedInfantry === true) types.push('mechanizedInfantry');
+  return types;
+}
+
+// Catalog order, with a tactical bomber after fighters and a half-track
+// after infantry while that option is on.
+export function startingSliderTypes(gameOptions, base = RISK_STARTING_UNITS) {
+  const options = gameOptions && typeof gameOptions === 'object' ? gameOptions : {};
+  const types = [];
+  for (const row of [...(base?.land || []), ...(base?.naval || [])]) {
+    types.push(row.type);
+    if (row.type === 'fighter' && options.tacticalBombers === true) types.push('tacticalBomber');
+    if (row.type === 'infantry' && options.mechanizedInfantry === true) types.push('mechanizedInfantry');
+  }
+  return types;
+}
+
+function sanitizeStartingUnitCounts(raw, base = RISK_STARTING_UNITS, gameOptions = null) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const allowed = new Set([
+    ...startingUnitTypes(base),
+    ...optionalStartingTypes(gameOptions),
+  ]);
+  const out = {};
+  let any = false;
+  for (const type of allowed) {
+    if (!Object.prototype.hasOwnProperty.call(raw, type)) continue;
+    const n = pickOptionalInt(raw[type], 0, 20);
+    if (n == null) continue;
+    out[type] = n;
+    any = true;
+  }
+  return any ? out : null;
+}
+
+function flatStartingUnitCounts(count, base = RISK_STARTING_UNITS) {
+  return Object.fromEntries(startingUnitTypes(base).map((type) => [type, count]));
+}
 export const TERRITORY_SETUP_VALUES = Object.freeze(['random', 'draft']);
 // Pacific-only. Classic saves never carry it, and an unknown value still
 // falls back to random. normalizeGameOptions keeps an explicit pacific1940.
@@ -164,6 +241,21 @@ export function normalizeGameOptions(raw, legacy = {}) {
   const capitalFactoryRaw = src.capitalFactoryOutput !== undefined ? src.capitalFactoryOutput : old.capitalFactoryOutput;
   const purchasedFactoryRaw = src.purchasedFactoryOutput !== undefined ? src.purchasedFactoryOutput : old.purchasedFactoryOutput;
   const startingUnitsRaw = src.startingUnits !== undefined ? src.startingUnits : old.startingUnits;
+  const countsRaw = src.startingUnitCounts !== undefined ? src.startingUnitCounts : old.startingUnitCounts;
+  const enabledRaw = src.startingUnitsEnabled !== undefined ? src.startingUnitsEnabled : old.startingUnitsEnabled;
+  const startingUnits = pickOptionalInt(startingUnitsRaw, 0, 20);
+  const tacticalBombers = tacRaw === true;
+  const mechanizedInfantry = mechRaw === true;
+  const explicitCounts = sanitizeStartingUnitCounts(countsRaw, RISK_STARTING_UNITS, {
+    tacticalBombers,
+    mechanizedInfantry,
+  });
+  // Off is the default and keeps the catalog. An old single slider, or a
+  // saved per-type map with no flag, is a modification and opens the sliders.
+  let startingUnitsEnabled = false;
+  if (enabledRaw === true) startingUnitsEnabled = true;
+  else if (enabledRaw === false) startingUnitsEnabled = false;
+  else startingUnitsEnabled = startingUnits != null || !!explicitCounts;
   return {
     startingIPCs: pickNumber(
       src.startingIPCs ?? old.startingIPCs,
@@ -192,9 +284,9 @@ export function normalizeGameOptions(raw, legacy = {}) {
       DEFAULT_GAME_OPTIONS.techAcquisition,
     ),
     // Default OFF. Only an explicit true adds tactical bombers.
-    tacticalBombers: tacRaw === true,
+    tacticalBombers,
     // Default OFF. Only an explicit true adds mechanized infantry.
-    mechanizedInfantry: mechRaw === true,
+    mechanizedInfantry,
     // Default OFF. Only an explicit true adds the extra Pacific crossings
     // on Classic. The Land bridges switch is unchanged.
     extraPacificBridges: extraRaw === true,
@@ -213,7 +305,10 @@ export function normalizeGameOptions(raw, legacy = {}) {
     capitalIpc: pickOptionalInt(capitalIpcRaw, 0, 50),
     capitalFactoryOutput: pickOptionalInt(capitalFactoryRaw, 0, 50),
     purchasedFactoryOutput: pickOptionalInt(purchasedFactoryRaw, 0, 50),
-    startingUnits: pickOptionalInt(startingUnitsRaw, 0, 20),
+    startingUnits,
+    startingUnitsEnabled,
+    startingUnitCounts: explicitCounts
+      || (startingUnitsEnabled && startingUnits != null ? flatStartingUnitCounts(startingUnits) : null),
   };
 }
 
@@ -263,6 +358,114 @@ export function startingUnitsCount(gameOptions) {
   return pickOptionalInt(gameOptions?.startingUnits, 0, 20);
 }
 
+export function resolvedStartingUnits(base, gameOptions) {
+  const options = gameOptions && typeof gameOptions === 'object' ? gameOptions : {};
+  const modify = options.startingUnitsEnabled === true;
+  const scaled = scaleStartingUnits(base, options.startingArmy);
+  const explicit = modify ? sanitizeStartingUnitCounts(options.startingUnitCounts, base, options) : null;
+  const flat = modify && !explicit ? pickOptionalInt(options.startingUnits, 0, 20) : null;
+  const counts = {};
+  const land = [];
+  const naval = [];
+  const push = (side, type, quantity) => {
+    const n = Math.max(0, Math.floor(Number(quantity) || 0));
+    counts[type] = n;
+    if (n > 0) (side === 'land' ? land : naval).push({ type, quantity: n });
+  };
+  for (const side of ['land', 'naval']) {
+    for (const row of scaled[side] || []) {
+      let quantity = row.quantity;
+      if (explicit && Object.prototype.hasOwnProperty.call(explicit, row.type)) {
+        quantity = explicit[row.type];
+      } else if (flat != null) {
+        quantity = flat;
+      }
+      push(side, row.type, quantity);
+    }
+  }
+  // Option off: the unit is not in the army. Option on and modify off:
+  // still 0, because the standard setup does not include it. Option on
+  // and modify on: the slider, default 0.
+  if (options.tacticalBombers === true && modify) {
+    const quantity = explicit && Object.prototype.hasOwnProperty.call(explicit, 'tacticalBomber')
+      ? explicit.tacticalBomber
+      : 0;
+    push('land', 'tacticalBomber', quantity);
+  }
+  if (options.mechanizedInfantry === true && modify) {
+    const quantity = explicit && Object.prototype.hasOwnProperty.call(explicit, 'mechanizedInfantry')
+      ? explicit.mechanizedInfantry
+      : 0;
+    push('land', 'mechanizedInfantry', quantity);
+  }
+  return { enabled: modify, counts, land, naval };
+}
+
+function sameStartingCounts(left, right, gameOptions) {
+  const types = new Set([
+    ...Object.keys(left || {}),
+    ...Object.keys(right || {}),
+    ...startingSliderTypes(gameOptions),
+  ]);
+  for (const type of types) {
+    if ((Number(left?.[type]) || 0) !== (Number(right?.[type]) || 0)) return false;
+  }
+  return true;
+}
+
+export function startingUnitCountsAreCustom(raw) {
+  const options = normalizeGameOptions(raw);
+  if (options.startingUnitsEnabled !== true) return false;
+  if (options.startingUnitCounts == null && options.startingUnits == null) return false;
+  const derived = resolvedStartingUnits(RISK_STARTING_UNITS, {
+    ...options,
+    startingUnitCounts: null,
+    startingUnits: null,
+    startingUnitsEnabled: true,
+  }).counts;
+  const actual = resolvedStartingUnits(RISK_STARTING_UNITS, options).counts;
+  return !sameStartingCounts(actual, derived, options);
+}
+
+export const EMPTY_STARTING_ARMY_REASON = 'Add at least one starting unit';
+
+export function dealtStartingUnitTotal(gameOptions, base = RISK_STARTING_UNITS) {
+  const options = gameOptions && typeof gameOptions === 'object' ? gameOptions : {};
+  const resolved = resolvedStartingUnits(base, options);
+  const pool = stripDisabledUnitRows(
+    { land: resolved.land, naval: resolved.naval },
+    options,
+  );
+  return [...pool.land, ...pool.naval].reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
+}
+
+export function startingUnitsStartBlock(raw, legacy) {
+  const options = normalizeGameOptions(raw, legacy);
+  if (dealtStartingUnitTotal(options) > 0) return '';
+  return EMPTY_STARTING_ARMY_REASON;
+}
+
+// A zero total cannot be the army a game loads or syncs. The lobby can
+// still hold zeros so Start and Ready stay disabled until a unit is added.
+export function clampStartingUnitOptions(raw, legacy) {
+  const options = normalizeGameOptions(raw, legacy);
+  if (dealtStartingUnitTotal(options) > 0) return options;
+  return normalizeGameOptions({
+    ...options,
+    startingUnitsEnabled: false,
+    startingUnits: null,
+    startingUnitCounts: null,
+  });
+}
+
+export function clampSyncedGameState(state) {
+  if (!state || typeof state !== 'object') return state;
+  return {
+    ...state,
+    gameOptions: clampStartingUnitOptions(state.gameOptions),
+  };
+}
+
 export function applyStartingUnitCount(pool, count) {
   if (count == null) return pool;
   const mapRows = (rows) => (rows || []).map((row) => ({
@@ -307,7 +510,8 @@ export function isStandardRules(raw, legacy) {
     && (o.capitalIpc == null || o.capitalIpc === 10)
     && (o.capitalFactoryOutput == null || o.capitalFactoryOutput === 20)
     && (o.purchasedFactoryOutput == null || o.purchasedFactoryOutput === 5)
-    && o.startingUnits == null;
+    && o.startingUnits == null
+    && !startingUnitCountsAreCustom(o);
 }
 
 /** Live summary. Standard rules, or "Custom: Heavy army, 8 per round, no land bridges". */
@@ -348,6 +552,7 @@ export function describe(raw, legacy) {
     parts.push(`factory ${o.purchasedFactoryOutput}`);
   }
   if (o.startingUnits != null) parts.push(`starting units ${o.startingUnits}`);
+  else if (startingUnitCountsAreCustom(o)) parts.push('chosen starting units');
   if (parts.length === 0) return 'Standard rules';
   return `Custom: ${parts.join(', ')}`;
 }
@@ -403,6 +608,8 @@ export const PROTECTED_OPTION_KEYS = Object.freeze([
   'capitalFactoryOutput',
   'purchasedFactoryOutput',
   'startingUnits',
+  'startingUnitsEnabled',
+  'startingUnitCounts',
 ]);
 
 export function protectedGameOptions(raw) {
@@ -488,8 +695,18 @@ export function optionRows(raw, legacy) {
     ['Capital IPC', o.capitalIpc == null ? '10' : String(o.capitalIpc)],
     ['Capital factory', o.capitalFactoryOutput == null ? '20' : String(o.capitalFactoryOutput)],
     ['Purchased factory', o.purchasedFactoryOutput == null ? '5' : String(o.purchasedFactoryOutput)],
-    ['Starting units', o.startingUnits == null ? 'Standard' : String(o.startingUnits)],
+    ...startingUnitOptionRows(o),
   ];
+}
+
+function startingUnitOptionRows(options) {
+  const resolved = resolvedStartingUnits(RISK_STARTING_UNITS, options);
+  const rows = [['Modify starting units', options.startingUnitsEnabled ? 'On' : 'Off']];
+  if (!options.startingUnitsEnabled) return rows;
+  for (const type of startingSliderTypes(options)) {
+    rows.push([formatUnitName(type), String(resolved.counts[type] ?? 0)]);
+  }
+  return rows;
 }
 
 export function sliderReadout(name, value) {
