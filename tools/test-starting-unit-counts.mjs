@@ -18,9 +18,13 @@ if (typeof globalThis.localStorage === 'undefined') {
 }
 
 const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, 'src/version.js')));
-const { GameState, RISK_STARTING_UNITS } = await import(pathToFileURL(join(root, 'src/state/gameState.js')));
+const { GameState, GAME_PHASES, RISK_STARTING_UNITS } = await import(pathToFileURL(join(root, 'src/state/gameState.js')));
+const { registerBoard } = await import(pathToFileURL(join(root, 'src/map/boardCatalog.js')));
 const {
+  DEFAULT_GAME_OPTIONS,
   EMPTY_STARTING_ARMY_REASON,
+  PROTECTED_OPTION_KEYS,
+  settingsEditError,
   clampStartingUnitOptions,
   clampSyncedGameState,
   dealtStartingUnitTotal,
@@ -109,6 +113,7 @@ function sliderPresent(html, type) {
 console.log('=== 1. Modify starting units defaults off to the catalog ===');
 {
   check('catalog army is 25', CATALOG_TOTAL === 25);
+  check('the default option is off', DEFAULT_GAME_OPTIONS.startingUnitsEnabled === false);
   const defaults = normalizeGameOptions(null);
   check('default toggle is off', defaults.startingUnitsEnabled === false);
   check('default keeps the old slider unset', defaults.startingUnits == null);
@@ -412,6 +417,82 @@ console.log('=== save, load, and lobby sync carry the sliders ===');
   check('the old detent still stores no single value', cleared.startingUnits == null && cleared.startingUnitsEnabled === false);
   check('a missing count does not invent a custom map', cleared.startingUnitCounts == null);
 }
+
+console.log('=== 5. a guest cannot edit sliders; historical setups ignore them ===');
+{
+  check('a non-host is refused', settingsEditError({ isHost: false }) === 'Only host can update settings');
+  check('the host is allowed', settingsEditError({ isHost: true }) === null);
+  check('lobby settings protect the toggle and the counts',
+    PROTECTED_OPTION_KEYS.includes('startingUnitsEnabled')
+      && PROTECTED_OPTION_KEYS.includes('startingUnitCounts'));
+  const guest = renderGameOptionsPanel({ startingUnitsEnabled: true, startingUnitCounts: { infantry: 4 } }, { editable: false });
+  check('a guest sees On and the counts as text',
+    guest.includes('>Modify starting units</span>')
+      && guest.includes('>On<')
+      && guest.includes('>Infantry</span>')
+      && guest.includes('go-readonly')
+      && guest.includes('>4</span>'));
+  check('a guest gets no sliders or switch to change them',
+    !guest.includes('role="switch"')
+      && !guest.includes('type="range"')
+      && !sliderPresent(guest, 'infantry'));
+}
+
+{
+  const readJson = (rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'));
+  const classic = {
+    setup: readJson('data/setup.json'),
+    territories: readJson('data/territories.json'),
+    continents: readJson('data/continents.json'),
+  };
+  const pacific = {
+    setup: readJson('data/maps/pacific/setup.json'),
+    territories: readJson('data/maps/pacific/territories.json'),
+    continents: readJson('data/maps/pacific/continents.json'),
+  };
+  registerBoard('classic', classic);
+  registerBoard('pacific', pacific);
+  const custom = {
+    startingUnitsEnabled: true,
+    startingUnitCounts: Object.fromEntries(TYPES.map((row) => [row.type, 20])),
+  };
+  const seats = (setup, count) => setup.risk.factions.slice(0, count).map((faction, index) => ({
+    ...faction,
+    isAI: index > 0,
+  }));
+  const tally = (gs) => {
+    const out = {};
+    for (const stacks of Object.values(gs.units || {})) {
+      for (const unit of stacks || []) {
+        const key = `${unit.owner}:${unit.type}`;
+        out[key] = (out[key] || 0) + (Number(unit.quantity) || 0);
+      }
+    }
+    return out;
+  };
+  const trayQty = (gs) => (gs.players || []).reduce((sum, player) => (
+    sum + (gs.unitsToPlace?.[player.id] || []).reduce((inner, row) => inner + (Number(row.quantity) || 0), 0)
+  ), 0);
+  const classicOff = new GameState(classic.setup, classic.territories, classic.continents);
+  classicOff.initGame('classic', seats(classic.setup, 5), { mapId: 'classic' });
+  const classicOn = new GameState(classic.setup, classic.territories, classic.continents);
+  classicOn.initGame('classic', seats(classic.setup, 5), { mapId: 'classic', gameOptions: custom });
+  check('Classic historical setup skips placement', classicOff.phase === GAME_PHASES.PLAYING && trayQty(classicOff) === 0);
+  check('Classic historical units ignore the sliders',
+    classicOn.phase === GAME_PHASES.PLAYING
+      && trayQty(classicOn) === 0
+      && JSON.stringify(tally(classicOn)) === JSON.stringify(tally(classicOff)));
+  const pacificOff = new GameState(pacific.setup, pacific.territories, pacific.continents);
+  pacificOff.initGame('risk', seats(pacific.setup, 5), { mapId: 'pacific', gameOptions: { territorySetup: 'pacific1940' } });
+  const pacificOn = new GameState(pacific.setup, pacific.territories, pacific.continents);
+  pacificOn.initGame('risk', seats(pacific.setup, 5), { mapId: 'pacific', gameOptions: { ...custom, territorySetup: 'pacific1940' } });
+  check('Pacific 1940 skips placement', pacificOff.phase === GAME_PHASES.PLAYING && trayQty(pacificOff) === 0);
+  check('Pacific 1940 units ignore the sliders',
+    pacificOn.phase === GAME_PHASES.PLAYING
+      && trayQty(pacificOn) === 0
+      && JSON.stringify(tally(pacificOn)) === JSON.stringify(tally(pacificOff)));
+}
+
 
 if (failures) {
   console.error(`\n${failures} failed`);
