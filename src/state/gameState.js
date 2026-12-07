@@ -50,18 +50,20 @@ import { omitUndefinedDeep, persistableUnit } from './persistState.js';
 import { flushDiceBuffer, observeRolledDie } from '../stats/diceTracker.js';
 import {
   DIRECT_TECH_IPC_COST,
+  RISK_STARTING_UNITS,
   airUnitsEnabled,
-  applyStartingUnitCount,
   navalUnitsEnabled,
   capitalIpcValue,
   nonCapitalIpcOverride,
   normalizeGameOptions,
-  scaleStartingUnits,
+  resolvedStartingUnits,
   startingUnitsCount,
   stripDisabledUnitRows,
   techPicksFromRolls,
   unitFamilyEnabled,
 } from '../gameOptions.js';
+
+export { RISK_STARTING_UNITS };
 import { rollCombatSide } from './combatRoll.js';
 import { GAME_VERSION } from '../version.js';
 import {
@@ -416,27 +418,6 @@ export const STARTING_IPCS_BY_PLAYER_COUNT = {
   5: 18,
   6: 15,
   7: 12,
-};
-
-// Starting units for Risk mode (per player)
-// Note: Fighters and carriers are placed independently - no auto-assignment
-export const RISK_STARTING_UNITS = {
-  land: [
-    { type: 'bomber', quantity: 1 },
-    { type: 'fighter', quantity: 2 }, // Both fighters are in land, placed independently
-    { type: 'armour', quantity: 3 },
-    { type: 'artillery', quantity: 3 },
-    { type: 'infantry', quantity: 9 },
-    { type: 'factory', quantity: 1 },
-  ],
-  naval: [
-    { type: 'battleship', quantity: 1 },
-    { type: 'carrier', quantity: 1 },
-    { type: 'cruiser', quantity: 1 },
-    { type: 'destroyer', quantity: 1 },
-    { type: 'submarine', quantity: 1 },
-    { type: 'transport', quantity: 1 },
-  ],
 };
 
 /** Local 1-human + AI: the human sits first so opening HUD/camera match
@@ -2138,13 +2119,17 @@ export class GameState {
   }
 
   _startingUnitPool() {
-    let pool = scaleStartingUnits(RISK_STARTING_UNITS, this.gameOptions?.startingArmy);
-    const count = startingUnitsCount(this.gameOptions);
-    if (count != null) pool = applyStartingUnitCount(pool, count);
+    const resolved = resolvedStartingUnits(RISK_STARTING_UNITS, this.gameOptions);
+    let pool = {
+      land: resolved.land.map((row) => ({ ...row })),
+      naval: resolved.naval.map((row) => ({ ...row })),
+    };
     // Default off matches RISK_STARTING_UNITS. On adds one to the tray only,
-    // or the host's starting-unit count when that slider is set.
+    // or the legacy single count when that value is set. The starting-units
+    // toggle off leaves the tray empty, including this extra bomber.
     // Do not put tacticalBomber back on the default defs (V2.81.36).
-    if (this.gameOptions?.tacticalBombers === true && airUnitsEnabled(this.gameOptions)) {
+    if (resolved.enabled && this.gameOptions?.tacticalBombers === true && airUnitsEnabled(this.gameOptions)) {
+      const count = startingUnitsCount(this.gameOptions);
       const quantity = count == null ? 1 : count;
       if (quantity > 0) {
         pool = {
