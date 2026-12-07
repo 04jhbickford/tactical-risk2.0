@@ -93,6 +93,13 @@ function cloneMoveHistory(rows) {
     if (Array.isArray(row.shipIds)) copy.shipIds = row.shipIds.slice();
     if (row.priorShipFlags) copy.priorShipFlags = JSON.parse(JSON.stringify(row.priorShipFlags));
     if (Array.isArray(row.landPrior)) copy.landPrior = row.landPrior.map((item) => ({ ...item }));
+    // Additive undo fields. Old rows omit them and still load.
+    if (Array.isArray(row.loadedSourceFlags)) {
+      copy.loadedSourceFlags = row.loadedSourceFlags.map((item) => ({ ...item }));
+    }
+    if (Array.isArray(row.priorCargo)) {
+      copy.priorCargo = row.priorCargo.map((item) => clonePlain(item));
+    }
     return copy;
   });
 }
@@ -324,32 +331,81 @@ function landUnitTracksMovement(type, def) {
     && (type === 'armour' || type === MECHANIZED_INFANTRY);
 }
 
+// Own properties only. Absent, false, and 0 are different and must round-trip:
+// a missing key stays missing, and an explicit false or zero is written back.
+function copyOwnMoveFlags(item) {
+  if (!item || typeof item !== 'object') return null;
+  const flags = {};
+  if (Object.prototype.hasOwnProperty.call(item, 'moved')) flags.moved = !!item.moved;
+  if (Object.prototype.hasOwnProperty.call(item, 'movementUsed')) {
+    flags.movementUsed = Number(item.movementUsed) || 0;
+  }
+  return flags;
+}
+
 function snapshotMoveFlags(unit) {
   if (!unit) return null;
-  const row = (list) => (Array.isArray(list) ? list.map((item) => ({
-    moved: !!item?.moved,
-    movementUsed: Number(item?.movementUsed) || 0,
-  })) : []);
-  return {
-    moved: !!unit.moved,
-    movementUsed: Number(unit.movementUsed) || 0,
-    cargo: row(unit.cargo),
-    aircraft: row(unit.aircraft),
-  };
+  const flags = copyOwnMoveFlags(unit) || {};
+  if (Array.isArray(unit.cargo)) flags.cargo = unit.cargo.map((item) => copyOwnMoveFlags(item));
+  if (Array.isArray(unit.aircraft)) flags.aircraft = unit.aircraft.map((item) => copyOwnMoveFlags(item));
+  return flags;
+}
+
+function applyOwnMoveFlags(target, flags) {
+  if (!target || !flags) return;
+  if (Object.prototype.hasOwnProperty.call(flags, 'moved')) target.moved = !!flags.moved;
+  else delete target.moved;
+  if (Object.prototype.hasOwnProperty.call(flags, 'movementUsed')) {
+    target.movementUsed = Number(flags.movementUsed) || 0;
+  } else delete target.movementUsed;
 }
 
 function restoreMoveFlags(unit, snap) {
-  if (!unit) return;
-  const apply = (target, flags) => {
-    if (!target) return;
-    if (flags?.moved) target.moved = true;
-    else delete target.moved;
-    if (flags?.movementUsed) target.movementUsed = flags.movementUsed;
-    else delete target.movementUsed;
-  };
-  apply(unit, snap);
-  (unit.cargo || []).forEach((item, i) => apply(item, snap?.cargo?.[i]));
-  (unit.aircraft || []).forEach((item, i) => apply(item, snap?.aircraft?.[i]));
+  if (!unit || !snap) return;
+  applyOwnMoveFlags(unit, snap);
+  if (Array.isArray(snap.cargo)) {
+    (unit.cargo || []).forEach((item, i) => applyOwnMoveFlags(item, snap.cargo[i]));
+  }
+  if (Array.isArray(snap.aircraft)) {
+    (unit.aircraft || []).forEach((item, i) => applyOwnMoveFlags(item, snap.aircraft[i]));
+  }
+}
+
+function clonePlain(item) {
+  const copy = {};
+  if (!item || typeof item !== 'object') return copy;
+  for (const [key, value] of Object.entries(item)) {
+    if (value !== undefined) copy[key] = value;
+  }
+  return copy;
+}
+
+// Put a loaded stack back with the same moved / movementUsed it had, including
+// an explicit false or zero. A remaining stack with those flags grows; a stack
+// that was fully loaded is recreated.
+function restoreLoadedRow(fromUnits, ownerId, row) {
+  const qty = Math.max(0, Number(row?.quantity) || 0);
+  if (!fromUnits || !row || qty <= 0) return;
+  const wantsMoved = Object.prototype.hasOwnProperty.call(row, 'moved');
+  const wantsUsed = Object.prototype.hasOwnProperty.call(row, 'movementUsed');
+  const source = fromUnits.find((unit) => {
+    if (!unit || unit.id || unit.type !== row.type || unit.owner !== ownerId) return false;
+    if (wantsMoved) {
+      if (unit.moved !== row.moved) return false;
+    } else if (Object.prototype.hasOwnProperty.call(unit, 'moved')) return false;
+    if (wantsUsed) {
+      if (unit.movementUsed !== row.movementUsed) return false;
+    } else if (Object.prototype.hasOwnProperty.call(unit, 'movementUsed')) return false;
+    return true;
+  });
+  if (source) {
+    source.quantity = (Number(source.quantity) || 0) + qty;
+    return;
+  }
+  const created = { type: row.type, quantity: qty, owner: ownerId };
+  if (wantsMoved) created.moved = !!row.moved;
+  if (wantsUsed) created.movementUsed = Number(row.movementUsed) || 0;
+  fromUnits.push(created);
 }
 
 // Starting IPCs by player count for Risk mode
@@ -4086,6 +4142,7 @@ export class GameState {
 
     const launchedFromCarrier = {};
     const landPrior = [];
+    const loadedSourceFlags = [];
     const destHadEnemyUnits = !toT?.isWater && (this.units[toTerritory] || []).some((unit) => (
       unit
       && unit.owner !== player.id
@@ -4200,6 +4257,14 @@ export class GameState {
 
         const toTake = Math.min(remaining, sourceUnit.quantity);
         const srcMovementUsed = sourceUnit.movementUsed || 0;
+        if (loadingOntoTransport && unitDef.isLand && toTake > 0) {
+          const row = { type: sourceUnit.type, quantity: toTake };
+          if (Object.prototype.hasOwnProperty.call(sourceUnit, 'moved')) row.moved = !!sourceUnit.moved;
+          if (Object.prototype.hasOwnProperty.call(sourceUnit, 'movementUsed')) {
+            row.movementUsed = Number(sourceUnit.movementUsed) || 0;
+          }
+          loadedSourceFlags.push(row);
+        }
 
         // Track for sea unit multi-hop
         takenByMovementUsed[srcMovementUsed] = (takenByMovementUsed[srcMovementUsed] || 0) + toTake;
@@ -4485,6 +4550,7 @@ export class GameState {
       launchedFromCarrier: Object.keys(launchedFromCarrier).length > 0 ? launchedFromCarrier : undefined,
       blitzedCaptures: blitzedCaptures.length > 0 ? blitzedCaptures : undefined, // Track blitzed territories for undo
       ...(landPrior.length ? { landPrior } : {}),
+      ...(loadedSourceFlags.length ? { loadedSourceFlags } : {}),
       ...(Number.isInteger(captureEventIdx) ? { captureEventIdx } : {}),
       ...(raid && unitsToMove.some((unit) => unit.type === 'bomber' && (Number(unit.quantity) || 0) > 0)
         ? { raid: true }
@@ -4723,19 +4789,38 @@ export class GameState {
       const transport = fromUnits.find(u => u.id === lastMove.transportId);
 
       for (const moveUnit of lastMove.units) {
-        // Remove from destination (land territory)
-        const destUnit = toUnits.find(u => u.type === moveUnit.type && u.owner === player.id && !u.id);
-        if (destUnit) {
-          destUnit.quantity -= moveUnit.quantity;
+        // Unload marks the landed bodies moved. Take those stacks only, so a
+        // garrison that was already ashore is not consumed or duplicated.
+        let remaining = Math.max(0, Number(moveUnit.quantity) || 0);
+        while (remaining > 0) {
+          const destUnit = toUnits.find((u) => (
+            u.type === moveUnit.type && u.owner === player.id && !u.id && u.moved
+          ));
+          if (!destUnit) break;
+          const have = Number(destUnit.quantity) || 0;
+          const take = Math.min(have, remaining);
+          if (take <= 0) break;
+          destUnit.quantity = have - take;
+          remaining -= take;
           if (destUnit.quantity <= 0) {
             const idx = toUnits.indexOf(destUnit);
-            toUnits.splice(idx, 1);
+            if (idx >= 0) toUnits.splice(idx, 1);
           }
         }
+      }
 
-        // Put cargo back on the transport as one body per slot, the same
-        // shape loading uses, with no moved flag.
-        if (transport) {
+      if (transport && Array.isArray(lastMove.priorCargo)) {
+        const restored = lastMove.priorCargo.map((item) => clonePlain(item));
+        if (Number.isInteger(lastMove.priorCargoAt)) {
+          transport.cargo = Array.isArray(transport.cargo) ? transport.cargo : [];
+          const at = Math.max(0, Math.min(lastMove.priorCargoAt, transport.cargo.length));
+          transport.cargo.splice(at, 0, ...restored);
+        } else {
+          transport.cargo = restored;
+        }
+      } else if (transport) {
+        // Older rows stored only the counts. Put one body per slot back.
+        for (const moveUnit of lastMove.units || []) {
           transport.cargo = transport.cargo || [];
           const count = Math.max(1, Number(moveUnit.quantity) || 1);
           for (let n = 0; n < count; n++) {
@@ -4803,16 +4888,26 @@ export class GameState {
             }
           }
         }
-
-        // Add back to source (without moved flag)
-        const sourceUnit = fromUnits.find(u => u.type === moveUnit.type && u.owner === player.id && !u.id);
+      }
+      const remembered = Array.isArray(lastMove.loadedSourceFlags) && lastMove.loadedSourceFlags.length > 0;
+      const rows = remembered
+        ? lastMove.loadedSourceFlags
+        : (lastMove.units || []).map((unit) => ({ type: unit.type, quantity: unit.quantity }));
+      for (const row of rows) {
+        if (remembered) {
+          restoreLoadedRow(fromUnits, player.id, row);
+          continue;
+        }
+        // Older rows did not store the source flags.
+        const sourceUnit = fromUnits.find(u => u.type === row.type && u.owner === player.id && !u.id);
+        const qty = Number(row.quantity) || 0;
         if (sourceUnit) {
-          sourceUnit.quantity += moveUnit.quantity;
+          sourceUnit.quantity += qty;
           delete sourceUnit.moved;
         } else {
           fromUnits.push({
-            type: moveUnit.type,
-            quantity: moveUnit.quantity,
+            type: row.type,
+            quantity: qty,
             owner: player.id,
           });
         }
@@ -7837,6 +7932,7 @@ export class GameState {
         transportId: transport.id,
         captured: !!capture?.captured,
         previousOwner: capture?.previousOwner || null,
+        priorCargo: (transport.cargo || []).map((item) => clonePlain(item)),
         ...(Number.isInteger(capture?.eventIdx) ? { captureEventIdx: capture.eventIdx } : {}),
       });
     }
@@ -7886,7 +7982,10 @@ export class GameState {
       return { success: false, error: 'Cannot unload to water' };
     }
 
-    // Remove from transport cargo
+    // Remove from transport cargo. Keep the body, including false and zero
+    // flags, so undo can put that same slot back.
+    const priorCargo = [clonePlain(transport.cargo[cargoIdx])];
+    const priorCargoAt = cargoIdx;
     transport.cargo.splice(cargoIdx, 1);
 
     // Add to coastal territory
@@ -7937,6 +8036,8 @@ export class GameState {
       transportId: transport.id,
       captured: !!capture?.captured,
       previousOwner: capture?.previousOwner || null,
+      priorCargo,
+      priorCargoAt,
       ...(Number.isInteger(capture?.eventIdx) ? { captureEventIdx: capture.eventIdx } : {}),
     });
 
