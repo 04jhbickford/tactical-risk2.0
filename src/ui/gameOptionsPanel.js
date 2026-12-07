@@ -16,8 +16,9 @@ import {
   resolvedStartingUnits,
   RISK_STARTING_UNITS,
   sliderReadout,
+  startingSliderTypes,
   startingUnitCountsAreCustom,
-  startingUnitTypes,
+  startingUnitsStartBlock,
   techAcquisitionLabel,
   territorySetupLabel,
 } from '../gameOptions.js';
@@ -77,18 +78,21 @@ function unitCountSlider(type, value, editable) {
 
 function startingUnitRows(options, editable) {
   const resolved = resolvedStartingUnits(RISK_STARTING_UNITS, options);
-  const rows = startingUnitTypes().map((type) => `
+  const modify = options.startingUnitsEnabled === true;
+  const rows = startingSliderTypes(options).map((type) => `
       <div class="go-row go-row-unit">
         <span class="go-label">${esc(formatUnitName(type))}</span>
         ${shownValue(editable, unitCountSlider(type, resolved.counts[type], editable), String(resolved.counts[type] ?? 0))}
       </div>`).join('');
+  const block = startingUnitsStartBlock(options);
   return `
-      <div class="go-row" title="Off places no starting units. On places the count of each type.">
-        <span class="go-label">Starting units</span>
-        ${shownValue(editable, toggleHtml('startingUnitsEnabled', options.startingUnitsEnabled !== false, { editable }), options.startingUnitsEnabled === false ? 'Off' : 'On')}
+      <div class="go-row" title="Off keeps today's starting army. On sets a count for each type.">
+        <span class="go-label">Modify starting units</span>
+        ${shownValue(editable, toggleHtml('startingUnitsEnabled', modify, { editable }), modify ? 'On' : 'Off')}
       </div>
-      <div class="go-unit-counts"${options.startingUnitsEnabled === false ? ' hidden' : ''}>
+      <div class="go-unit-counts"${modify ? '' : ' hidden'}>
         ${rows}
+        ${block ? `<p class="go-start-block" role="status">${esc(block)}</p>` : ''}
       </div>`;
 }
 
@@ -439,7 +443,20 @@ function paintSummary(panel, options) {
     per.textContent = String(options.unitsPerRound);
   }
   const countsBlock = panel.querySelector('.go-unit-counts');
-  if (countsBlock) countsBlock.hidden = options.startingUnitsEnabled === false;
+  if (countsBlock) countsBlock.hidden = options.startingUnitsEnabled !== true;
+  let note = panel.querySelector('.go-unit-counts .go-start-block');
+  const reason = startingUnitsStartBlock(options);
+  if (reason) {
+    if (!note && countsBlock && typeof document !== 'undefined' && document.createElement) {
+      note = document.createElement('p');
+      note.className = 'go-start-block';
+      note.setAttribute('role', 'status');
+      countsBlock.appendChild(note);
+    }
+    if (note) note.textContent = reason;
+  } else if (note) {
+    note.remove();
+  }
   if (panel.dataset.countsExplicit !== '1') {
     const resolved = resolvedStartingUnits(RISK_STARTING_UNITS, {
       ...options,
@@ -636,7 +653,9 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
     const army = panel.querySelector('[data-go="startingArmy"]')?.value;
     const legacyRaw = panel.dataset.legacyStartingUnits;
     const legacy = legacyRaw == null || legacyRaw === '' ? null : Number(legacyRaw);
+    const current = readGameOptionsFrom(panel);
     const derived = resolvedStartingUnits(RISK_STARTING_UNITS, {
+      ...current,
       startingArmy: army,
       startingUnits: Number.isFinite(legacy) ? legacy : null,
       startingUnitCounts: null,
@@ -646,7 +665,7 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
     panel.querySelectorAll('input[data-unit-type]').forEach((el) => {
       counts[el.dataset.unitType] = Math.max(0, Math.floor(Number(el.value) || 0));
     });
-    const same = startingUnitTypes().every((type) => counts[type] === derived[type]);
+    const same = startingSliderTypes(current).every((type) => counts[type] === derived[type]);
     panel.dataset.countsExplicit = same ? '0' : '1';
     if (!same) panel.dataset.legacyStartingUnits = '';
   };

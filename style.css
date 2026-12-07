@@ -21322,6 +21322,13 @@ html.mobile-shell.tech-active .tech-popup {
 .go-unit-counts[hidden] {
   display: none;
 }
+.go-start-block,
+.mp-action-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #e7c56a;
+}
 @media (min-width: 641px) {
   .go-row-unit { padding-left: 12px; }
 }

@@ -2,13 +2,13 @@
 
 ---
 
-## 12.07.26 — starting units toggle and per-type counts
+## 12.07.26 — modify starting units
 
-Stamp stays `V2.81.57-unified.76`. Schema stays 12. The lobby Starting units control is an on/off switch plus one slider for each type in the starting list. Off deals an empty setup tray. On deals the count on each slider. The default counts are the catalog, and Light or Heavy still scales those defaults. A saved lobby that only has the old single number loads as on, with that number on every type. The one infantry on each dealt territory, the capital factory, and the capital AA gun are unchanged. Pacific 1940 historical placements are unchanged.
+Stamp `V2.81.57-unified.78`. Schema stays 12. The lobby control is an on/off toggle labelled Modify starting units, off by default. Off deals today's catalog army, 25 units, and Light or Heavy still scales that army. On opens one slider per catalog type, starting at those counts. A total of 0 disables Start and Ready and says to add at least one starting unit. Load and game sync clamp a zero total back to the catalog. With tactical bombers or mechanized infantry on, that unit gets its own slider, default 0, and the count adds to the total. With the option off, the slider is hidden and the count is 0. A saved lobby that only has the old single number still loads. The one infantry on each dealt territory, the capital factory, and the capital AA gun are unchanged. Pacific 1940 historical placements are unchanged.
 
 Discord wish from robfox007, report 1577471816203501660, approved by the owner.
 
-Receipt: `node tools/test-starting-unit-counts.mjs`. Local setup at 1280 and 390: the switch, the twelve sliders, and a changed infantry count stay on the options the game stores. No horizontal scroll at 390.
+Receipt: `node tools/test-starting-unit-counts.mjs`.
 
 ## 11.26.26 — unified.70 garrison with an AA gun, test gate repaired
 

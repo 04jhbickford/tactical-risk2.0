@@ -1,16 +1,21 @@
 // Host lobby primary CTA. A 2/2 waiting room labeled "Create Game" looks
 // like the match never started (B40). Start is the verb; publish is not.
 
+import { startingUnitsStartBlock } from '../gameOptions.js';
+
 export function resolveHostLobbyPrimaryCta({
   isHost = false,
   playerCount = 0,
   allHaveFactions = false,
   hostHasFaction = false,
+  gameOptions = null,
 } = {}) {
   if (!isHost) return null;
-  const canStart = playerCount >= 2 && allHaveFactions && hostHasFaction;
+  const unitBlock = startingUnitsStartBlock(gameOptions);
+  const canStart = playerCount >= 2 && allHaveFactions && hostHasFaction && !unitBlock;
   let hint = '';
-  if (!hostHasFaction) hint = 'Select a faction and color above to continue';
+  if (unitBlock) hint = unitBlock;
+  else if (!hostHasFaction) hint = 'Select a faction and color above to continue';
   else if (playerCount < 2) hint = 'Waiting for another player';
   else if (!allHaveFactions) hint = 'Every player must pick a faction';
   return {
@@ -18,6 +23,20 @@ export function resolveHostLobbyPrimaryCta({
     label: 'Start Game',
     disabled: !canStart,
     hint,
+  };
+}
+
+export function resolveGuestReadyControl({
+  hasFaction = false,
+  isReady = false,
+  gameOptions = null,
+} = {}) {
+  const unitBlock = startingUnitsStartBlock(gameOptions);
+  return {
+    action: 'ready',
+    label: isReady ? 'Cancel Ready' : 'Ready Up',
+    disabled: !hasFaction || !!unitBlock,
+    hint: unitBlock || '',
   };
 }
 

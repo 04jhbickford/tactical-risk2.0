@@ -1,4 +1,5 @@
-// V2.81.57-unified.33 — one tactical bomber in the setup tray when the option is on.
+// Tactical bombers are a purchase option. The setup tray does not gain one
+// unless Modify starting units is on and that slider is above 0.
 // Run: node tools/test-tacbomber-setup.mjs
 
 import { readFileSync } from 'node:fs';
@@ -74,12 +75,9 @@ function poolRows(gs, playerId) {
   }));
 }
 
-function expectedPool(army, tactical) {
+function expectedPool(army) {
   const scaled = scaleStartingUnits(RISK_STARTING_UNITS, army);
-  const land = tactical
-    ? scaled.land.concat([{ type: 'tacticalBomber', quantity: 1 }])
-    : scaled.land;
-  return [...land, ...scaled.naval];
+  return [...scaled.land, ...scaled.naval];
 }
 
 function mapCount(gs, type, owner = null) {
@@ -121,16 +119,15 @@ for (const map of ['classic', 'pacific']) {
       const off = boot(map, { territorySetup, startingArmy: army, tacticalBombers: false });
       const on = boot(map, { territorySetup, startingArmy: army, tacticalBombers: true });
       const label = `${map} ${territorySetup} ${army}`;
-      const wantOff = expectedPool(army, false);
-      const wantOn = expectedPool(army, true);
+      const want = expectedPool(army);
       for (const player of off.players) {
         check(`${label} OFF pool matches main`,
-          JSON.stringify(poolRows(off, player.id)) === JSON.stringify(wantOff));
-        check(`${label} ON pool is main plus one tactical bomber`,
-          JSON.stringify(poolRows(on, player.id)) === JSON.stringify(wantOn));
-        check(`${label} ON tray has exactly one tactical bomber`,
+          JSON.stringify(poolRows(off, player.id)) === JSON.stringify(want));
+        check(`${label} ON does not add a tactical bomber`,
+          JSON.stringify(poolRows(on, player.id)) === JSON.stringify(want));
+        check(`${label} ON tray has no tactical bomber`,
           poolRows(on, player.id).filter((row) => row.type === 'tacticalBomber')
-            .reduce((sum, row) => sum + row.quantity, 0) === 1);
+            .reduce((sum, row) => sum + row.quantity, 0) === 0);
       }
       check(`${label} OFF map has no tactical bomber`, mapCount(off, 'tacticalBomber') === 0);
       check(`${label} ON map has no tactical bomber before placement`, mapCount(on, 'tacticalBomber') === 0);
@@ -272,7 +269,7 @@ for (const map of ['classic', 'pacific']) {
     check(`${map} ${territorySetup} placement empties the tray and advances`,
       done.ok === true
       && done.turnPhase === TURN_PHASES.DEVELOP_TECH
-      && mapCount(on, 'tacticalBomber') === on.players.length);
+      && mapCount(on, 'tacticalBomber') === 0);
   }
 }
 
@@ -287,7 +284,12 @@ for (const map of ['classic', 'pacific']) {
   let reloadedQty;
   let after;
   try {
-    const gs = boot('classic', { territorySetup: 'random', tacticalBombers: true }, 2);
+    const gs = boot('classic', {
+      territorySetup: 'random',
+      tacticalBombers: true,
+      startingUnitsEnabled: true,
+      startingUnitCounts: { tacticalBomber: 1 },
+    }, 2);
     placeCapitals(gs);
     const before = poolRows(gs, gs.currentPlayer.id)
       .find((row) => row.type === 'tacticalBomber')?.quantity;

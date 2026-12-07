@@ -9,7 +9,7 @@
 import { GAME_VERSION } from '../version.js';
 import { isMobileShell } from './mobileShell.js';
 import { captureLobbyScroll, restoreLobbyScroll } from './lobbyScroll.js';
-import { clampMaxPlayers, draftModeSource, normalizeGameOptions } from '../gameOptions.js';
+import { clampMaxPlayers, draftModeSource, normalizeGameOptions, startingUnitsStartBlock } from '../gameOptions.js';
 import { bindGameOptions, renderGameOptionsPanel } from './gameOptionsPanel.js';
 import { CLASSIC_MAP_ID, markMapChrome } from '../map/mapRegistry.js';
 import { classicPowersForCap } from '../state/classicSeats.js';
@@ -313,7 +313,8 @@ export class Lobby {
   _renderLocalSetupColumn() {
     const factions = this._initFactionDefaults();
     const selectedCount = this.selectedPlayers.length;
-    const canStart = selectedCount >= 2;
+    const unitBlock = startingUnitsStartBlock(this.gameOptions);
+    const canStart = selectedCount >= 2 && !unitBlock;
 
     return `
       <div class="lobby-phone-setup lobby-setup lobby-setup-column">
@@ -334,8 +335,9 @@ export class Lobby {
 
         <div class="setup-footer lobby-phone-start lobby-phone-footer-opts">
           <button class="start-game-btn ${canStart ? '' : 'disabled'}" data-action="start" ${canStart ? '' : 'disabled'}>
-            ${canStart ? 'Start' : 'Select at least 2'}
+            ${selectedCount >= 2 ? 'Start' : 'Select at least 2'}
           </button>
+          ${unitBlock ? `<p class="go-start-block" role="status">${unitBlock}</p>` : ''}
         </div>
       </div>
     `;
@@ -867,7 +869,7 @@ export class Lobby {
 
     // Start button
     this.el.querySelector('[data-action="start"]')?.addEventListener('click', () => {
-      if (this.selectedPlayers.length >= 2) {
+      if (this.selectedPlayers.length >= 2 && !startingUnitsStartBlock(this.gameOptions)) {
         this._startGame();
       }
     });

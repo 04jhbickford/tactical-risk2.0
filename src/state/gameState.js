@@ -55,9 +55,9 @@ import {
   navalUnitsEnabled,
   capitalIpcValue,
   nonCapitalIpcOverride,
+  clampStartingUnitOptions,
   normalizeGameOptions,
   resolvedStartingUnits,
-  startingUnitsCount,
   stripDisabledUnitRows,
   techPicksFromRolls,
   unitFamilyEnabled,
@@ -799,7 +799,7 @@ export class GameState {
     this.gameMode = mode;
     this.alliancesEnabled = options.alliancesEnabled || (mode === 'classic');
     this.teamsEnabled = options.teamsEnabled || false;
-    this.gameOptions = normalizeGameOptions(options.gameOptions, {
+    this.gameOptions = clampStartingUnitOptions(options.gameOptions, {
       startingIPCs: options.startingIPCs,
       teamsEnabled: this.teamsEnabled,
       maxPlayers: options.maxPlayers,
@@ -2120,25 +2120,26 @@ export class GameState {
 
   _startingUnitPool() {
     const resolved = resolvedStartingUnits(RISK_STARTING_UNITS, this.gameOptions);
-    let pool = {
+    return stripDisabledUnitRows({
       land: resolved.land.map((row) => ({ ...row })),
       naval: resolved.naval.map((row) => ({ ...row })),
-    };
-    // Default off matches RISK_STARTING_UNITS. On adds one to the tray only,
-    // or the legacy single count when that value is set. The starting-units
-    // toggle off leaves the tray empty, including this extra bomber.
-    // Do not put tacticalBomber back on the default defs (V2.81.36).
-    if (resolved.enabled && this.gameOptions?.tacticalBombers === true && airUnitsEnabled(this.gameOptions)) {
-      const count = startingUnitsCount(this.gameOptions);
-      const quantity = count == null ? 1 : count;
-      if (quantity > 0) {
-        pool = {
-          land: pool.land.concat([{ type: 'tacticalBomber', quantity }]),
-          naval: pool.naval,
-        };
-      }
+    }, this.gameOptions);
+  }
+
+  // A loaded capital or draft with an empty tray is a zero-unit start.
+  // The clamped options are the standard army. Fill only seats that have
+  // nothing left to place.
+  _restoreEmptyOpeningTrays() {
+    if (this.phase !== GAME_PHASES.CAPITAL_PLACEMENT && this.phase !== GAME_PHASES.TERRITORY_DRAFT) return;
+    const pool = this._startingUnitPool();
+    const rows = [...pool.land, ...pool.naval].map((row) => ({ type: row.type, quantity: row.quantity }));
+    if (!rows.length) return;
+    for (const player of this.players || []) {
+      const have = this.unitsToPlace?.[player.id] || [];
+      const total = have.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
+      if (total > 0) continue;
+      this.unitsToPlace[player.id] = rows.map((row) => ({ ...row }));
     }
-    return stripDisabledUnitRows(pool, this.gameOptions);
   }
 
   _buildStartingDeployPool({ factoryAlreadyPlaced = false } = {}) {
@@ -8936,7 +8937,16 @@ export class GameState {
         ? this.unitsPlacedThisRoundOwnerId
         : nextPlayerId || null)
       : null;
+    // Clamp before the placement restore so a synced zero army cannot
+    // restock from the previous options.
+    this.gameOptions = clampStartingUnitOptions(data.gameOptions, {
+      teamsEnabled: this.teamsEnabled,
+    });
+    if (data.gameOptions && data.gameOptions.teams !== undefined) {
+      this.teamsEnabled = this.gameOptions.teams;
+    }
     this.ensureInitialDeployPools();
+    this._restoreEmptyOpeningTrays();
 
     // v8: Restore air unit tracking for proper landing calculation
     this.airUnitOrigins = data.airUnitOrigins || {};
@@ -8989,14 +8999,6 @@ export class GameState {
     // AI-when-unattended policy (Bug 2). Default false: pause AI when no human
     // is present. Older docs without the field load as the safe default.
     this.aiRunsWhenUnattended = data.aiRunsWhenUnattended ?? false;
-    // Game options are optional. An old save has no field and plays with
-    // today's defaults (land bridges on, tactical bombers off, 6 per round).
-    this.gameOptions = normalizeGameOptions(data.gameOptions, {
-      teamsEnabled: this.teamsEnabled,
-    });
-    if (data.gameOptions && data.gameOptions.teams !== undefined) {
-      this.teamsEnabled = this.gameOptions.teams;
-    }
     this.draft = normalizeDraftState(data.draft);
     if (this.phase === GAME_PHASES.TERRITORY_DRAFT) {
       if (!this._draftStateUsable()) this._rebuildDraftFromBoard();
