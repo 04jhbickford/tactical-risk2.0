@@ -2400,7 +2400,7 @@ button.game-log-row:disabled {
   overflow-wrap: anywhere;
 }
 
-.back-btn:active {
+.lobby-game-logs .back-btn:active {
   background: rgba(30, 41, 59, 0.95);
   color: #f8fafc;
 }

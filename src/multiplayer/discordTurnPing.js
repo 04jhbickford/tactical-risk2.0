@@ -409,6 +409,34 @@ export function formatRecipientLossSummary(events, { recipientId = '', players =
       if (id && cleanBit(ev.fromPlayer) === id) filtered.push(ev);
       continue;
     }
+    if (ev.type === 'air_destroyed') {
+      if (id && cleanBit(ev.playerId) !== id && cleanBit(ev.turnOwnerId) !== id) continue;
+      const rows = Array.isArray(ev.units) ? ev.units : [];
+      const byPlace = new Map();
+      for (const row of rows) {
+        const place = cleanBit(row?.territory);
+        const type = cleanBit(row?.type);
+        const qty = Number(row?.quantity) || 0;
+        if (!place || !type || qty <= 0) continue;
+        const bucket = byPlace.get(place) || {};
+        bucket[type] = (bucket[type] || 0) + qty;
+        byPlace.set(place, bucket);
+      }
+      for (const [place, losses] of byPlace) {
+        filtered.push({
+          type: 'combat',
+          territory: place,
+          playerId: id,
+          attackerId: id,
+          defenderId: '',
+          attackerLosses: losses,
+          defenderLosses: {},
+          attacker: '',
+          defender: '',
+        });
+      }
+      continue;
+    }
     if (ev.type !== 'combat') continue;
     const place = cleanBit(ev.territory);
     const capture = place ? captureByTerritory.get(place) : null;
@@ -632,6 +660,8 @@ export function escapePlayerText(raw) {
   return cleanBit(raw)
     .replace(/<@!?\d+>/g, '')
     .replace(/@(everyone|here)\b/gi, '')
+    .replace(/[*|`]/g, '')
+    .replace(/[\[\]()]/g, '')
     .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim();

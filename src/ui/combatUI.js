@@ -3451,7 +3451,8 @@ export class CombatUI {
       return `<button class="combat-btn next" data-action="next">${this.gameState.combatQueue.length > 1 ? 'Confirm: Next Battle' : 'End Phase · Combat'}</button>`;
     }
     if (phase === 'selectRetreat') {
-      return `<p class="phone-combat-cta-hint">Tap a land above</p>`;
+      const sea = !!this.gameState?.territoryByName?.[this.currentTerritory]?.isWater;
+      return `<p class="phone-combat-cta-hint">Tap a ${sea ? 'sea zone' : 'land'} above</p>`;
     }
     if (phase === 'rolling') {
       if (countLivingUnits(this.combatState.attackers) <= 0) {
@@ -4765,6 +4766,17 @@ export class CombatUI {
     const retreatResult = this.gameState.retreatToTerritory(this.currentTerritory, destination);
     if (!retreatResult.success) {
       console.warn('Retreat failed:', retreatResult.error);
+    } else if (
+      this.actionLog?.log
+      && this.gameState.territoryByName?.[this.currentTerritory]?.isWater
+    ) {
+      const who = this.gameState.currentPlayer;
+      this.actionLog.log('retreat', {
+        message: `${who?.name || 'Attacker'} retreats from ${this.currentTerritory} to ${destination}`,
+        from: this.currentTerritory,
+        to: destination,
+        color: who?.color,
+      });
     }
 
     if (this.gameState.currentPlayer?.isAI) {

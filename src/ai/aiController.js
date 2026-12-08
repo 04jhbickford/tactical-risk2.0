@@ -90,10 +90,15 @@ export class AIController {
   }
 
   _logAction(type, data, player) {
-    if (this.actionLog && player) {
-      const write = this.actionLog.logLocal || this.actionLog.log;
-      write.call(this.actionLog, type, { ...data, ai: true, color: player.color });
-    }
+    if (!this.actionLog || !player) return;
+    // Draft, capital, purchase, and attack already went to games/{id}/events.
+    // Newer AI lines stay on the device and out of the synced game doc.
+    const fanOut = type === 'draft' || type === 'capital' || type === 'purchase' || type === 'attack';
+    const write = fanOut
+      ? (this.actionLog.log || this.actionLog.logLocal)
+      : (this.actionLog.logLocal || this.actionLog.log);
+    if (typeof write !== 'function') return;
+    write.call(this.actionLog, type, { ...data, ai: true, color: player.color });
   }
 
   _unitPhrase(units) {
