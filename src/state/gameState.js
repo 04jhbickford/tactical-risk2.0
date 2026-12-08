@@ -8818,6 +8818,11 @@ export class GameState {
       resolvedSeaCombats: this._resolvedSeaCombats?.size
         ? [...this._resolvedSeaCombats]
         : undefined,
+      // Additive (no schema bump). Human naval battles end in this set.
+      // Omitted when empty. A reload must not offer them as a retreat.
+      clearedSeaZones: this.clearedSeaZones?.size
+        ? [...this.clearedSeaZones]
+        : undefined,
       // Additive (no schema bump): pending raids and factory damage.
       // Omitted when empty so an old client and an old save stay quiet.
       raidQueue: (this.raidQueue || []).length ? this.raidQueue.slice() : undefined,
@@ -8969,6 +8974,9 @@ export class GameState {
     this.combatQueue = data.combatQueue || [];
     this._resolvedSeaCombats = new Set(
       Array.isArray(data.resolvedSeaCombats) ? data.resolvedSeaCombats.filter((name) => name) : [],
+    );
+    this.clearedSeaZones = new Set(
+      Array.isArray(data.clearedSeaZones) ? data.clearedSeaZones.filter((name) => name) : [],
     );
     this.raidQueue = Array.isArray(data.raidQueue) ? data.raidQueue.slice() : [];
     this.factoryDamage = normalizeFactoryDamage(data.factoryDamage);

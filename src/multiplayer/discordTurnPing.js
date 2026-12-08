@@ -660,11 +660,20 @@ export function escapePlayerText(raw) {
   return cleanBit(raw)
     .replace(/<@!?\d+>/g, '')
     .replace(/@(everyone|here)\b/gi, '')
-    .replace(/[*|`]/g, '')
+    .replace(/[*|`_~#]/g, '')
     .replace(/[\[\]()]/g, '')
     .replace(/[<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function escapePingSummary(raw) {
+  return String(raw ?? '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => escapePlayerText(line))
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function buildDiscordTurnContent({
@@ -831,14 +840,14 @@ export function discordPingPayload({
     turnIndex: Number(turnIndex) || 0,
     seatId: String(seatId || player?.id || player?.oderId || ''),
     discordUserId: resolveDiscordSnowflake(player),
-    displayName: player?.displayName || player?.name || '',
+    displayName: escapePlayerText(player?.displayName || player?.name || ''),
     username: player?.username || '',
     discordName: player?.discordName || player?.discordHandle || '',
     seatLabel: player?.seatLabel || player?.label || player?.id || '',
     faction: factionLabelOf(player),
     phase: String(phase || ''),
-    summary: String(summary || ''),
-    actorName: String(actorName || ''),
+    summary: escapePingSummary(summary),
+    actorName: escapePlayerText(actorName || ''),
     actorFaction: String(actorFaction || ''),
     deepLink: String(deepLink || ''),
     uxMode: String(uxMode || ''),

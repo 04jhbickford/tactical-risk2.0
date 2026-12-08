@@ -51,6 +51,7 @@ const {
 const {
   bindDiscordTurnPing,
   buildDiscordTurnContent,
+  discordPingPayload,
   formatRecipientLossSummary,
 } = await import(pathToFileURL(join(root, '../src/multiplayer/discordTurnPing.js')).href);
 const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, '../src/version.js')).href);
@@ -653,14 +654,200 @@ console.log('=== 6 retreat losses, air crashes, and AI lines ===');
 
   const mainSrc = readFileSync(join(root, '../src/main.js'), 'utf8');
   const css = readFileSync(join(root, '../style.css'), 'utf8');
+  const archiveStart = mainSrc.indexOf('const archiveCurrentLog');
+  const archiveEnd = mainSrc.indexOf('victoryScreen.setOnGameOver');
+  const archiveBody = archiveStart >= 0 && archiveEnd > archiveStart
+    ? mainSrc.slice(archiveStart, archiveEnd)
+    : '';
   check('a finished or abandoned game archives its log',
-    mainSrc.includes('snapshotActionLog')
-      && mainSrc.includes('rememberGameLog')
-      && mainSrc.includes('archiveCurrentLog(gameState)')
-      && mainSrc.includes('archiveCurrentLog(gs)'));
+    /snapshotActionLog\(actionLog,\s*gs\)/.test(archiveBody)
+      && /rememberGameLog\(localStorage,\s*snap\)/.test(archiveBody)
+      && /archiveCurrentLog\(gs\)/.test(mainSrc)
+      && /archiveCurrentLog\(gameState\)/.test(mainSrc));
   check('the pressed back button is only the Game Logs one',
     css.includes('.lobby-game-logs .back-btn:active')
       && !/(^|\n)\.back-btn:active\b/.test(css));
+}
+
+console.log('=== 7 server ping, human sea reload, mutant gates ===');
+{
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const prevWebhook = process.env.DISCORD_TURN_WEBHOOK_URL;
+  process.env.DISCORD_TURN_WEBHOOK_URL = 'https://example.test/discord-hook-79';
+  const handler = require('../api/discord-turn-ping.js');
+  let postedBody = '';
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    postedBody = String(init?.body || '');
+    return { ok: true };
+  };
+  const apiRes = {
+    statusCode: 0,
+    headers: {},
+    body: '',
+    setHeader(k, v) { this.headers[k] = v; },
+    end(b) { this.body = b == null ? '' : String(b); },
+  };
+  const rawName = '**[Rob_fox](http://evil.test)** ||hide|| `code` ~strike~ #1';
+  await handler({
+    method: 'POST',
+    body: {
+      gameId: 'HENV79',
+      seatId: 'Germans',
+      turnIndex: 7901,
+      displayName: rawName,
+      actorName: rawName,
+      faction: 'Germans',
+      phase: 'Purchase',
+      discordUserId: '600101834727620620',
+      summary: `-1x Infantry lost France - ${rawName}\n-France Lost - ${rawName}`,
+      deepLink: 'https://tactical-risk20.vercel.app/?code=HENV79',
+    },
+  }, apiRes);
+  const posted = JSON.parse(postedBody || '{}').content || '';
+  check('the posted turn ping strips Discord markdown from the name',
+    apiRes.body.includes('"ok":true')
+      && posted.includes('Robfox')
+      && posted.includes('France')
+      && posted.includes('<@600101834727620620>')
+      && !posted.includes('**')
+      && !posted.includes('||')
+      && !posted.includes('`')
+      && !posted.includes('[')
+      && !posted.includes(']')
+      && !posted.includes('(')
+      && !posted.includes(')')
+      && !posted.includes('_')
+      && !posted.includes('~')
+      && !posted.includes('#'),
+    posted);
+  if (prevWebhook === undefined) delete process.env.DISCORD_TURN_WEBHOOK_URL;
+  else process.env.DISCORD_TURN_WEBHOOK_URL = prevWebhook;
+  globalThis.fetch = prevFetch;
+
+  const payload = discordPingPayload({
+    player: { id: 'Germans', name: rawName, isAI: false },
+    gameId: 'HENV79',
+    summary: `-1x Infantry lost France - ${rawName}`,
+    actorName: rawName,
+  });
+  check('the client payload does not send raw name markdown',
+    !payload.displayName.includes('*')
+      && !payload.displayName.includes('_')
+      && !payload.actorName.includes('~')
+      && !payload.summary.includes('**')
+      && payload.displayName.includes('Robfox'));
+
+  const territories = [
+    { name: 'Far', isWater: true, connections: ['Mid'] },
+    { name: 'Mid', isWater: true, connections: ['Far', 'Battle'] },
+    { name: 'Battle', isWater: true, connections: ['Mid', 'Home'] },
+    { name: 'Home', isWater: true, connections: ['Battle'] },
+  ];
+  const defs = {
+    destroyer: { cost: 8, attack: 2, defense: 2, movement: 2, isSea: true },
+    cruiser: { cost: 12, attack: 3, defense: 3, movement: 2, isSea: true },
+  };
+  const human = new GameState({ risk: { factions: [] } }, territories, []);
+  human.players = [
+    { id: 'usa', name: 'Rob', isAI: false },
+    { id: 'japan', name: 'Japan', isAI: true },
+  ];
+  human.currentPlayerIndex = 0;
+  human.phase = GAME_PHASES.PLAYING;
+  human.turnPhase = TURN_PHASES.COMBAT;
+  human.playerState = { usa: { ipcs: 10 }, japan: { ipcs: 10 } };
+  human.territoryState = {
+    Far: { owner: null }, Mid: { owner: null }, Battle: { owner: null }, Home: { owner: null },
+  };
+  human.units = {
+    Far: [], Mid: [], Home: [],
+    Battle: [{ type: 'destroyer', quantity: 1, owner: 'usa' }],
+  };
+  human.moveHistory = [{ from: 'Mid', to: 'Battle', player: 'usa', units: [{ type: 'destroyer', quantity: 1 }] }];
+  human._unitDefs = defs;
+  human.unitDefs = defs;
+  quiet(human);
+  human.markSeaZoneCleared('Mid');
+  const humanSave = human.toJSON();
+  check('a human sea battle saves the cleared zone',
+    humanSave.version === 12 && (humanSave.clearedSeaZones || []).includes('Mid') && !humanSave.resolvedSeaCombats);
+  const humanLoaded = new GameState({ risk: { factions: [] } }, territories, []);
+  humanLoaded.loadFromJSON(humanSave);
+  quiet(humanLoaded);
+  humanLoaded.currentPlayerIndex = 0;
+  check('reload does not offer a human-resolved sea zone',
+    !humanLoaded.getRetreatDestinations('Battle').includes('Mid'));
+
+  const oldRow = new GameState({ risk: { factions: [] } }, territories, []);
+  oldRow.players = human.players;
+  oldRow.currentPlayerIndex = 0;
+  oldRow.phase = GAME_PHASES.PLAYING;
+  oldRow.turnPhase = TURN_PHASES.COMBAT;
+  oldRow.playerState = human.playerState;
+  oldRow.territoryState = { ...human.territoryState };
+  oldRow.units = {
+    Far: [], Mid: [], Home: [],
+    Battle: [
+      { type: 'destroyer', quantity: 1, owner: 'usa' },
+      { type: 'cruiser', quantity: 1, owner: 'japan' },
+    ],
+  };
+  oldRow.moveHistory = [{ from: 'Far', to: 'Battle', player: 'usa', units: [{ type: 'destroyer', quantity: 1 }] }];
+  oldRow._unitDefs = defs;
+  oldRow.unitDefs = defs;
+  quiet(oldRow);
+  const recovered = oldRow.getRetreatDestinations('Battle');
+  check('an old move row recovers the zone entered from',
+    recovered.includes('Mid') && !recovered.includes('Far'), recovered);
+  check('entered-from stays inside movement range',
+    oldRow._seaEntryZone('Far', 'Battle', 'usa', true, 1) === null
+      && oldRow._seaEntryZone('Far', 'Battle', 'usa', true, 2) === 'Mid');
+  oldRow.moveHistory = [{
+    from: 'Far',
+    to: 'Battle',
+    enteredFrom: 'Far',
+    player: 'usa',
+    units: [{ type: 'destroyer', quantity: 1 }],
+  }];
+  const rejected = oldRow.getRetreatDestinations('Battle');
+  check('a stored entered-from zone must still be adjacent',
+    rejected.includes('Mid') && !rejected.includes('Far'), rejected);
+
+  const gate = new AIController();
+  let retreatCalled = false;
+  gate.gameState = {
+    getRetreatDestinations: () => ['Home'],
+    retreatToTerritory: () => { retreatCalled = true; return { success: true }; },
+  };
+  const skipped = gate.retreatSeaBattle({ id: 'usa', name: 'Rob', color: '#336699' }, 'Battle', 'Far');
+  check('AI retreat refuses a destination that is not legal',
+    skipped.success === false && retreatCalled === false, skipped);
+
+  const both = formatRecipientLossSummary([
+    {
+      type: 'air_destroyed',
+      playerId: 'usa',
+      turnOwnerId: 'usa',
+      units: [{ territory: 'France', type: 'fighter', quantity: 2 }],
+    },
+    {
+      type: 'air_destroyed',
+      playerId: 'japan',
+      turnOwnerId: 'japan',
+      units: [{ territory: 'Egypt', type: 'bomber', quantity: 1 }],
+    },
+  ], {
+    recipientId: 'usa',
+    players: [
+      { id: 'usa', name: 'Rob', isAI: false },
+      { id: 'japan', name: 'Japan', isAI: true },
+    ],
+  });
+  check('crashed aircraft are only the recipient\'s',
+    both.includes('Fighter') && both.includes('France') && !both.includes('Bomber') && !both.includes('Egypt'),
+    both);
 }
 
 check('stamp is V2.81.57-unified.79', GAME_VERSION === 'V2.81.57-unified.79');
