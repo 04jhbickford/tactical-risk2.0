@@ -152,7 +152,7 @@ import {
   unitsForGeneralCombat,
   unitsSubsMayRoll,
 } from './combatUnits.js';
-import { isSeaUnitType, repairSeaUnitsOnLand } from './seaOnLand.js';
+import { isSeaUnitType, repairSeaUnitsOnLand, seaZoneIsFriendly } from './seaOnLand.js';
 import {
   factoryProductionLimit,
   factoryProductionUsed,
@@ -4521,10 +4521,20 @@ export class GameState {
       }
     }
 
+    // The retreat origin is the sea zone the ship entered the battle from,
+    // not the zone where a multi-step sail started.
+    const seaMove = seaUnits.reduce((max, unit) => (
+      Math.max(max, Number(unitDefs[unit.type]?.movement) || 0)
+    ), 0);
+    const enteredFrom = (seaUnits.length > 0 && toT?.isWater)
+      ? this._seaEntryZone(fromTerritory, toTerritory, player.id, isCombatMove, seaMove)
+      : null;
+
     // Record move with full info for undo
     this._pushMove({
       from: fromTerritory,
       to: toTerritory,
+      ...(enteredFrom ? { enteredFrom } : {}),
       units: unitsToMove.map(u => ({ ...u })),
       shipIds: movedShipIds.length > 0 ? movedShipIds : undefined,
       priorShipFlags: Object.keys(priorShipFlags).length ? priorShipFlags : undefined,
@@ -5142,19 +5152,66 @@ export class GameState {
       return this._landRetreatDestinations(player, combatTerritory, movesToRetreat);
     }
 
-    // Sea retreat is unchanged: one sea zone the ships came from.
-    const destinations = new Set();
-    for (const move of movesToRetreat) {
-      const originWater = !!this.territoryByName[move.from]?.isWater;
-      if (originWater !== battleWater) continue;
-      // Only include friendly/allied territories as retreat options
-      const owner = this.getOwner(move.from);
-      if (move.from && (owner === player.id || this.areAllies(player.id, owner) || !owner)) {
-        destinations.add(move.from);
-      }
-    }
+    return this._seaRetreatDestinations(player, combatTerritory, movesToRetreat);
+  }
 
-    return Array.from(destinations);
+  // Sea retreat: one adjacent sea zone that at least one attacking unit
+  // entered the battle from. A two-zone sail stores that last step, and an
+  // older row is recovered from the sea path. Hostile ships, an open battle,
+  // and a battle already resolved this phase are not destinations.
+  _seaRetreatDestinations(player, combatTerritory, movesToRetreat) {
+    const destinations = [];
+    const seen = new Set();
+    for (const move of movesToRetreat || []) {
+      const listed = Array.isArray(move?.units) ? move.units : null;
+      if (listed && listed.length > 0 && !listed.some((unit) => unit?.type || (Number(unit?.quantity) || 0) > 0)) {
+        continue;
+      }
+      const origin = this._retreatSeaOrigin(move, combatTerritory, player);
+      if (!origin || seen.has(origin)) continue;
+      seen.add(origin);
+      destinations.push(origin);
+    }
+    return destinations;
+  }
+
+  // Last sea zone on the path before the battle. Adjacent sails return from.
+  _seaEntryZone(from, to, playerId, isCombatMove = true, movementRange = 4) {
+    if (!from || !to || from === to) return null;
+    if (!this.territoryByName[from]?.isWater || !this.territoryByName[to]?.isWater) return null;
+    if (this.getConnections(to).includes(from)) return from;
+    const range = Math.max(1, Number(movementRange) || 1);
+    if (range <= 1) return null;
+    const path = this.getReachableTerritoriesForSea(from, range, playerId, isCombatMove).get(to)?.path;
+    if (!Array.isArray(path) || path.length < 2) return null;
+    const entered = path[path.length - 2];
+    if (!entered || !this.territoryByName[entered]?.isWater) return null;
+    return entered;
+  }
+
+  _retreatSeaOrigin(move, combatTerritory, player) {
+    const from = move?.from || null;
+    const recovered = this._seaEntryZone(from, combatTerritory, player?.id, true, 4);
+    const candidates = [move?.enteredFrom, from, recovered];
+    const seen = new Set();
+    for (const zone of candidates) {
+      if (!zone || seen.has(zone) || zone === combatTerritory) continue;
+      seen.add(zone);
+      if (!this.territoryByName[zone]?.isWater || this.territoryByName[zone]?.impassable) continue;
+      const linked = this.getConnections(combatTerritory).includes(zone) || zone === recovered;
+      if (!linked) continue;
+      if (this._seaRetreatBlocked(player, zone)) continue;
+      return zone;
+    }
+    return null;
+  }
+
+  _seaRetreatBlocked(player, zone) {
+    if ((this.combatQueue || []).includes(zone)) return true;
+    if (this._openBattles?.has(zone)) return true;
+    if (this.clearedSeaZones?.has(zone)) return true;
+    if (this._resolvedSeaCombats?.has(zone)) return true;
+    return !seaZoneIsFriendly(this, zone, player?.id);
   }
 
   // Land retreat: one adjacent friendly territory that at least one
@@ -5277,6 +5334,9 @@ export class GameState {
       return { success: false, error: 'Invalid retreat destination' };
     }
 
+    // Units already lost this battle belong in the log even when the fleet leaves.
+    this._flushCombatLossLedger(combatTerritory, 'defender');
+
     const combatUnits = this.units[combatTerritory] || [];
     const destUnits = this.units[destination] || [];
     const unitDefs = this._unitDefs || this.unitDefs || {};
@@ -5361,6 +5421,7 @@ export class GameState {
     this._openBattles = new Set();
     this.combatQueue = [];
     this.clearedSeaZones = new Set(); // Track sea zones cleared for shore bombardment
+    this._resolvedSeaCombats = new Set();
     // Note: amphibiousTerritories is set during combat move and used during combat phase
     const player = this.currentPlayer;
     if (!player) return;
@@ -5664,6 +5725,10 @@ export class GameState {
   _endBattle(territory) {
     if (this._combatRoundsTracker) delete this._combatRoundsTracker[territory];
     this._openBattles?.delete(territory);
+    if (territory && this.territoryByName?.[territory]?.isWater) {
+      if (!this._resolvedSeaCombats) this._resolvedSeaCombats = new Set();
+      this._resolvedSeaCombats.add(territory);
+    }
   }
 
   // Opening AA shot, once, when an auto-resolved land battle starts. Human
@@ -8321,9 +8386,17 @@ export class GameState {
     this.turnEvents.push({
       type: 'air_destroyed',
       playerId: player.id,
+      round: this.round,
+      turnOwnerId: player.id,
       timestamp: Date.now(),
       message: copy.title,
       lines: copy.lines,
+      units: destroyed.map((row) => ({
+        territory: row.territory,
+        type: row.type,
+        quantity: Number(row.quantity) || 0,
+        owner: row.owner || player.id,
+      })),
     });
     if (typeof this.onNcmAirDestroyed === 'function') {
       try { this.onNcmAirDestroyed(destroyed, copy); } catch { /* log must not block the phase */ }
@@ -8740,6 +8813,16 @@ export class GameState {
       playerState: this.playerState,
       pendingPurchases: this.pendingPurchases,
       combatQueue: this.combatQueue,
+      // Additive (no schema bump). Sea zones whose battle already ended this
+      // phase. Omitted when empty. A reload must not offer them as a retreat.
+      resolvedSeaCombats: this._resolvedSeaCombats?.size
+        ? [...this._resolvedSeaCombats]
+        : undefined,
+      // Additive (no schema bump). Human naval battles end in this set.
+      // Omitted when empty. A reload must not offer them as a retreat.
+      clearedSeaZones: this.clearedSeaZones?.size
+        ? [...this.clearedSeaZones]
+        : undefined,
       // Additive (no schema bump): pending raids and factory damage.
       // Omitted when empty so an old client and an old save stay quiet.
       raidQueue: (this.raidQueue || []).length ? this.raidQueue.slice() : undefined,
@@ -8889,6 +8972,12 @@ export class GameState {
     this.playerState = data.playerState;
     this.pendingPurchases = data.pendingPurchases || [];
     this.combatQueue = data.combatQueue || [];
+    this._resolvedSeaCombats = new Set(
+      Array.isArray(data.resolvedSeaCombats) ? data.resolvedSeaCombats.filter((name) => name) : [],
+    );
+    this.clearedSeaZones = new Set(
+      Array.isArray(data.clearedSeaZones) ? data.clearedSeaZones.filter((name) => name) : [],
+    );
     this.raidQueue = Array.isArray(data.raidQueue) ? data.raidQueue.slice() : [];
     this.factoryDamage = normalizeFactoryDamage(data.factoryDamage);
     this.gameOver = data.gameOver || false;

@@ -15,6 +15,7 @@ import { CLASSIC_MAP_ID, markMapChrome } from '../map/mapRegistry.js';
 import { classicPowersForCap } from '../state/classicSeats.js';
 import { getBoard } from '../map/boardCatalog.js';
 import { bindLobbyDice, lobbyDiceEntryMarkup, renderDiceStatsMarkup } from './diceStatsPanel.js';
+import { loadGameLogs, renderGameLogsPage } from './gameLogArchive.js';
 import { renderLeaderboardPage, renderLeaderboardPrefs } from '../multiplayer/leaderboard.js';
 import {
   loadLeaderboardView,
@@ -97,12 +98,21 @@ export class Lobby {
     this._ignoreCardTogglePlayer = null;
     this._docClickBound = false;
     this._diceOpen = false;
+    this._openGameLog = null;
     this._lbView = null;
     this._lbToken = 0;
     this._lbResetArmed = false;
     this._lbNote = '';
     this._leaderboardUser = null;
     this._create();
+  }
+
+  _logStorage() {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage : null;
+    } catch {
+      return null;
+    }
   }
 
   setLeaderboardUser(getUser) {
@@ -156,6 +166,12 @@ export class Lobby {
         break;
       case 'my-games':
         content = this._renderMyGames();
+        break;
+      case 'game-logs':
+        content = renderGameLogsPage({
+          logs: loadGameLogs(this._logStorage()),
+          openId: this._openGameLog || '',
+        });
         break;
       case 'leaderboards':
         content = renderLeaderboardPage(this._lbView);
@@ -239,6 +255,16 @@ export class Lobby {
               <span class="lobby-phone-card-kicker">Guest</span>
               <span class="lobby-phone-card-title">How to Play</span>
               <span class="lobby-phone-card-desc">Rules · no sign-in</span>
+            </span>
+          </button>
+          <button class="lobby-phone-card" data-action="game-logs">
+            <span class="lobby-phone-card-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v2H4V4zm0 5h16v2H4V9zm0 5h16v2H4v-2zm0 5h10v2H4v-2z"/></svg>
+            </span>
+            <span class="lobby-phone-card-copy">
+              <span class="lobby-phone-card-kicker">This device</span>
+              <span class="lobby-phone-card-title">Game Logs</span>
+              <span class="lobby-phone-card-desc">Last five games</span>
             </span>
           </button>
           <button class="lobby-phone-card" data-action="leaderboards">
@@ -469,6 +495,17 @@ export class Lobby {
             </div>
           </button>
 
+          <button class="lobby-menu-card" data-action="game-logs">
+            <div class="menu-card-icon">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v2H4V4zm0 5h16v2H4V9zm0 5h16v2H4v-2zm0 5h10v2H4v-2z"/></svg>
+            </div>
+            <div class="menu-card-content">
+              <p class="menu-card-kicker">This device</p>
+              <h3>Game Logs</h3>
+              <p>Last five games</p>
+            </div>
+          </button>
+
           <button class="lobby-menu-card" data-action="leaderboards">
             <div class="menu-card-icon">
               <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2z"/></svg>
@@ -670,6 +707,20 @@ export class Lobby {
       this._openLeaderboards();
     });
 
+    this.el.querySelector('[data-action="game-logs"]')?.addEventListener('click', () => {
+      this.mode = 'game-logs';
+      this._openGameLog = null;
+      this._render();
+    });
+
+    this.el.querySelectorAll('[data-action="open-game-log"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.mode = 'game-logs';
+        this._openGameLog = btn.getAttribute('data-log-id') || '';
+        this._render();
+      });
+    });
+
     this.el.querySelector('[data-action="lb-prefs"]')?.addEventListener('click', () => {
       this.mode = 'leaderboard-prefs';
       this._lbResetArmed = false;
@@ -721,7 +772,13 @@ export class Lobby {
         this._openLeaderboards();
         return;
       }
+      if (this.mode === 'game-logs' && this._openGameLog) {
+        this._openGameLog = null;
+        this._render();
+        return;
+      }
       this.mode = 'main';
+      this._openGameLog = null;
       this._render();
     });
 

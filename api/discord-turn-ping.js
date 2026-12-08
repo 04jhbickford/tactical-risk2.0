@@ -181,6 +181,28 @@ function cleanBit(raw) {
   return String(raw ?? '').replace(/\s+/g, ' ').trim();
 }
 
+// Names that are posted. Mentions are removed, then Discord markdown so a
+// name cannot become bold, a spoiler, code, a link, or a heading.
+function playerText(raw) {
+  return cleanBit(raw)
+    .replace(/<@!?\d+>/g, '')
+    .replace(/@(everyone|here)\b/gi, '')
+    .replace(/[*|`_~#]/g, '')
+    .replace(/[\[\]()]/g, '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function playerSummary(raw) {
+  return String(raw ?? '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => playerText(line))
+    .filter(Boolean)
+    .join('\n');
+}
+
 function pingDedupeKey({ gameId = '', turnIndex = 0, seatId = '' } = {}) {
   return `${gameId || ''}|${turnIndex ?? ''}|${seatId || ''}`;
 }
@@ -223,7 +245,7 @@ function phaseWithSuffix(phase) {
 
 function formatPingHeader({ displayName = '', power = '', phase = '' } = {}) {
   const pow = powerWord(power);
-  let name = cleanBit(displayName);
+  let name = playerText(displayName);
   if (!name || (pow && name.toLowerCase() === pow.toLowerCase())) name = '';
   else if (POWER_WORDS[name.toLowerCase()] && powerWord(name) === pow) name = '';
   const tail = [pow, phaseWithSuffix(phase)].filter(Boolean).join(' ');
@@ -298,12 +320,11 @@ function buildDiscordTurnContent({
   });
   // Header is the recipient. actorName must not override displayName.
   const header = formatPingHeader({
-    displayName: displayName || actorName,
+    displayName: playerText(displayName || actorName),
     power: faction || actorFaction,
     phase,
   });
-  const sum = String(summary ?? '').replace(/\r\n/g, '\n').trim()
-    || `${NO_UNITS_LINE}\n${NO_TERRITORIES_LINE}`;
+  const sum = playerSummary(summary) || `${NO_UNITS_LINE}\n${NO_TERRITORIES_LINE}`;
   const link = cleanBit(deepLink);
   return clampDiscordContent([
     snowflake ? `<@${snowflake}>` : '',

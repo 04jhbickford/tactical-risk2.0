@@ -343,11 +343,11 @@ console.log('=== 3. half-tracks and tactical bombers ===');
   );
 }
 
-console.log('=== 4. stamp V2.81.57-unified.78, schema 12 ===');
+console.log('=== 4. stamp V2.81.57-unified.79, schema 12 ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  const stamp = 'V2.81.57-unified.78';
-  check('display stamp is V2.81.57-unified.78', GAME_VERSION === stamp);
+  const stamp = 'V2.81.57-unified.79';
+  check('display stamp is V2.81.57-unified.79', GAME_VERSION === stamp);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('a started game saves schema 12', boot(null).toJSON().version === 12);
   check('index.html pins the same stamp',

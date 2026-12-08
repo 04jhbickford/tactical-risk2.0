@@ -2,6 +2,14 @@
 
 ---
 
+## 12.08.26 — sea retreat, AI log, Game Logs, turn-ping losses
+
+Stamp `V2.81.57-unified.79`. Schema stays 12. Attacking ships retreat together into one adjacent sea zone that at least one attacking unit came from. A zone with hostile ships, an open battle, or a battle already resolved this phase is not a choice. No legal zone means no retreat. Aircraft stay and land in noncombat. Carriers and transports take their cargo. The same list is what an AI fleet uses when it retreats. AI purchases, moves, battles, placement, and phase changes are written to the on-screen log and kept off the synced game doc. The main menu Game Logs button shows the last five logs on this device, newest first. The Discord turn ping lists the recipient's unit and territory losses from the start of their previous turn, not only from the moment that turn ended.
+
+Reports 1579028054871646209, 1577476067097317408, 1578191456546594867.
+
+Receipt: `node tools/test-unified-79-reports.mjs`.
+
 ## 12.07.26 — modify starting units
 
 Stamp `V2.81.57-unified.78`. Schema stays 12. The lobby control is an on/off toggle labelled Modify starting units, off by default. Off deals today's catalog army, 25 units, and Light or Heavy still scales that army. On opens one slider per catalog type, starting at those counts. A total of 0 disables Start and Ready and says to add at least one starting unit. Load and game sync clamp a zero total back to the catalog. With tactical bombers or mechanized infantry on, that unit gets its own slider, default 0, and the count adds to the total. With the option off, the slider is hidden and the count is 0. A saved lobby that only has the old single number still loads. The one infantry on each dealt territory, the capital factory, and the capital AA gun are unchanged. Pacific 1940 historical placements are unchanged.

@@ -1953,7 +1953,7 @@ export class CombatUI {
   _retreatChoiceNote() {
     const water = !!this.gameState?.territoryByName?.[this.currentTerritory]?.isWater;
     const who = water
-      ? 'Ships go to one sea zone they came from.'
+      ? 'Ships go together to one adjacent sea zone an attacker came from.'
       : 'All land units go to one adjacent friendly territory an attacker came from.';
     return `${who} Aircraft stay here and land during Noncombat Move.`;
   }
@@ -3177,8 +3177,8 @@ export class CombatUI {
           <p class="retreat-air-note">${this._retreatChoiceNote()}</p>
           <div class="retreat-options">
             ${retreatOptions.map(dest => `
-              <button class="combat-btn retreat-dest-btn" data-action="confirm-retreat" data-destination="${dest}">
-                ${dest}
+              <button class="combat-btn retreat-dest-btn" data-action="confirm-retreat" data-destination="${escapeCombatText(dest)}">
+                ${escapeCombatText(dest)}
               </button>
             `).join('')}
           </div>
@@ -3334,10 +3334,10 @@ export class CombatUI {
     if (phase === 'selectRetreat') {
       const { retreatOptions } = this.combatState;
       return `
-        <p class="phone-combat-blurb">Tap one territory. ${this._retreatChoiceNote()}</p>
+        <p class="phone-combat-blurb">Tap one ${this.gameState?.territoryByName?.[this.currentTerritory]?.isWater ? 'sea zone' : 'territory'}. ${this._retreatChoiceNote()}</p>
         <div class="retreat-selection">
           ${(retreatOptions || []).map((dest) => `
-            <button class="combat-btn retreat-dest-btn" data-action="confirm-retreat" data-destination="${dest}">${dest}</button>
+            <button class="combat-btn retreat-dest-btn" data-action="confirm-retreat" data-destination="${escapeCombatText(dest)}">${escapeCombatText(dest)}</button>
           `).join('')}
         </div>`;
     }
@@ -3451,7 +3451,8 @@ export class CombatUI {
       return `<button class="combat-btn next" data-action="next">${this.gameState.combatQueue.length > 1 ? 'Confirm: Next Battle' : 'End Phase · Combat'}</button>`;
     }
     if (phase === 'selectRetreat') {
-      return `<p class="phone-combat-cta-hint">Tap a land above</p>`;
+      const sea = !!this.gameState?.territoryByName?.[this.currentTerritory]?.isWater;
+      return `<p class="phone-combat-cta-hint">Tap a ${sea ? 'sea zone' : 'land'} above</p>`;
     }
     if (phase === 'rolling') {
       if (countLivingUnits(this.combatState.attackers) <= 0) {
@@ -4713,14 +4714,69 @@ export class CombatUI {
     }
   }
 
+  _logRetreatLosses() {
+    const state = this.combatState;
+    const player = this.gameState?.currentPlayer;
+    if (!state || !player || !this.gameState?.logCombat) return;
+    const countOf = (raw) => Object.values(raw || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
+    const attackerLosses = state.totalAttackerLosses || {};
+    const defenderLosses = state.totalDefenderLosses || {};
+    const extra = state.extraDefenderLosses || {};
+    const extraCount = Object.values(extra).reduce((sum, row) => sum + countOf(row), 0);
+    if (countOf(attackerLosses) + countOf(defenderLosses) + extraCount <= 0) return;
+    const previousOwner = this.gameState.getOwner?.(this.currentTerritory);
+    const defenderId = this._seatedOwner?.(previousOwner) || state.defenderSeatId || previousOwner || null;
+    const defenderPlayer = this.gameState.getPlayer?.(defenderId);
+    this.gameState.logCombat({
+      territory: this.currentTerritory,
+      attacker: player.name,
+      defender: defenderPlayer?.name || this.gameState.getPlayer?.(defenderId)?.name || 'Unknown',
+      attackerId: player.id,
+      defenderId,
+      winner: 'defender',
+      attackerLosses,
+      defenderLosses,
+    });
+    for (const [owner, losses] of Object.entries(extra)) {
+      if (!owner || owner === player.id || owner === defenderId) continue;
+      const copy = {};
+      for (const [type, n] of Object.entries(losses || {})) {
+        if ((Number(n) || 0) > 0) copy[type] = Number(n);
+      }
+      if (!Object.keys(copy).length) continue;
+      this.gameState.logCombat({
+        territory: this.currentTerritory,
+        attacker: player.name,
+        defender: this.gameState.getPlayer?.(owner)?.name || owner,
+        attackerId: player.id,
+        defenderId: owner,
+        winner: 'defender',
+        attackerLosses: {},
+        defenderLosses: copy,
+      });
+    }
+  }
+
   _executeRetreat(destination) {
     this.combatState.isRetreating = true;
+    this._logRetreatLosses();
 
     // Ships and land units share the destination. Aircraft stay on the
     // hex and land during non-combat.
     const retreatResult = this.gameState.retreatToTerritory(this.currentTerritory, destination);
     if (!retreatResult.success) {
       console.warn('Retreat failed:', retreatResult.error);
+    } else if (
+      this.actionLog?.log
+      && this.gameState.territoryByName?.[this.currentTerritory]?.isWater
+    ) {
+      const who = this.gameState.currentPlayer;
+      this.actionLog.log('retreat', {
+        message: `${who?.name || 'Attacker'} retreats from ${this.currentTerritory} to ${destination}`,
+        from: this.currentTerritory,
+        to: destination,
+        color: who?.color,
+      });
     }
 
     if (this.gameState.currentPlayer?.isAI) {
@@ -4757,4 +4813,12 @@ export class CombatUI {
       this.onCombatComplete();
     }
   }
+}
+
+function escapeCombatText(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }

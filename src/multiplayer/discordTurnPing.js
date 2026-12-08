@@ -4,7 +4,7 @@
 // Dedupe key: (gameId, turnIndex, seatId). Skip AI. Mention the next human
 // by snowflake (explicit id, else the alias map). The header is that human
 // (display name - power - phase), not the seat that just finished. The body
-// is Rob's multiline shape since their previous turn ended: both sides'
+// is Rob's multiline shape since the start of their last turn: both sides'
 // unit losses from a fight that human was in (place + who inflicted each),
 // territories taken from them, or the two quiet lines. Counts and places come from
 // turnEvents only. Untagged fallback when no snowflake matches.
@@ -318,15 +318,15 @@ export function sideLabel(id, fallbackName, players) {
   const rec = findPlayer(players, id);
   const factionId = rec?.id || rec?.factionId || id;
   if (rec?.isAI) {
-    const custom = cleanBit(rec.displayName || rec.name);
+    const custom = escapePlayerText(rec.displayName || rec.name);
     if (custom && !isStockAiName(custom) && !isBlankSideName(custom, factionId)) {
       return joinNamePower(custom, factionId);
     }
     const composed = composeAiLabel(factionId, rec.aiDifficulty);
     if (composed) return composed;
   }
-  const fromRecord = cleanBit(rec?.displayName || rec?.name);
-  const fallback = cleanBit(fallbackName);
+  const fromRecord = escapePlayerText(rec?.displayName || rec?.name);
+  const fallback = escapePlayerText(fallbackName);
   const name = !isBlankSideName(fromRecord, factionId)
     ? fromRecord
     : (isBlankSideName(fallback, factionId) ? '' : fallback);
@@ -337,13 +337,13 @@ export function turnPingHeaderIdentity(player, actorId = '') {
   const id = player?.id || player?.factionId || actorId || '';
   const power = powerWord(id);
   if (player?.isAI) {
-    const custom = cleanBit(player.displayName || player.name);
+    const custom = escapePlayerText(player.displayName || player.name);
     const displayName = (custom && !isStockAiName(custom) && !isBlankSideName(custom, id))
       ? custom
       : (composeAiLabel(id, player.aiDifficulty) || power);
     return { displayName, power };
   }
-  const name = cleanBit(player?.displayName || player?.name);
+  const name = escapePlayerText(player?.displayName || player?.name);
   return {
     displayName: isBlankSideName(name, id) ? '' : name,
     power,
@@ -359,7 +359,7 @@ function phaseWithSuffix(phase) {
 
 export function formatPingHeader({ displayName = '', power = '', phase = '' } = {}) {
   const pow = powerWord(power);
-  let name = cleanBit(displayName);
+  let name = escapePlayerText(displayName);
   if (!name || (pow && name.toLowerCase() === pow.toLowerCase())) name = '';
   else if (nationTable()[name.toLowerCase()] && powerWord(name) === pow) name = '';
   const tail = [pow, phaseWithSuffix(phase)].filter(Boolean).join(' ');
@@ -407,6 +407,34 @@ export function formatRecipientLossSummary(events, { recipientId = '', players =
   for (const ev of rows) {
     if (ev.type === 'territory_captured') {
       if (id && cleanBit(ev.fromPlayer) === id) filtered.push(ev);
+      continue;
+    }
+    if (ev.type === 'air_destroyed') {
+      if (id && cleanBit(ev.playerId) !== id && cleanBit(ev.turnOwnerId) !== id) continue;
+      const rows = Array.isArray(ev.units) ? ev.units : [];
+      const byPlace = new Map();
+      for (const row of rows) {
+        const place = cleanBit(row?.territory);
+        const type = cleanBit(row?.type);
+        const qty = Number(row?.quantity) || 0;
+        if (!place || !type || qty <= 0) continue;
+        const bucket = byPlace.get(place) || {};
+        bucket[type] = (bucket[type] || 0) + qty;
+        byPlace.set(place, bucket);
+      }
+      for (const [place, losses] of byPlace) {
+        filtered.push({
+          type: 'combat',
+          territory: place,
+          playerId: id,
+          attackerId: id,
+          defenderId: '',
+          attackerLosses: losses,
+          defenderLosses: {},
+          attacker: '',
+          defender: '',
+        });
+      }
       continue;
     }
     if (ev.type !== 'combat') continue;
@@ -627,6 +655,27 @@ function cleanBit(raw) {
   return String(raw ?? '').replace(/\s+/g, ' ').trim();
 }
 
+// Player-entered names only. Territory and unit names stay as game data.
+export function escapePlayerText(raw) {
+  return cleanBit(raw)
+    .replace(/<@!?\d+>/g, '')
+    .replace(/@(everyone|here)\b/gi, '')
+    .replace(/[*|`_~#]/g, '')
+    .replace(/[\[\]()]/g, '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function escapePingSummary(raw) {
+  return String(raw ?? '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((line) => escapePlayerText(line))
+    .filter(Boolean)
+    .join('\n');
+}
+
 export function buildDiscordTurnContent({
   discordUserId = '',
   faction = '',
@@ -791,14 +840,14 @@ export function discordPingPayload({
     turnIndex: Number(turnIndex) || 0,
     seatId: String(seatId || player?.id || player?.oderId || ''),
     discordUserId: resolveDiscordSnowflake(player),
-    displayName: player?.displayName || player?.name || '',
+    displayName: escapePlayerText(player?.displayName || player?.name || ''),
     username: player?.username || '',
     discordName: player?.discordName || player?.discordHandle || '',
     seatLabel: player?.seatLabel || player?.label || player?.id || '',
     faction: factionLabelOf(player),
     phase: String(phase || ''),
-    summary: String(summary || ''),
-    actorName: String(actorName || ''),
+    summary: escapePingSummary(summary),
+    actorName: escapePlayerText(actorName || ''),
     actorFaction: String(actorFaction || ''),
     deepLink: String(deepLink || ''),
     uxMode: String(uxMode || ''),
@@ -942,7 +991,7 @@ export function bindDiscordTurnPing(gameState, {
   }
   let lastSeat = seatKeyOf(gameState);
   let pending = null;
-  // Per-seat cursor: event index when that seat's previous turn ended.
+  // Per-seat cursor: event index at the start of that seat's last turn.
   // Seeded at bind so a mid-game join does not replay earlier history.
   const bindCursor = turnEventCount(gameState);
   const seatCursors = new Map();
@@ -1005,18 +1054,21 @@ export function bindDiscordTurnPing(gameState, {
     try {
       const nextSeat = seatKeyOf(gameState);
       if (!nextSeat || nextSeat === lastSeat) return;
-      const prevSeat = lastSeat;
-      const hadPrev = !!prevSeat;
+      const hadPrev = !!lastSeat;
       lastSeat = nextSeat;
-      if (prevSeat) seatCursors.set(prevSeat, turnEventCount(gameState));
+      // Leave the previous seat's cursor at the start of the turn they
+      // just played. The next ping for that seat then includes their own
+      // losses and everything taken from them until this moment.
       if (!seatCursors.has(nextSeat)) seatCursors.set(nextSeat, bindCursor);
       if (!hadPrev) return;
       if (isApplyingRemote()) {
         pending = null;
+        seatCursors.set(nextSeat, turnEventCount(gameState));
         return;
       }
       const player = gameState.currentPlayer;
       const job = jobForSeat(nextSeat, player);
+      seatCursors.set(nextSeat, turnEventCount(gameState));
       if (deferUntilPushConfirmed) {
         pending = { seat: nextSeat, job };
         return;

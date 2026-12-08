@@ -90,9 +90,103 @@ export class AIController {
   }
 
   _logAction(type, data, player) {
-    if (this.actionLog && player) {
-      this.actionLog.log(type, { ...data, color: player.color });
+    if (!this.actionLog || !player) return;
+    // Draft, capital, purchase, and attack already went to games/{id}/events.
+    // Newer AI lines stay on the device and out of the synced game doc.
+    const fanOut = type === 'draft' || type === 'capital' || type === 'purchase' || type === 'attack';
+    const write = fanOut
+      ? (this.actionLog.log || this.actionLog.logLocal)
+      : (this.actionLog.logLocal || this.actionLog.log);
+    if (typeof write !== 'function') return;
+    write.call(this.actionLog, type, { ...data, ai: true, color: player.color });
+  }
+
+  _unitPhrase(units) {
+    return (units || [])
+      .filter((unit) => unit && (Number(unit.quantity) || 0) > 0)
+      .map((unit) => `${unit.quantity} ${unit.type}`)
+      .join(', ');
+  }
+
+  _lossPhrase(raw) {
+    if (raw == null) return 'none';
+    if (typeof raw === 'number') return raw > 0 ? String(raw) : 'none';
+    const parts = Object.entries(raw)
+      .filter(([, n]) => (Number(n) || 0) > 0)
+      .map(([type, n]) => `${n} ${type}`);
+    return parts.length ? parts.join(', ') : 'none';
+  }
+
+  _advancePhase(player) {
+    const phase = this.gameState.getTurnPhaseName?.() || this.gameState.turnPhase || '';
+    this.gameState.nextPhase();
+    this._logAction('phase', {
+      message: `${player.name}: ${phase}`,
+      phase,
+    }, player);
+    this._notifyAction('nextPhase', {});
+  }
+
+  _logMove(player, kind, from, to, units, verb) {
+    const unitStr = this._unitPhrase(units);
+    this._logAction(kind, {
+      message: `${player.name} ${verb} ${unitStr} from ${from} to ${to}`,
+      from,
+      to,
+      units,
+    }, player);
+  }
+
+  _logCombatResult(player, territory, result) {
+    const events = (this.gameState.turnEvents || []).filter((ev) => (
+      ev?.type === 'combat' && ev.territory === territory
+    ));
+    const ev = events[events.length - 1];
+    const winnerName = result?.winner === 'attacker'
+      ? player.name
+      : (ev?.defender || 'Defender');
+    const losses = ev
+      ? ` ${player.name} lost ${this._lossPhrase(ev.attackerLosses)}. ${ev.defender || 'Defender'} lost ${this._lossPhrase(ev.defenderLosses)}.`
+      : '';
+    this._logAction('combat', {
+      message: `Battle at ${territory}: ${winnerName} wins.${losses}`,
+      territory,
+      winner: winnerName,
+    }, player);
+  }
+
+  // AI sea retreat uses the same legal zones as a human. An illegal
+  // destination is refused. Nothing is offered when the list is empty.
+  retreatSeaBattle(player, territory, destination) {
+    const legal = this.gameState.getRetreatDestinations?.(territory) || [];
+    if (!destination || !legal.includes(destination)) {
+      return { success: false, error: 'Invalid retreat destination' };
     }
+    const result = this.gameState.retreatToTerritory(territory, destination);
+    if (result?.success) {
+      this._logAction('retreat', {
+        message: `${player.name} retreats from ${territory} to ${destination}`,
+        from: territory,
+        to: destination,
+      }, player);
+    }
+    return result || { success: false };
+  }
+
+  _shouldRetreatSea(player, territory) {
+    if (!this.gameState.territoryByName?.[territory]?.isWater) return false;
+    const legal = this.gameState.getRetreatDestinations?.(territory) || [];
+    if (!legal.length) return false;
+    const units = this.gameState.units?.[territory] || [];
+    const mine = units.filter((unit) => (
+      unit.owner === player.id && !this.unitDefs?.[unit.type]?.isAir
+    ));
+    const theirs = units.filter((unit) => (
+      unit.owner !== player.id
+      && !this.gameState.areAllies?.(player.id, unit.owner)
+      && !this.unitDefs?.[unit.type]?.isAir
+    ));
+    return this._calculatePower(mine, true) < this._calculatePower(theirs, false);
   }
 
   setGameState(gameState) {
@@ -362,6 +456,11 @@ export class AIController {
           if (result?.success) {
             placedThisRound++;
             placed = true;
+            this._logAction('placement', {
+              message: `${player.name} placed ${unit.type} in ${territory}`,
+              unitType: unit.type,
+              territory,
+            }, player);
             await this._delay(150);
             this._notifyAction('placeUnit', { unitType: unit.type, territory });
             break;
@@ -409,13 +508,11 @@ export class AIController {
         break;
       case TURN_PHASES.COLLECT_INCOME:
         // Auto-handled by game state
-        this.gameState.nextPhase();
-        this._notifyAction('nextPhase', {});
+        this._advancePhase(player);
         break;
       default:
         // Skip unknown phases
-        this.gameState.nextPhase();
-        this._notifyAction('nextPhase', {});
+        this._advancePhase(player);
     }
   }
 
@@ -424,8 +521,7 @@ export class AIController {
   // ============================================
   async _handleTechResearch(aiPlayer, player) {
     if (this.gameState.gameOptions?.techAcquisition === 'buy') {
-      this.gameState.nextPhase();
-      this._notifyAction('nextPhase', {});
+      this._advancePhase(player);
       return;
     }
     this._updateStatus(`${player.name} considering technology research...`);
@@ -456,6 +552,9 @@ export class AIController {
     if (diceCount > 0) {
       this._updateStatus(`${player.name} researching technology (${diceCount} dice)...`);
       this.gameState.purchaseTechDice(player.id, diceCount);
+      this._logAction('tech', {
+        message: `${player.name} rolled ${diceCount} tech dice`,
+      }, player);
       await this._delay(500);
 
       const result = this.gameState.rollTechDice(player.id);
@@ -465,14 +564,17 @@ export class AIController {
         if (next.length === 0) break;
         const pick = preferredTechId(player?.aiSpecialization, next, this.gameState?.gameOptions) || next[0];
         this.gameState.unlockTech(player.id, pick);
+        this._logAction('tech', {
+          message: `${player.name} unlocked ${pick}`,
+          tech: pick,
+        }, player);
         this._updateStatus(`${player.name} unlocked ${pick}!`);
         picks -= 1;
       }
       await this._delay(300);
     }
 
-    this.gameState.nextPhase();
-    this._notifyAction('nextPhase', {});
+    this._advancePhase(player);
   }
 
   // ============================================
@@ -490,6 +592,10 @@ export class AIController {
     if (ipcs < DIRECT_TECH_IPC_COST + reserve) return;
     const pick = bias.pick || available[0];
     this.gameState.buyTech(player.id, pick);
+    this._logAction('tech', {
+      message: `${player.name} bought ${pick}`,
+      tech: pick,
+    }, player);
   }
 
   _cashRequiredRiskCards(player) {
@@ -498,6 +604,10 @@ export class AIController {
       guard += 1;
       const result = this.gameState.tradeRiskCards(player.id);
       if (!result?.success) break;
+      this._logAction('cards', {
+        message: `${player.name} traded cards for ${result.ipcs || 0} IPCs`,
+        value: result.ipcs || 0,
+      }, player);
     }
   }
 
@@ -510,15 +620,13 @@ export class AIController {
     this.gameState.repairIfNothingCanBePlaced?.(player.id);
     const ipcs = this.gameState.getIPCs(player.id);
     if (ipcs <= 0 || !this.unitDefs) {
-      this.gameState.nextPhase();
-      this._notifyAction('nextPhase', {});
+      this._advancePhase(player);
       return;
     }
 
     const capital = this.gameState.playerState[player.id]?.capitalTerritory;
     if (!capital) {
-      this.gameState.nextPhase();
-      this._notifyAction('nextPhase', {});
+      this._advancePhase(player);
       return;
     }
 
@@ -684,8 +792,7 @@ export class AIController {
 
     this._notifyAction('purchase', {});
     await this._delay(300);
-    this.gameState.nextPhase();
-    this._notifyAction('nextPhase', {});
+    this._advancePhase(player);
   }
 
   // Get strategic purchase priorities based on game situation
@@ -887,8 +994,7 @@ export class AIController {
 
     this._notifyAction('combatMove', {});
     await this._delay(200);
-    this.gameState.nextPhase();
-    this._notifyAction('nextPhase', {});
+    this._advancePhase(player);
   }
 
   // ============================================
@@ -1142,11 +1248,21 @@ export class AIController {
       this._updateStatus(`Battle for ${combat}...`);
 
       let safety = 100;
+      let result = null;
       while (safety-- > 0) {
-        const result = this.gameState.resolveCombat(combat, this.unitDefs);
+        result = this.gameState.resolveCombat(combat, this.unitDefs);
         if (!result || result.resolved) break;
+        if (this._shouldRetreatSea(player, combat)) {
+          const dest = (this.gameState.getRetreatDestinations(combat) || [])[0];
+          const retreated = this.retreatSeaBattle(player, combat, dest);
+          if (retreated?.success) {
+            result = { resolved: true, winner: 'defender', retreated: true };
+            break;
+          }
+        }
         await this._delay(this.skipMode ? 20 : 200);
       }
+      if (result?.resolved) this._logCombatResult(player, combat, result);
 
       if (this.gameState.combatQueue?.[0] === combat) {
         this.gameState.combatQueue = this.gameState.combatQueue.filter((name) => name !== combat);
@@ -1158,8 +1274,7 @@ export class AIController {
 
     this._notifyAction('combat', {});
     await this._delay(200);
-    this.gameState.nextPhase();
-    this._notifyAction('nextPhase', {});
+    this._advancePhase(player);
   }
 
   // ============================================
@@ -1206,8 +1321,7 @@ export class AIController {
     await this._projectIslandNavy(player, 'noncombat');
 
     this._notifyAction('nonCombatMove', {});
-    this.gameState.nextPhase();
-    this._notifyAction('nextPhase', {});
+    this._advancePhase(player);
   }
 
   // Reinforce capital with nearby units
@@ -1245,6 +1359,10 @@ export class AIController {
             );
             if (result && result.success !== false) {
               reinforced += (def?.defense || 1) * toMove;
+              const who = this.gameState.getPlayer?.(playerId) || this.gameState.players?.find((p) => p.id === playerId);
+              if (who) {
+                this._logMove(who, 'ncm', source, capital, [{ type: unit.type, quantity: toMove }], 'moved');
+              }
             }
           }
         }
@@ -1287,12 +1405,18 @@ export class AIController {
           if (unit.quantity > 1) {
             const toMove = Math.floor(unit.quantity / 2);
             if (toMove > 0) {
-              this.gameState.moveUnits(
+              const moved = this.gameState.moveUnits(
                 territory.name,
                 destination,
                 [{ type: unit.type, quantity: toMove }],
                 this.unitDefs
               );
+              if (moved && moved.success !== false) {
+                const who = this.gameState.getPlayer?.(playerId) || this.gameState.players?.find((p) => p.id === playerId);
+                if (who) {
+                  this._logMove(who, 'ncm', territory.name, destination, [{ type: unit.type, quantity: toMove }], 'moved');
+                }
+              }
             }
           }
         }
@@ -1341,7 +1465,11 @@ export class AIController {
           }
 
           if (unitsToMove.length > 0) {
-            this.gameState.moveUnits(territory.name, target, unitsToMove, this.unitDefs);
+            const moved = this.gameState.moveUnits(territory.name, target, unitsToMove, this.unitDefs);
+            if (moved && moved.success !== false) {
+              const who = this.gameState.getPlayer?.(playerId) || this.gameState.players?.find((p) => p.id === playerId);
+              if (who) this._logMove(who, 'ncm', territory.name, target, unitsToMove, 'moved');
+            }
             await this._delay(50);
           }
         }
@@ -1446,12 +1574,22 @@ export class AIController {
         playerId: player.id,
       });
       if (load) {
-        this.gameState.moveUnits(
+        const loaded = this.gameState.moveUnits(
           load.from,
           load.sea,
           [{ type: load.unitType, quantity: load.quantity }],
           this.unitDefs,
         );
+        if (loaded && loaded.success !== false) {
+          this._logMove(
+            player,
+            mode === 'combat' ? 'attack' : 'ncm',
+            load.from,
+            load.sea,
+            [{ type: load.unitType, quantity: load.quantity }],
+            'loaded',
+          );
+        }
       }
     }
 
@@ -1463,7 +1601,10 @@ export class AIController {
       seaHostile,
     });
     if (sail && (mode === 'combat' || mode === 'noncombat')) {
-      this.gameState.moveUnits(sail.from, sail.to, [{ type: 'transport', quantity: 1 }], this.unitDefs);
+      const sailed = this.gameState.moveUnits(sail.from, sail.to, [{ type: 'transport', quantity: 1 }], this.unitDefs);
+      if (sailed && sailed.success !== false) {
+        this._logMove(player, mode === 'combat' ? 'attack' : 'ncm', sail.from, sail.to, [{ type: 'transport', quantity: 1 }], 'sailed');
+      }
     }
   }
 
@@ -1530,7 +1671,14 @@ export class AIController {
         let placed = null;
         for (const where of choices) {
           placed = this.gameState.mobilizeUnit(row.type, where, this.unitDefs);
-          if (placed?.success) break;
+          if (placed?.success) {
+            this._logAction('mobilize', {
+              message: `${player.name} deployed 1 ${row.type} to ${where}`,
+              territory: where,
+              units: [{ type: row.type, quantity: 1 }],
+            }, player);
+            break;
+          }
         }
         if (!placed?.success) {
           this._refundPending(player.id, row.type);
@@ -1540,8 +1688,7 @@ export class AIController {
     }
 
     this._notifyAction('mobilize', {});
-    this.gameState.nextPhase();
-    this._notifyAction('nextPhase', {});
+    this._advancePhase(player);
   }
 
   // ============================================
@@ -1680,13 +1827,16 @@ export class AIController {
         }
       }
       if (!target) continue;
-      this.gameState.moveUnits(
+      const raided = this.gameState.moveUnits(
         from,
         target,
         [{ type: 'bomber', quantity: qty }],
         this.unitDefs,
         { raid: true },
       );
+      if (raided && raided.success !== false) {
+        this._logMove(player, 'attack', from, target, [{ type: 'bomber', quantity: qty }], 'raids with');
+      }
     }
   }
 
@@ -1813,7 +1963,11 @@ export class AIController {
         if (toMove > 0) orders.push({ type: unit.type, quantity: toMove });
       }
       if (orders.length === 0) continue;
-      this.gameState.moveUnits(source, finish.from, orders, this.unitDefs);
+      const stepped = this.gameState.moveUnits(source, finish.from, orders, this.unitDefs);
+      if (stepped && stepped.success !== false) {
+        const who = this.gameState.getPlayer?.(playerId) || this.gameState.players?.find((p) => p.id === playerId);
+        if (who) this._logMove(who, 'ncm', source, finish.from, orders, 'moved');
+      }
       return;
     }
   }
