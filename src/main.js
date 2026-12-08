@@ -98,6 +98,7 @@ import { AIController } from './ai/aiController.js';
 import { normalizeAiDifficulty } from './ai/difficulty.js';
 import { normalizeAiSpecialization } from './ai/specialization.js';
 import { ActionLog } from './ui/actionLog.js';
+import { rememberGameLog, snapshotActionLog } from './ui/gameLogArchive.js';
 import { MatchLogPanel } from './ui/matchLogPanel.js';
 import { BugTracker } from './ui/bugTracker.js';
 import { AirLandingUI } from './ui/airLandingUI.js';
@@ -565,6 +566,9 @@ async function init() {
 
   // Action Log (game event log)
   const actionLog = new ActionLog();
+  actionLog.onAppend = () => {
+    try { playerPanel.flushRender(); } catch { /* panel may be unmounted */ }
+  };
   const matchLogPanel = new MatchLogPanel();
 
   // Rules Panel
@@ -1268,8 +1272,15 @@ async function init() {
   // Initialize Firebase (if configured)
   initializeFirebase();
   const authManager = getAuthManager();
+  const archiveCurrentLog = (gs = gameState) => {
+    try {
+      const snap = snapshotActionLog(actionLog, gs);
+      if (snap) rememberGameLog(localStorage, snap);
+    } catch { /* private mode */ }
+  };
   victoryScreen.setOnGameOver((gs) => {
     if (!gs?.gameOver) return;
+    archiveCurrentLog(gs);
     recordLeaderboardGame(gs, {
       user: authManager.getUser(),
       gameId: gs.isMultiplayer ? (gs.syncManager?.gameId || syncManager?.gameId || null) : null,
@@ -2133,6 +2144,7 @@ async function init() {
     dismissStartupLoader();
 
     const leaveToLobby = () => {
+      archiveCurrentLog(gameState);
       document.title = 'Tactical Risk';
       forgetLastMatch();
       if (presenceManager) {

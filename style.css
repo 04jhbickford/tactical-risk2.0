@@ -2347,6 +2347,69 @@ iframe[title="Vercel Live Feedback"] {
   background: linear-gradient(145deg, rgba(30, 41, 59, 0.6) 0%, rgba(15, 23, 42, 0.8) 100%);
 }
 
+button.game-log-row {
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  color: #e2e8f0;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 200ms ease-out, background 200ms ease-out;
+}
+
+button.game-log-row:hover {
+  border-color: rgba(148, 163, 184, 0.35);
+}
+
+button.game-log-row:active {
+  border-color: rgba(148, 163, 184, 0.5);
+}
+
+button.game-log-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.game-log-row-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.game-log-row-meta {
+  font-size: 14px;
+  color: #94a3b8;
+}
+
+.game-log-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0 4px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.game-log-lines li {
+  font-size: 15px;
+  line-height: 1.4;
+  color: #e2e8f0;
+  padding: 12px 0;
+  min-height: 44px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  overflow-wrap: anywhere;
+}
+
+.back-btn:active {
+  background: rgba(30, 41, 59, 0.95);
+  color: #f8fafc;
+}
+
+.lobby-game-logs {
+  width: 100%;
+  max-width: 720px;
+}
+
 .game-item-info {
   display: flex;
   align-items: center;
@@ -10257,18 +10320,37 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
 
 .retreat-dest-btn {
   padding: 8px 16px;
+  min-height: 44px;
   background: rgba(255,255,255,0.1);
   border: 1px solid rgba(255,255,255,0.2);
   border-radius: 6px;
   color: #fff;
   font-size: 12px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background 200ms ease-out, border-color 200ms ease-out, color 200ms ease-out;
 }
 
 .retreat-dest-btn:hover {
   background: rgba(100,149,237,0.3);
   border-color: #6495ed;
+}
+
+.retreat-dest-btn:active {
+  background: rgba(100,149,237,0.45);
+}
+
+.retreat-dest-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.combat-btn.retreat:active {
+  background: rgba(255,255,255,0.16);
+}
+
+.combat-btn.retreat:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .combat-btn.next {

@@ -3082,16 +3082,21 @@ export class PlayerPanel {
             hour: '2-digit',
             minute: '2-digit'
           });
-          const colorStyle = entry.data.color ? `border-left-color: ${entry.data.color}` : '';
+          const color = /^#[0-9a-fA-F]{3,8}$/.test(entry.data?.color || '') ? entry.data.color : '';
+          const colorStyle = color ? `border-left-color: ${color}` : '';
 
           // Extract territory and movement data for hover highlighting
           const territoryData = this._getLogTerritoryData(entry);
           const dataAttrs = this._buildLogDataAttrs(territoryData);
+          const summary = String(this._getLogSummary(entry))
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
 
           html += `
             <div class="pp-log-entry" style="${colorStyle}" ${dataAttrs}>
               <span class="pp-log-time">${time}</span>
-              <span class="pp-log-msg">${this._getLogSummary(entry)}</span>
+              <span class="pp-log-msg">${summary}</span>
             </div>`;
         }
         html += `</div>`;
@@ -3238,7 +3243,8 @@ export class PlayerPanel {
   }
 
   _getLogSummary(entry) {
-    const data = entry.data;
+    const data = entry.data || {};
+    if (data.ai && data.message) return String(data.message);
     switch (entry.type) {
       case 'move': return `Moved to ${data.to}`;
       case 'attack': return `⚔️ Attacking ${data.to}`;

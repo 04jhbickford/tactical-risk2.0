@@ -218,10 +218,11 @@ check('lobby How to Play does not go through Play Online / auth',
   /data-action="how-to-play"/.test(lobbySrc)
   && /setOnRulesToggle/.test(lobbySrc)
   && !/how-to-play[\s\S]{0,80}onPlayOnline/.test(lobbySrc));
-check('home is a 4-mode tile grid (Local / Online / How to Play / Leaderboards)',
+check('home tiles include Local, Online, How to Play, Leaderboards, and Game Logs',
   /lobby-mode-tiles/.test(lobbySrc)
   && /lobby-phone-card-howto/.test(lobbySrc)
   && /data-action="leaderboards"/.test(lobbySrc)
+  && /data-action="game-logs"/.test(lobbySrc)
   && /Start here/.test(lobbySrc));
 check('Rules guest path has contents jump + no-sign-in kicker',
   /rules-contents-select/.test(rulesSrc)

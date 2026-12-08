@@ -41,6 +41,9 @@ export class ActionLog {
 
     this.gameState = gameState;
     this.entries = [];
+    this.sessionId = gameState
+      ? `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+      : this.sessionId;
     if (gameState) {
       gameState.onNcmAirDestroyed = (rows, copy) => this.logAirDestroyed(rows, copy);
     }
@@ -55,8 +58,31 @@ export class ActionLog {
     // No-op: display handled by PlayerPanel
   }
 
+  // Log a game action that stays on this device. AI turns use this so the
+  // synced game doc does not grow a second copy of every action.
+  logLocal(type, data) {
+    this._push(type, data);
+  }
+
   // Log a game action
   log(type, data) {
+    this._push(type, data);
+
+    // Cloud fan-out for UI-only actions (phase/move/combat already emit from gameState).
+    try {
+      if (shouldFanOutActionLogType(type)) {
+        emitGameEvent(mapActionLogTypeToKind(type), {
+          gameState: this.gameState,
+          territory: data?.territory || data?.to || null,
+          payload: { action: type, ...data },
+        });
+      }
+    } catch {
+      // fail-closed
+    }
+  }
+
+  _push(type, data) {
     const entry = {
       id: Date.now() + Math.random(),
       type,
@@ -73,21 +99,7 @@ export class ActionLog {
       this.entries = this.entries.slice(-this.maxEntries);
     }
 
-    // Cloud fan-out for UI-only actions (phase/move/combat already emit from gameState).
-    try {
-      if (shouldFanOutActionLogType(type)) {
-        emitGameEvent(mapActionLogTypeToKind(type), {
-          gameState: this.gameState,
-          territory: data?.territory || data?.to || null,
-          payload: { action: type, ...data },
-        });
-      }
-    } catch {
-      // fail-closed
-    }
-
-    // Note: Visual rendering is handled by PlayerPanel's Log tab
-    // which reads this.entries directly
+    try { this.onAppend?.(); } catch { /* panel may be unmounted */ }
   }
 
   // Convenience methods for common actions

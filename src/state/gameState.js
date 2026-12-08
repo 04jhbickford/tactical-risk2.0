@@ -152,7 +152,7 @@ import {
   unitsForGeneralCombat,
   unitsSubsMayRoll,
 } from './combatUnits.js';
-import { isSeaUnitType, repairSeaUnitsOnLand } from './seaOnLand.js';
+import { isSeaUnitType, repairSeaUnitsOnLand, seaZoneIsFriendly } from './seaOnLand.js';
 import {
   factoryProductionLimit,
   factoryProductionUsed,
@@ -5142,19 +5142,38 @@ export class GameState {
       return this._landRetreatDestinations(player, combatTerritory, movesToRetreat);
     }
 
-    // Sea retreat is unchanged: one sea zone the ships came from.
-    const destinations = new Set();
-    for (const move of movesToRetreat) {
-      const originWater = !!this.territoryByName[move.from]?.isWater;
-      if (originWater !== battleWater) continue;
-      // Only include friendly/allied territories as retreat options
-      const owner = this.getOwner(move.from);
-      if (move.from && (owner === player.id || this.areAllies(player.id, owner) || !owner)) {
-        destinations.add(move.from);
-      }
-    }
+    return this._seaRetreatDestinations(player, combatTerritory, movesToRetreat);
+  }
 
-    return Array.from(destinations);
+  // Sea retreat: one adjacent sea zone that at least one attacking unit
+  // moved from. Hostile ships, an open battle, and a battle already
+  // resolved this phase are not destinations. No legal zone means no retreat.
+  _seaRetreatDestinations(player, combatTerritory, movesToRetreat) {
+    const adjacent = new Set(this.territoryByName[combatTerritory]?.connections || []);
+    const destinations = [];
+    const seen = new Set();
+    for (const move of movesToRetreat || []) {
+      const from = move?.from;
+      if (!from || seen.has(from) || !adjacent.has(from)) continue;
+      const info = this.territoryByName[from];
+      if (!info?.isWater || info.impassable) continue;
+      const listed = Array.isArray(move.units) ? move.units : null;
+      if (listed && listed.length > 0 && !listed.some((unit) => unit?.type || (Number(unit?.quantity) || 0) > 0)) {
+        continue;
+      }
+      if (this._seaRetreatBlocked(player, from)) continue;
+      seen.add(from);
+      destinations.push(from);
+    }
+    return destinations;
+  }
+
+  _seaRetreatBlocked(player, zone) {
+    if ((this.combatQueue || []).includes(zone)) return true;
+    if (this._openBattles?.has(zone)) return true;
+    if (this.clearedSeaZones?.has(zone)) return true;
+    if (this._resolvedSeaCombats?.has(zone)) return true;
+    return !seaZoneIsFriendly(this, zone, player?.id);
   }
 
   // Land retreat: one adjacent friendly territory that at least one
@@ -5277,6 +5296,9 @@ export class GameState {
       return { success: false, error: 'Invalid retreat destination' };
     }
 
+    // Units already lost this battle belong in the log even when the fleet leaves.
+    this._flushCombatLossLedger(combatTerritory, 'defender');
+
     const combatUnits = this.units[combatTerritory] || [];
     const destUnits = this.units[destination] || [];
     const unitDefs = this._unitDefs || this.unitDefs || {};
@@ -5361,6 +5383,7 @@ export class GameState {
     this._openBattles = new Set();
     this.combatQueue = [];
     this.clearedSeaZones = new Set(); // Track sea zones cleared for shore bombardment
+    this._resolvedSeaCombats = new Set();
     // Note: amphibiousTerritories is set during combat move and used during combat phase
     const player = this.currentPlayer;
     if (!player) return;
@@ -5664,6 +5687,10 @@ export class GameState {
   _endBattle(territory) {
     if (this._combatRoundsTracker) delete this._combatRoundsTracker[territory];
     this._openBattles?.delete(territory);
+    if (territory && this.territoryByName?.[territory]?.isWater) {
+      if (!this._resolvedSeaCombats) this._resolvedSeaCombats = new Set();
+      this._resolvedSeaCombats.add(territory);
+    }
   }
 
   // Opening AA shot, once, when an auto-resolved land battle starts. Human
