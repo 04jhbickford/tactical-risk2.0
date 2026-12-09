@@ -461,6 +461,41 @@ console.log('=== pane stays up, handlers, phone viewport ===');
   check('the phone peek keeps the tally after a step', plottingPeek.includes('5 of 6 movement remaining'));
   check('the phone peek keeps End Plotting after a step', plottingPeek.includes('End Plotting'));
   check('the phone peek keeps the plot log after a step', plottingPeek.includes('data-action="undo-plot"'));
+  check('rendered phone sheet holds the tally', /class="pp-plot-tally"/.test(plottingPeek));
+  check('rendered phone sheet holds End Plotting', /<button[^>]*data-action="end-plot"/.test(plottingPeek));
+  check('rendered phone sheet holds an undo step', /<button[^>]*data-action="undo-plot"/.test(plottingPeek));
+
+  const mixedOwners = {
+    Evenki: 'usa', Russia: 'usa', Novosibirsk: 'usa', 'Far East': 'usa', Mongolia: 'usa', China: 'usa', Kazakh: 'usa',
+  };
+  const mixedGame = playing(AIR, mixedOwners, {
+    Evenki: [
+      { type: 'bomber', quantity: 1, owner: 'usa' },
+      { type: 'armour', quantity: 1, owner: 'usa' },
+    ],
+  });
+  const mixedPhone = mount(mixedGame, 'Evenki');
+  mixedPhone._phoneDeployLandName = 'Evenki';
+  mixedPhone.moveSelectedUnits = { bomber: 1, armour: 1 };
+  mixedPhone.startPlotCourse();
+  await mixedPhone.plotCourseClick(mixedGame.territoryByName.Novosibirsk);
+  mixedPhone._dispatchAction({ dataset: { action: 'end-plot' } });
+  mixedPhone.flushRender();
+  const mixedSheet = mixedPhone.contentEl.innerHTML.slice(mixedPhone.contentEl.innerHTML.indexOf('pp-bottom-actions'));
+  check('phone End Plotting drops units that are no longer on that land', !mixedPhone.moveSelectedUnits.bomber && !mixedPhone.moveSelectedUnits.armour, mixedPhone.moveSelectedUnits);
+  check('phone sheet does not keep the departed mix', !mixedSheet.includes('1 bomber') && !mixedSheet.includes('1 tank'));
+  check('phone sheet does not offer Plot Course after the units left', !mixedSheet.includes('data-action="plot-course"'));
+  check('phone sheet does not open an empty movement session', !mixedSheet.includes('movement remaining'));
+  mixedPhone.moveSelectedUnits = { bomber: 1, armour: 1 };
+  check('Plot Course is not offered for units that are not on the land', plotCourseOffered({
+    turnPhase: 'combat_move',
+    selection: { bomber: 1, armour: 1 },
+    unitDefs,
+    gameState: mixedGame,
+    fromName: 'Evenki',
+  }) === false);
+  mixedPhone.startPlotCourse();
+  check('tapping Plot Course does not open an empty session', mixedPhone.isPlotting() === false);
 
   const css = readFileSync(join(root, 'style.css'), 'utf8');
   const plotCss = css.slice(css.indexOf('.pp-plot-actions {'));
@@ -478,6 +513,82 @@ console.log('=== pane stays up, handlers, phone viewport ===');
     check(`phone ${mode} controls sit inside 390x844`, inside && targets.every((box) => box.height >= 44), boxes);
   }
   rootEl.classList.remove('mobile-shell');
+}
+
+console.log('=== cascade undo is what a reload restores ===');
+{
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem(key) { return store.has(key) ? store.get(key) : null; },
+    setItem(key, value) { store.set(key, String(value)); },
+    removeItem(key) { store.delete(key); },
+  };
+  const owners = {
+    Evenki: 'usa', Russia: 'usa', Novosibirsk: 'usa', 'Far East': 'usa', Mongolia: 'usa', China: 'ger', Kazakh: 'usa',
+  };
+  const gs = playing(AIR, owners, {
+    Evenki: [{ type: 'bomber', quantity: 2, owner: 'usa' }],
+    China: [{ type: 'aaGun', quantity: 1, owner: 'ger' }],
+  });
+  const session = createPlotSession({
+    from: 'Evenki', selection: { bomber: 2 }, unitDefs, gameState: gs,
+  });
+  for (const name of ['Novosibirsk', 'Mongolia', 'Novosibirsk', 'Mongolia']) {
+    const step = await applyPlotStep(gs, session, name, unitDefs);
+    check(`cascade setup reaches ${name}`, step.success === true, step.error);
+  }
+  const undone = undoPlotTo(gs, session, session.steps[2].id, unitDefs);
+  check('undoing step 3 also undoes step 4', undone.success === true && undone.undone === 2 && session.steps.length === 2, undone);
+  endPlotSession(gs, session, unitDefs);
+  const saved = JSON.parse(localStorage.getItem('tacticalRisk_autoSave') || '{}');
+  const savedBombers = (saved.units?.Mongolia || []).filter((unit) => unit.type === 'bomber');
+  check('the save still has both bombers in Mongolia', savedBombers.reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0) === 2, savedBombers);
+  check('the save keeps the moved flag', savedBombers.length > 0 && savedBombers.every((unit) => unit.moved === true), savedBombers);
+  check('the save keeps the air origin', saved.airUnitOrigins?.Mongolia?.bomber?.origin === 'Evenki'
+    && saved.airUnitOrigins.Mongolia.bomber.distance === 2, saved.airUnitOrigins);
+  const loaded = new GameState({ risk: { factions: [] } }, AIR, []);
+  loaded.loadFromJSON(saved);
+  const again = loaded.moveUnits('Mongolia', 'China', [{ type: 'bomber', quantity: 2 }], unitDefs);
+  check('reloaded bombers cannot take a new combat move', again.success === false, again.error);
+  check('the bombers are still in Mongolia after that refusal', qty(loaded, 'Mongolia', 'bomber') === 2);
+}
+
+console.log('=== mixed air and land use the smallest remaining movement ===');
+{
+  const land = [
+    { name: 'Home', isWater: false, connections: ['Gap'] },
+    { name: 'Gap', isWater: false, connections: ['Home', 'Front'] },
+    { name: 'Front', isWater: false, connections: ['Gap', 'Beyond'] },
+    { name: 'Beyond', isWater: false, connections: ['Front'] },
+  ];
+  const gs = playing(land, { Home: 'usa', Gap: 'usa', Front: 'usa', Beyond: 'usa' }, {
+    Home: [
+      { type: 'bomber', quantity: 1, owner: 'usa' },
+      { type: 'armour', quantity: 1, owner: 'usa' },
+    ],
+  });
+  gs.playerState.usa.capitalTerritory = 'Home';
+  const session = createPlotSession({
+    from: 'Home', selection: { bomber: 1, armour: 1 }, unitDefs, gameState: gs,
+  });
+  const first = await applyPlotStep(gs, session, 'Gap', unitDefs);
+  check('the mixed stack takes one step', first.success === true, first.error);
+  const mid = plotTally(gs, session, unitDefs);
+  check('the tally is the tank remaining, not the bomber', mid.remaining === 1 && mid.total === 2, mid);
+  const second = await applyPlotStep(gs, session, 'Front', unitDefs);
+  check('the mixed stack takes the tank last step', second.success === true, second.error);
+  const spent = plotTally(gs, session, unitDefs);
+  check('the tally is 0 once the tank is spent', spent.remaining === 0 && spent.total === 2, spent);
+  const plotted = await applyPlotStep(gs, session, 'Beyond', unitDefs);
+  const normal = await gs.moveUnits('Front', 'Beyond', [
+    { type: 'bomber', quantity: 1 },
+    { type: 'armour', quantity: 1 },
+  ], unitDefs);
+  check('plotting refuses a step a normal mixed move refuses', plotted.success === false && normal.success === false, {
+    plotted: plotted.error,
+    normal: normal.error,
+  });
+  check('that refusal leaves both units on the last legal land', qty(gs, 'Front', 'bomber') === 1 && qty(gs, 'Front', 'armour') === 1 && qty(gs, 'Beyond', 'bomber') === 0);
 }
 
 if (failures) {

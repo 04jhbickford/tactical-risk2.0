@@ -54,9 +54,48 @@ export function multiMoveSelection(selection, unitDefs, gameState, fromName) {
   return out;
 }
 
+function stillAbleToMove(gameState, fromName, key, unitDefs, quantity) {
+  const info = defForKey(key, unitDefs, gameState, fromName);
+  if (!info?.def || !fromName) return false;
+  const id = playerIdOf(gameState);
+  const need = positive(quantity);
+  if (need <= 0) return false;
+  if (info.ship) {
+    const ship = (gameState?.units?.[fromName] || []).find((unit) => unit?.id === info.ship.id);
+    if (!ship || ship.owner !== id) return false;
+    const max = Number(info.def.movement) || 1;
+    return !ship.moved && (Number(ship.movementUsed) || 0) < max;
+  }
+  let have = 0;
+  for (const unit of gameState?.units?.[fromName] || []) {
+    if (!unit || unit.type !== info.type || unit.owner !== id || unit.id || unit.moved) continue;
+    const max = Number(info.def.movement) || 1;
+    if ((Number(unit.movementUsed) || 0) >= max) continue;
+    have += positive(unit.quantity);
+  }
+  return have >= need;
+}
+
+export function unitsOfKeyAt(gameState, territory, key, unitDefs) {
+  const info = defForKey(key, unitDefs, gameState, territory);
+  if (!info || !territory) return 0;
+  const id = playerIdOf(gameState);
+  if (info.ship) {
+    return (gameState?.units?.[territory] || []).some((unit) => unit?.id === info.ship.id) ? 1 : 0;
+  }
+  return (gameState?.units?.[territory] || []).reduce((sum, unit) => (
+    unit?.type === info.type && unit.owner === id && !unit.id
+      ? sum + positive(unit.quantity)
+      : sum
+  ), 0);
+}
+
 export function plotCourseOffered({ turnPhase, selection, unitDefs, gameState, fromName } = {}) {
   if (turnPhase !== COMBAT_MOVE) return false;
-  return Object.keys(multiMoveSelection(selection, unitDefs, gameState, fromName)).length > 0;
+  const moving = multiMoveSelection(selection, unitDefs, gameState, fromName);
+  const keys = Object.keys(moving);
+  if (!keys.length || !fromName) return false;
+  return keys.every((key) => stillAbleToMove(gameState, fromName, key, unitDefs, moving[key]));
 }
 
 function stackSpent(unit) {
@@ -557,6 +596,11 @@ function renumber(session) {
   });
 }
 
+function persistRepairedPlot(gameState) {
+  if (!gameState || (Number(gameState._notifyPauseDepth) || 0) > 0) return;
+  gameState._notify?.();
+}
+
 export function undoPlotTo(gameState, session, moveId, unitDefs) {
   const history = gameState?.moveHistory || [];
   const index = history.findIndex((move) => move && move.id === moveId);
@@ -564,22 +608,32 @@ export function undoPlotTo(gameState, session, moveId, unitDefs) {
   const cascade = cascadeUndoIndexes(history, index);
   const ids = cascade.map((i) => history[i]?.id).filter(Boolean);
   const removed = [];
-  for (const id of ids) {
-    const result = gameState.undoMoveById(id);
-    if (!result?.success) {
-      session.steps = session.steps.filter((step) => !removed.includes(step.id));
-      renumber(session);
-      repairPlottedAir(gameState, session, unitDefs);
-      sweepEmptyAirOrigins(gameState);
-      return result || { success: false, error: 'Undo failed' };
+  const canPause = typeof gameState.pauseNotifications === 'function';
+  if (canPause) gameState.pauseNotifications();
+  let result = { success: true, undone: 0 };
+  try {
+    for (const id of ids) {
+      const undone = gameState.undoMoveById(id);
+      if (!undone?.success) {
+        session.steps = session.steps.filter((step) => !removed.includes(step.id));
+        renumber(session);
+        repairPlottedAir(gameState, session, unitDefs);
+        sweepEmptyAirOrigins(gameState);
+        result = undone || { success: false, error: 'Undo failed' };
+        return result;
+      }
+      removed.push(id);
     }
-    removed.push(id);
+    session.steps = session.steps.filter((step) => !ids.includes(step.id));
+    renumber(session);
+    repairPlottedAir(gameState, session, unitDefs);
+    sweepEmptyAirOrigins(gameState);
+    result = { success: true, undone: removed.length };
+    return result;
+  } finally {
+    if (canPause) gameState.resumeNotifications();
+    else persistRepairedPlot(gameState);
   }
-  session.steps = session.steps.filter((step) => !ids.includes(step.id));
-  renumber(session);
-  repairPlottedAir(gameState, session, unitDefs);
-  sweepEmptyAirOrigins(gameState);
-  return { success: true, undone: removed.length };
 }
 
 export function sweepEmptyAirOrigins(gameState) {
@@ -604,6 +658,7 @@ export function endPlotSession(gameState, session, unitDefs) {
   if ((session.steps || []).length > 0) repairPlottedAir(gameState, session, unitDefs);
   sweepEmptyAirOrigins(gameState);
   session.active = false;
+  persistRepairedPlot(gameState);
 }
 
 // Bottom-anchored phone peek. Heights match the 44px plot controls and the

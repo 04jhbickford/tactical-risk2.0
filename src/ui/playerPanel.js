@@ -113,6 +113,7 @@ import {
   endPlotSession,
   escapePlotText,
   plotCourseOffered,
+  unitsOfKeyAt,
   plotCurrentName,
   plotOverlay,
   plotPaneHtml,
@@ -6416,11 +6417,18 @@ export class PlayerPanel {
     this._plotBusy = false;
     if (session?.active && this.gameState) endPlotSession(this.gameState, session, this.unitDefs);
     // A 1-movement unit selected with the stack never takes a plot step.
-    // End Plotting keeps the counts for the units the plot actually moved.
+    // Counts stay with the units that moved, and only while those units are
+    // still in the territory this sheet is showing. A phone sheet that is
+    // still named for the origin must not keep a bomber that has left.
     if (!keepSelection && session?.moving) {
+      const land = isMobileShell()
+        ? (this._phoneDeployLandName || this.selectedTerritory?.name)
+        : this.selectedTerritory?.name;
       const next = {};
       for (const [key, qty] of Object.entries(session.moving)) {
-        if (Number(qty) > 0) next[key] = qty;
+        const there = unitsOfKeyAt(this.gameState, land, key, this.unitDefs);
+        const want = Number(qty) || 0;
+        if (there > 0 && want > 0) next[key] = Math.min(want, there);
       }
       this.moveSelectedUnits = next;
     }
