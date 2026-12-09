@@ -2161,7 +2161,13 @@ export class TerritoryRenderer {
       if (!territory) continue;
       const [x, y] = this._getTerritoryCenter(territory);
       if (x == null || y == null) continue;
-      paintPlotSkull(ctx, x, y, z);
+      const { nameDy } = phoneMapStackOffsets(z, { mobile: isMobileShell() });
+      const nameY = y + (Number(nameDy) || 0);
+      // The name sits on the center (and above it on a phone). The skull
+      // is entirely above that line so the word stays readable.
+      const radius = 9 / z;
+      const skullY = nameY - (20 / z) - radius * 1.3;
+      paintPlotSkull(ctx, x, skullY, z);
     }
     ctx.restore();
   }
@@ -2170,9 +2176,9 @@ export class TerritoryRenderer {
 // Red is the enemy drag highlight (#e74c3c). The shape is a skull: cranium,
 // jaw, eyes, nose, teeth. It warns about an enemy AA gun and does not block.
 function paintPlotSkull(ctx, x, y, z) {
-  const r = 11 / z;
+  const r = 9 / z;
   ctx.save();
-  ctx.translate(x, y - (28 / z));
+  ctx.translate(x, y);
   ctx.fillStyle = '#e74c3c';
   ctx.strokeStyle = '#000000';
   ctx.lineWidth = Math.max(1, 1.25 / z);

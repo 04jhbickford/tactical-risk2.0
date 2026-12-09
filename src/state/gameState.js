@@ -4597,6 +4597,10 @@ export class GameState {
             };
             // Remove from old location tracking
             delete this.airUnitOrigins[fromTerritory][moveUnit.type];
+            if (options.plotCourseStep && this.airUnitOrigins[fromTerritory]
+              && !Object.keys(this.airUnitOrigins[fromTerritory]).length) {
+              delete this.airUnitOrigins[fromTerritory];
+            }
           } else {
             // First move - record origin
             this.airUnitOrigins[toTerritory][moveUnit.type] = {

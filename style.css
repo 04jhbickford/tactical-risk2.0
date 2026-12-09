@@ -5929,6 +5929,16 @@ html:not(.mobile-shell) .pp-inline-placement .pp-unit-list {
   margin: 8px 0;
 }
 
+.pp-phone-plot,
+.pp-phone-plot-offer {
+  width: 100%;
+  min-width: 0;
+}
+
+html.mobile-shell .pp-phone-plot .pp-plot-log {
+  overflow: visible;
+}
+
 .pp-plot-actions .pp-action-btn,
 .pp-plot-step {
   min-height: 44px;

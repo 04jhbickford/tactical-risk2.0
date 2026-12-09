@@ -1086,7 +1086,9 @@ export class PlayerPanel {
   setSelectedTerritory(territory, { immediate = true } = {}) {
     if (this._plot?.active && !this._plotRetarget) {
       const nextName = territory?.name || '';
-      if (nextName !== plotCurrentName(this._plot)) this.endPlotCourse({ render: false });
+      if (nextName !== plotCurrentName(this._plot)) {
+        this.endPlotCourse({ render: false, keepSelection: true });
+      }
     }
     // Reset movement state when territory changes. Do NOT clear the
     // placement queue — a spurious retarget (B16) was wiping staged units
@@ -1941,7 +1943,6 @@ export class PlayerPanel {
 
   _renderUnsafe() {
     this.syncPlotCourse();
-    if (this.isPlotting() && isMobileShell()) this.trayExpanded = true;
     if (!this.gameState) {
       this.el.classList.remove('player-panel--peek', 'player-panel--expanded', 'player-panel--place-tray', 'player-panel--mobilize');
       this.contentEl.innerHTML = '<div class="pp-loading">Loading match…</div>';
@@ -2708,10 +2709,14 @@ export class PlayerPanel {
         if (turnPhase === TURN_PHASES.NON_COMBAT_MOVE) {
           html += this._ncmReturnToBaseButtonHtml('actions');
         }
-        // Check if we have a territory selected with movable units
+        // Plotting stays on after the stack has moved. Aircraft are marked
+        // moved on the first step, and a tank's last step spends the rest,
+        // so _hasMovableUnits would drop the tally and End Plotting.
         const hasMovableTerritory = this.selectedTerritory && this._hasMovableUnits(this.selectedTerritory, player);
 
-        if (hasMovableTerritory) {
+        if (turnPhase === TURN_PHASES.COMBAT_MOVE && this.isPlotting()) {
+          html += this._renderInlineMovement(player, turnPhase);
+        } else if (hasMovableTerritory) {
           html += this._renderInlineMovement(player, turnPhase);
         } else {
           html += `<div class="pp-hint">${turnPhase === TURN_PHASES.COMBAT_MOVE
@@ -3892,6 +3897,7 @@ export class PlayerPanel {
     if (!shouldShowPhonePeekUnitRow({ mobile: true, phase, turnPhase })) return '';
     let chips = '';
     let pairHint = '';
+    let phonePlotOffer = '';
 
     const pairLand = resolvePhoneDeployLandName({
       stagedLandName: this._phoneDeployLandName,
@@ -4032,6 +4038,19 @@ export class PlayerPanel {
           maxLabel: moveBadge ? `${moveBadge.remaining} left` : '',
         });
       }
+      if (turnPhase === TURN_PHASES.COMBAT_MOVE && this.isPlotting()) {
+        const overlay = this.plotMapOverlay();
+        return `<div class="pp-phone-plot" data-phone-plot="1">${plotPaneHtml(overlay, { busy: this._plotBusy })}</div>`;
+      }
+      if (turnPhase === TURN_PHASES.COMBAT_MOVE && plotCourseOffered({
+        turnPhase,
+        selection: this.moveSelectedUnits,
+        unitDefs: this.unitDefs,
+        gameState: this.gameState,
+        fromName: from?.name || this.selectedTerritory?.name,
+      })) {
+        phonePlotOffer = `<div class="pp-plot-actions pp-phone-plot-offer"><button type="button" class="pp-action-btn pp-plot-course" data-action="plot-course" data-plot-course-offer="1">Plot Course</button></div>`;
+      }
     } else if (shouldShowTechResearch(phase, turnPhase) && this.gameState.mustPickTech?.(player.id)) {
       let picks = '';
       for (const techId of this.gameState.getAvailableTechs(player.id) || []) {
@@ -4054,10 +4073,10 @@ export class PlayerPanel {
       </div>`;
     }
 
-    if (!chips && !pairHint) return '';
+    if (!chips && !pairHint && !phonePlotOffer) return '';
     const hint = pairHint ? `<div class="phone-peek-pair-hint">${pairHint}</div>` : '';
     const row = chips ? `<div class="phone-peek-row phone-peek-row--tiles">${chips}</div>` : '';
-    return `${hint}${row}`;
+    return `${phonePlotOffer}${hint}${row}`;
   }
 
   _renderPhonePlacementTray(player) {
@@ -6378,11 +6397,11 @@ export class PlayerPanel {
   syncPlotCourse() {
     if (!this._plot?.active || !this.gameState) return;
     if (this.gameState.turnPhase !== TURN_PHASES.COMBAT_MOVE) {
-      this.endPlotCourse({ render: false });
+      this.endPlotCourse({ render: false, keepSelection: true });
       return;
     }
     if (this._plot.signature !== this._plotSignature()) {
-      this.endPlotCourse({ render: false });
+      this.endPlotCourse({ render: false, keepSelection: true });
       return;
     }
     if (reconcilePlotSteps(this._plot, this.gameState.moveHistory)) {
@@ -6391,11 +6410,20 @@ export class PlayerPanel {
     }
   }
 
-  endPlotCourse({ render = true } = {}) {
+  endPlotCourse({ render = true, keepSelection = false } = {}) {
     const session = this._plot;
     this._plot = null;
     this._plotBusy = false;
     if (session?.active && this.gameState) endPlotSession(this.gameState, session, this.unitDefs);
+    // A 1-movement unit selected with the stack never takes a plot step.
+    // End Plotting keeps the counts for the units the plot actually moved.
+    if (!keepSelection && session?.moving) {
+      const next = {};
+      for (const [key, qty] of Object.entries(session.moving)) {
+        if (Number(qty) > 0) next[key] = qty;
+      }
+      this.moveSelectedUnits = next;
+    }
     if (render) this._scheduleRender();
   }
 

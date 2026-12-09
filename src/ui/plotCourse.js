@@ -570,6 +570,7 @@ export function undoPlotTo(gameState, session, moveId, unitDefs) {
       session.steps = session.steps.filter((step) => !removed.includes(step.id));
       renumber(session);
       repairPlottedAir(gameState, session, unitDefs);
+      sweepEmptyAirOrigins(gameState);
       return result || { success: false, error: 'Undo failed' };
     }
     removed.push(id);
@@ -577,13 +578,69 @@ export function undoPlotTo(gameState, session, moveId, unitDefs) {
   session.steps = session.steps.filter((step) => !ids.includes(step.id));
   renumber(session);
   repairPlottedAir(gameState, session, unitDefs);
+  sweepEmptyAirOrigins(gameState);
   return { success: true, undone: removed.length };
+}
+
+export function sweepEmptyAirOrigins(gameState) {
+  const book = gameState?.airUnitOrigins;
+  if (!book || typeof book !== 'object') return;
+  for (const name of Object.keys(book)) {
+    const row = book[name];
+    if (!row || typeof row !== 'object') {
+      delete book[name];
+      continue;
+    }
+    for (const type of Object.keys(row)) {
+      const info = row[type];
+      if (!info || typeof info !== 'object' || !Object.keys(info).length) delete row[type];
+    }
+    if (!Object.keys(row).length) delete book[name];
+  }
 }
 
 export function endPlotSession(gameState, session, unitDefs) {
   if (!session) return;
   if ((session.steps || []).length > 0) repairPlottedAir(gameState, session, unitDefs);
+  sweepEmptyAirOrigins(gameState);
   session.active = false;
+}
+
+// Bottom-anchored phone peek. Heights match the 44px plot controls and the
+// phase bar. A control that would sit above the screen or past the bottom fails.
+export function phonePlotViewportBoxes({
+  viewportWidth = 390,
+  viewportHeight = 844,
+  mode = 'offer',
+  steps = 0,
+} = {}) {
+  const padBottom = 28;
+  const endPhase = 52;
+  const control = 44;
+  const tally = 24;
+  const gap = 6;
+  let top = viewportHeight - padBottom;
+  const boxes = [];
+  const add = (name, height) => {
+    top -= height;
+    boxes.push({
+      name,
+      top,
+      height,
+      left: 8,
+      width: Math.max(0, viewportWidth - 16),
+    });
+    top -= gap;
+  };
+  add('end-phase', endPhase);
+  if (mode === 'plotting') {
+    for (let i = 0; i < steps; i += 1) add(`step-${i}`, control);
+    add('end-plot', control);
+    add('tally', tally);
+  } else {
+    add('plot-course', control);
+  }
+  return boxes;
 }
 
 export function reconcilePlotSteps(session, history) {

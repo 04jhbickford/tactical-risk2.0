@@ -15,11 +15,13 @@ const {
   applyPlotStep,
   createPlotSession,
   endPlotSession,
+  phonePlotViewportBoxes,
   plotCourseOffered,
   plotNextNames,
   plotOverlay,
   plotPaneHtml,
   plotTally,
+  sweepEmptyAirOrigins,
   territoryHasEnemyAa,
   undoPlotTo,
 } = await import(pathToFileURL(join(root, 'src/ui/plotCourse.js')));
@@ -226,6 +228,256 @@ console.log('=== long range aircraft uses the longer total ===');
     from: 'Evenki', selection: { bomber: 1 }, unitDefs, gameState: gs,
   });
   check('long range tally is 8 of 8', plotTally(gs, session, unitDefs).remaining === 8 && plotTally(gs, session, unitDefs).total === 8);
+}
+
+function emptyOriginNames(gs) {
+  return Object.entries(gs.airUnitOrigins || {})
+    .filter(([, row]) => !row || typeof row !== 'object' || !Object.keys(row).length)
+    .map(([name]) => name);
+}
+
+console.log('=== one-step guard and plotCourseStep selection ===');
+{
+  const gs = playing(AIR, {
+    Evenki: 'usa', Russia: 'usa', Novosibirsk: 'usa', 'Far East': 'usa', Mongolia: 'usa', China: 'usa', Kazakh: 'usa',
+  }, {
+    Evenki: [
+      { type: 'bomber', quantity: 1, owner: 'usa', moved: true, movementUsed: 1 },
+      { type: 'bomber', quantity: 1, owner: 'usa' },
+    ],
+  });
+  const refused = gs.moveUnits('Evenki', 'Mongolia', [{ type: 'bomber', quantity: 1 }], unitDefs, {
+    plotCourseStep: true,
+    airSpent: { bomber: 0 },
+  });
+  check('plotCourseStep refuses a hop that is not adjacent', refused.success === false, refused.error);
+  check('the fresh bomber is still at Evenki', qty(gs, 'Evenki', 'bomber') === 2);
+  const stepped = gs.moveUnits('Evenki', 'Russia', [{ type: 'bomber', quantity: 1 }], unitDefs, {
+    plotCourseStep: true,
+    airSpent: { bomber: 0 },
+  });
+  check('plotCourseStep takes the unspent stack', stepped.success === true, stepped.error);
+  const spentLeft = (gs.units.Evenki || []).some((unit) => unit.type === 'bomber' && unit.moved && (unit.movementUsed || 0) === 1);
+  check('the already-spent bomber was not the one that stepped', spentLeft);
+}
+
+console.log('=== mixed tally, AA skull rules, empty origins ===');
+{
+  const gs = playing(AIR, {
+    Evenki: 'usa', Russia: 'usa', Novosibirsk: 'usa', 'Far East': 'usa', Mongolia: 'ger', China: 'ger', Kazakh: 'usa',
+  }, {
+    Evenki: [
+      { type: 'bomber', quantity: 1, owner: 'usa' },
+      { type: 'armour', quantity: 2, owner: 'usa' },
+      { type: 'infantry', quantity: 1, owner: 'usa' },
+      { type: 'aaGun', quantity: 1, owner: 'usa' },
+    ],
+    Russia: [{ type: 'aaGun', quantity: 1, owner: 'ger' }],
+    Mongolia: [{ type: 'aaGun', quantity: 1, owner: 'ger' }],
+  });
+  gs.players[1].alliance = 'Allies';
+  const ally = playing(AIR, {
+    Evenki: 'usa', Russia: 'usa', Novosibirsk: 'usa', 'Far East': 'usa', Mongolia: 'usa', China: 'usa', Kazakh: 'usa',
+  }, { Russia: [{ type: 'aaGun', quantity: 1, owner: 'ger' }] });
+  ally.alliancesEnabled = true;
+  ally.players[0].alliance = 'Allies';
+  ally.players[1].alliance = 'Allies';
+  const session = createPlotSession({
+    from: 'Evenki',
+    selection: { bomber: 1, armour: 2, infantry: 1 },
+    unitDefs,
+    gameState: gs,
+  });
+  const tally = plotTally(gs, session, unitDefs);
+  check('mixed tally uses the smallest remaining movement', tally.remaining === 2 && tally.total === 2, tally);
+  check('own AA is not a skull', territoryHasEnemyAa(gs, 'Evenki', 'usa') === false);
+  check('allied AA is not a skull', territoryHasEnemyAa(ally, 'Russia', 'usa') === false);
+  const overlay = plotOverlay(gs, session, unitDefs);
+  check('enemy AA on the next territory is a skull', overlay.skulls.includes('Russia'));
+  check('enemy AA that is not a next step is not a skull', !overlay.skulls.includes('Mongolia'), overlay.skulls);
+  session.active = false;
+  const quiet = plotOverlay(gs, session, unitDefs);
+  check('skulls are not listed once plotting is off', quiet.skulls.length === 0 && quiet.next.length === 0);
+  const mainSrc = readFileSync(join(root, 'src/main.js'), 'utf8');
+  const skullCalls = mainSrc.split('renderPlotMarkers').length - 1;
+  check('the skull is drawn only from the plotting branch', skullCalls === 1);
+
+  session.active = true;
+  const first = await applyPlotStep(gs, session, 'Novosibirsk', unitDefs);
+  check('first plotted step leaves the pane data', first.success === true);
+  const second = await applyPlotStep(gs, session, 'Mongolia', unitDefs);
+  check('second step reaches Mongolia', second.success === true, second.error);
+  endPlotSession(gs, session, unitDefs);
+  check('ending plotting drops empty air-origin entries', emptyOriginNames(gs).length === 0, emptyOriginNames(gs));
+  const booked = Object.keys(gs.airUnitOrigins || {});
+  check('the bombers still have an origin where they finished', booked.includes('Mongolia'), booked);
+}
+
+console.log('=== pane stays up, handlers, phone viewport ===');
+{
+  function makeEl() {
+    const classSet = new Set();
+    const el = {
+      id: '', className: '', innerHTML: '', style: {}, children: [], dataset: {},
+      classList: {
+        add(...names) { names.forEach((name) => classSet.add(name)); el.className = [...classSet].join(' '); },
+        remove(...names) { names.forEach((name) => classSet.delete(name)); el.className = [...classSet].join(' '); },
+        toggle(name, on) {
+          if (on === undefined) on = !classSet.has(name);
+          if (on) classSet.add(name); else classSet.delete(name);
+          el.className = [...classSet].join(' ');
+          return on;
+        },
+        contains(name) { return classSet.has(name); },
+      },
+      appendChild(child) { this.children.push(child); return child; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      addEventListener() {},
+      setAttribute() {},
+      getAttribute() { return null; },
+      getBoundingClientRect() { return { width: 0, height: 0, top: 0, left: 0 }; },
+    };
+    return el;
+  }
+  const rootEl = makeEl();
+  rootEl.style = {
+    removeProperty() {},
+    setProperty() {},
+    getPropertyValue() { return ''; },
+  };
+  globalThis.document = {
+    documentElement: rootEl,
+    body: makeEl(),
+    createElement() { return makeEl(); },
+    getElementById(id) { return id === 'sidebar' ? sidebar : null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  };
+  globalThis.getComputedStyle = () => ({ display: 'block', visibility: 'visible' });
+  globalThis.window = globalThis;
+  globalThis.requestAnimationFrame = (fn) => { fn(); return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  const sidebar = makeEl();
+  sidebar.id = 'sidebar';
+  const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')));
+  const { TURN_PHASES } = await import(pathToFileURL(join(root, 'src/state/gameState.js')));
+
+  function mount(gs, territoryName) {
+    const panel = new PlayerPanel();
+    panel.setGameState(gs);
+    panel.setUnitDefs(unitDefs);
+    panel.setTerritories(gs.territories);
+    panel.selectedTerritory = gs.territoryByName[territoryName];
+    panel.onAction = () => {};
+    return panel;
+  }
+
+  const air = playing(AIR, {
+    Evenki: 'usa', Russia: 'usa', Novosibirsk: 'usa', 'Far East': 'usa', Mongolia: 'usa', China: 'ger', Kazakh: 'usa',
+  }, {
+    Evenki: [{ type: 'bomber', quantity: 1, owner: 'usa' }, { type: 'infantry', quantity: 1, owner: 'usa' }],
+    China: [{ type: 'aaGun', quantity: 1, owner: 'ger' }],
+  });
+  const bombers = mount(air, 'Evenki');
+  bombers.moveSelectedUnits = { bomber: 1, infantry: 1 };
+  bombers.startPlotCourse();
+  const russia = air.territoryByName.Russia;
+  const stepped = await bombers.plotCourseClick(russia);
+  check('the pane click performs the first bomber step', stepped.moved === true && qty(air, 'Russia', 'bomber') === 1);
+  bombers.flushRender();
+  const afterBomber = bombers.contentEl.innerHTML;
+  check('End Plotting stays after the bomber\'s first step', afterBomber.includes('End Plotting'));
+  check('the tally stays after the bomber\'s first step', afterBomber.includes('5 of 6 movement remaining'));
+  check('the plot log stays after the bomber\'s first step', afterBomber.includes('data-action="undo-plot"') && afterBomber.includes('Russia'));
+
+  const land = [
+    { name: 'Home', isWater: false, connections: ['Gap'] },
+    { name: 'Gap', isWater: false, connections: ['Home', 'Front'] },
+    { name: 'Front', isWater: false, connections: ['Gap'] },
+  ];
+  const tanks = playing(land, { Home: 'usa', Gap: 'usa', Front: 'usa' }, {
+    Home: [{ type: 'armour', quantity: 1, owner: 'usa' }, { type: 'infantry', quantity: 1, owner: 'usa' }],
+  });
+  tanks.playerState.usa.capitalTerritory = 'Home';
+  const tankPanel = mount(tanks, 'Home');
+  tankPanel.moveSelectedUnits = { armour: 1, infantry: 1 };
+  tankPanel.startPlotCourse();
+  await tankPanel.plotCourseClick(tanks.territoryByName.Gap);
+  await tankPanel.plotCourseClick(tanks.territoryByName.Front);
+  tankPanel.flushRender();
+  const afterTank = tankPanel.contentEl.innerHTML;
+  check('End Plotting stays when the tank has no movement left', afterTank.includes('End Plotting') && plotTally(tanks, tankPanel._plot, unitDefs).remaining === 0);
+  check('the tally shows 0 of 2 on the tank\'s last step', afterTank.includes('0 of 2 movement remaining'));
+  check('the plot log lists both tank steps', afterTank.includes('Gap') && afterTank.includes('Front') && afterTank.includes('data-action="undo-plot"'));
+
+  const undoId = tankPanel._plot.steps[0].id;
+  tankPanel._dispatchAction({ dataset: { action: 'undo-plot', moveId: undoId } });
+  check('undo-plot undoes the chain', tankPanel._plot.steps.length === 0 && qty(tanks, 'Home', 'armour') === 1 && qty(tanks, 'Front', 'armour') === 0);
+
+  await tankPanel.plotCourseClick(tanks.territoryByName.Gap);
+  tankPanel._dispatchAction({ dataset: { action: 'end-plot' } });
+  check('End Plotting exits plotting mode', tankPanel.isPlotting() === false);
+  check('End Plotting keeps the units that moved and drops the infantry', tankPanel.moveSelectedUnits.armour === 1 && !tankPanel.moveSelectedUnits.infantry, tankPanel.moveSelectedUnits);
+  check('the infantry is still at home', qty(tanks, 'Home', 'infantry') === 1 && qty(tanks, 'Gap', 'armour') === 1);
+
+  const phasePanel = mount(air, 'Russia');
+  phasePanel.moveSelectedUnits = { bomber: 1 };
+  phasePanel.startPlotCourse();
+  air.turnPhase = TURN_PHASES.PURCHASE;
+  phasePanel.flushRender();
+  check('plotting ends when the phase changes', phasePanel.isPlotting() === false);
+  air.turnPhase = TURN_PHASES.COMBAT_MOVE;
+
+  const selectPanel = mount(air, 'Russia');
+  selectPanel.moveSelectedUnits = { bomber: 1 };
+  selectPanel.startPlotCourse();
+  selectPanel.moveSelectedUnits = { bomber: 2 };
+  selectPanel.flushRender();
+  check('plotting ends when the selection changes', selectPanel.isPlotting() === false);
+
+  air.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  const ncm = mount(air, 'Russia');
+  ncm.moveSelectedUnits = { bomber: 1 };
+  ncm.flushRender();
+  check('Plot Course is not offered outside Combat Movement', !ncm.contentEl.innerHTML.includes('data-action="plot-course"'));
+  air.turnPhase = TURN_PHASES.COMBAT_MOVE;
+
+  rootEl.classList.add('mobile-shell');
+  const phoneGame = playing(AIR, {
+    Evenki: 'usa', Russia: 'usa', Novosibirsk: 'usa', 'Far East': 'usa', Mongolia: 'usa', China: 'usa', Kazakh: 'usa',
+  }, { Evenki: [{ type: 'bomber', quantity: 1, owner: 'usa' }] });
+  const phone = mount(phoneGame, 'Evenki');
+  phone.moveSelectedUnits = { bomber: 1 };
+  phone.flushRender();
+  const phoneHtml = phone.contentEl.innerHTML;
+  const peekAt = phoneHtml.indexOf('pp-bottom-actions');
+  const peek = peekAt >= 0 ? phoneHtml.slice(peekAt) : '';
+  check('Plot Course is in the phone peek', peek.includes('data-action="plot-course"'));
+  phone.startPlotCourse();
+  await phone.plotCourseClick(phoneGame.territoryByName.Russia);
+  phone.flushRender();
+  const plottingPeek = phone.contentEl.innerHTML.slice(phone.contentEl.innerHTML.indexOf('pp-bottom-actions'));
+  check('the phone peek keeps the tally after a step', plottingPeek.includes('5 of 6 movement remaining'));
+  check('the phone peek keeps End Plotting after a step', plottingPeek.includes('End Plotting'));
+  check('the phone peek keeps the plot log after a step', plottingPeek.includes('data-action="undo-plot"'));
+
+  const css = readFileSync(join(root, 'style.css'), 'utf8');
+  const plotCss = css.slice(css.indexOf('.pp-plot-actions {'));
+  check('plot controls are at least 44px', /\.pp-plot-actions \.pp-action-btn,\s*\.pp-plot-step \{\s*min-height: 44px/.test(plotCss));
+  check('plot CSS does not set touch-action none', !plotCss.slice(0, 1800).includes('touch-action: none') && !plotCss.slice(0, 1800).includes('touch-action:none'));
+  for (const mode of ['offer', 'plotting']) {
+    const boxes = phonePlotViewportBoxes({
+      viewportWidth: 390,
+      viewportHeight: 844,
+      mode,
+      steps: mode === 'plotting' ? 2 : 0,
+    });
+    const inside = boxes.every((box) => box.top >= 0 && box.top + box.height <= 844 && box.left >= 0 && box.left + box.width <= 390);
+    const targets = boxes.filter((box) => box.name !== 'tally' && box.name !== 'end-phase');
+    check(`phone ${mode} controls sit inside 390x844`, inside && targets.every((box) => box.height >= 44), boxes);
+  }
+  rootEl.classList.remove('mobile-shell');
 }
 
 if (failures) {
