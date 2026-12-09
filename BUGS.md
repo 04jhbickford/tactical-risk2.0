@@ -2,6 +2,14 @@
 
 ---
 
+## 12.09.26 — Plot Course
+
+Stamp `V2.81.57-unified.80`. Schema stays 12. In Combat Movement, a selection that includes a unit with more than 1 movement gets a Plot Course button. Each click on a territory the stack can enter next moves it one step through the existing move path. The pane shows how much movement is left, the map highlights those next territories and dims the rest, the territory the units are in is gold, and each step is numbered. The tally, End Plotting, and the undo log stay up after the first step and when movement remaining is 0. On a phone those controls sit in the bottom sheet, at least 44px, and touch pan still works. The undo list is newest first; choosing an older step undoes it and every later step of that chain. A reachable next territory with an enemy AA gun shows a red skull above the territory name and can still be entered. End Plotting leaves the moves in place, drops a 1-movement unit that never moved from the selection, clears empty air-origin entries, and returns the pane to the normal combat-move controls. A cascade undo writes the repaired moved flag and air origin into the autosave, so a reload cannot fly those bombers again. On a phone, End Plotting does not keep a selection of units that have left the land the sheet is showing, and Plot Course is not offered unless those units are still there and can move. Plotting itself is not saved.
+
+Reports 1579199980902551594 and 1579200006907502623, crusader_bastion, approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-80-plot-course.mjs`.
+
 ## 12.08.26 — sea retreat, AI log, Game Logs, turn-ping losses
 
 Stamp `V2.81.57-unified.79`. Schema stays 12. Attacking ships retreat together into one adjacent sea zone that at least one attacking unit came from. A zone with hostile ships, an open battle, or a battle already resolved this phase is not a choice. No legal zone means no retreat. Aircraft stay and land in noncombat. Carriers and transports take their cargo. The same list is what an AI fleet uses when it retreats. AI purchases, moves, battles, placement, and phase changes are written to the on-screen log and kept off the synced game doc. The main menu Game Logs button shows the last five logs on this device, newest first. The Discord turn ping lists the recipient's unit and territory losses from the start of their previous turn, not only from the moment that turn ended.

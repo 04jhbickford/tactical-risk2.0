@@ -3775,6 +3775,11 @@ export class GameState {
     const connections = this.getConnections(fromTerritory);
     const isAdjacent = connections.includes(toTerritory);
     const isLandBridge = this.hasLandBridge(fromTerritory, toTerritory);
+    // Plot Course spends one connection per click. A normal move can still
+    // cross several territories in a single call.
+    if (options.plotCourseStep && !isAdjacent) {
+      return { success: false, error: 'Plot course takes one adjacent step' };
+    }
 
     // Check destination ownership. Sea zones are unowned, so an enemy fleet
     // is what makes sea→sea a combat-move attack.
@@ -3984,6 +3989,12 @@ export class GameState {
         const returned = combatAirReturnRange(this, fromTerritory, airUnit.type, catalogRange);
         if (returned != null) movementRange = Math.min(movementRange, returned);
       }
+      // Only a plotted continuation passes airSpent. A normal combat move
+      // still spends the catalog range from the territory it starts in.
+      if (options.plotCourseStep) {
+        const spent = Math.max(0, Number(options.airSpent?.[airUnit.type]) || 0);
+        movementRange = Math.max(0, movementRange - spent);
+      }
 
       // A carrier in this sea zone is a landing. The reachability search
       // does not list the hex the aircraft is already in.
@@ -4192,12 +4203,21 @@ export class GameState {
 
       // Find ALL matching units (grouped) that can provide units
       // This handles multiple stacks with different movementUsed values
-      const sourceStacks = fromUnits.filter(u =>
+      let sourceStacks = fromUnits.filter(u =>
         u.type === moveUnit.type &&
         u.owner === player.id &&
         hasRemainingMovement(u) &&
         !u.id // Only grouped units
       );
+      // Plot Course moves the stack that already spent this many steps,
+      // not a fresh stack sharing the territory.
+      if (options.plotCourseStep) {
+        const spentKey = unitDef.isAir ? 'airSpent' : (unitDef.isSea ? 'seaSpent' : (tracksLand ? 'landSpent' : null));
+        if (spentKey) {
+          const spent = Math.max(0, Number(options[spentKey]?.[moveUnit.type]) || 0);
+          sourceStacks = sourceStacks.filter((unit) => (Number(unit.movementUsed) || 0) === spent);
+        }
+      }
 
       // Calculate total available
       const totalAvailable = sourceStacks.reduce((sum, u) => sum + u.quantity, 0);
@@ -4577,11 +4597,27 @@ export class GameState {
             };
             // Remove from old location tracking
             delete this.airUnitOrigins[fromTerritory][moveUnit.type];
+            if (options.plotCourseStep && this.airUnitOrigins[fromTerritory]
+              && !Object.keys(this.airUnitOrigins[fromTerritory]).length) {
+              delete this.airUnitOrigins[fromTerritory];
+            }
           } else {
             // First move - record origin
             this.airUnitOrigins[toTerritory][moveUnit.type] = {
               origin: fromTerritory,
               distance: distance,
+              movement: def.movement,
+            };
+          }
+          // A plotted step records the steps this click spent, not a
+          // distance already stored for a different stack of the same type.
+          if (options.plotCourseStep) {
+            const spent = Math.max(0, Number(options.airSpent?.[moveUnit.type]) || 0);
+            const hop = distance >= 999 ? 1 : distance;
+            const written = this.airUnitOrigins[toTerritory][moveUnit.type];
+            this.airUnitOrigins[toTerritory][moveUnit.type] = {
+              origin: spent > 0 && written?.origin ? written.origin : fromTerritory,
+              distance: spent + hop,
               movement: def.movement,
             };
           }

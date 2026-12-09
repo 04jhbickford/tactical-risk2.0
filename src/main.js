@@ -711,6 +711,11 @@ async function init() {
         }
         break;
 
+      case 'plot-refresh':
+        camera.dirty = true;
+        if (syncManager) await syncManager.pushStateNow();
+        break;
+
       case 'undo-move':
         const undoResult = data?.moveId
           ? gameState.undoMoveById(data.moveId)
@@ -3121,6 +3126,7 @@ async function init() {
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (!gameState || gameState.currentPlayer?.isAI) return;
+    if (playerPanel.isPlotting?.()) return;
     const selected = playerPanel.moveSelectedUnits || {};
     const hasSelection = Object.values(selected).some((qty) => Number(qty) > 0);
     const world = camera.screenToWorld(e.clientX, e.clientY);
@@ -3543,6 +3549,21 @@ async function init() {
         }
       }
 
+      // Plot Course: one adjacent step per click. A miss or a territory
+      // that is not the next step stays in the mode.
+      if (gameState && playerPanel.isPlotting?.()) {
+        if (hit) {
+          const plotted = await playerPanel.plotCourseClick(hit);
+          if (plotted?.moved) {
+            actionLog.logMove(plotted.from, plotted.to, plotted.units, gameState.currentPlayer);
+            if (syncManager) await syncManager.pushStateNow();
+          }
+        }
+        camera.dirty = true;
+        playerPanel.flushRender?.();
+        return;
+      }
+
       // Check if clicking a destination during movement (inline UI)
       if (hit && gameState && (gameState.turnPhase === TURN_PHASES.COMBAT_MOVE || gameState.turnPhase === TURN_PHASES.NON_COMBAT_MOVE)) {
         // Try to set as destination first (if units are selected)
@@ -3841,6 +3862,8 @@ async function init() {
         // Cross-water connection lines
         territoryRenderer.renderCrossWaterConnections(ctx, camera.zoom);
 
+        const plotOverlay = playerPanel.isPlotting?.() ? playerPanel.plotMapOverlay() : null;
+
         // Valid move destinations (highlight during movement phase or drag-and-drop)
         if (isDraggingUnits && dragValidDestinations.length > 0) {
           // During drag-and-drop, show valid destinations
@@ -3855,6 +3878,9 @@ async function init() {
           if (dragSourceTerritory) {
             territoryRenderer.renderSelected(ctx, dragSourceTerritory);
           }
+        } else if (plotOverlay) {
+          territoryRenderer.renderPlotDim(ctx, plotOverlay.bright);
+          territoryRenderer.renderValidMoveDestinations(ctx, plotOverlay.next, plotOverlay.isEnemy);
         } else if (movementUI.isMovementPhase() && movementUI.hasUnitsSelected()) {
           const { destinations, isEnemy } = movementUI.getDestinationsWithEnemyFlags();
           territoryRenderer.renderValidMoveDestinations(ctx, destinations, isEnemy);
@@ -3907,6 +3933,9 @@ async function init() {
         if (movementUI.getSelectedSource()) {
           territoryRenderer.renderSelected(ctx, movementUI.getSelectedSource());
         }
+        if (plotOverlay) {
+          territoryRenderer.renderPlotCurrent(ctx, plotOverlay.current);
+        }
 
         // Action log hover highlights
         territoryRenderer.renderActionLogHighlights(ctx);
@@ -3950,6 +3979,11 @@ async function init() {
 
         if (isDraggingUnits) {
           territoryRenderer.renderDragPath(ctx, camera.zoom);
+        } else if (plotOverlay) {
+          territoryRenderer.setDragPath(plotOverlay.route);
+          territoryRenderer.renderDragPath(ctx, camera.zoom);
+          territoryRenderer.setDragPath(null);
+          territoryRenderer.renderPlotMarkers(ctx, plotOverlay, camera.zoom);
         }
 
         territoryRenderer.renderVictoryCities(ctx, camera.zoom);

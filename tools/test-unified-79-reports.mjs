@@ -55,6 +55,7 @@ const {
   formatRecipientLossSummary,
 } = await import(pathToFileURL(join(root, '../src/multiplayer/discordTurnPing.js')).href);
 const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, '../src/version.js')).href);
+const { stampAtLeast } = await import(pathToFileURL(join(root, 'stamp-at-least.mjs')).href);
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -850,7 +851,7 @@ console.log('=== 7 server ping, human sea reload, mutant gates ===');
     both);
 }
 
-check('stamp is V2.81.57-unified.79', GAME_VERSION === 'V2.81.57-unified.79');
+check('stamp is this release or later than .79', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.79'));
 
 if (failures) {
   console.error(`\n${failures} failed`);

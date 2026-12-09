@@ -18,6 +18,7 @@ if (typeof globalThis.localStorage === 'undefined') {
 }
 
 const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, 'src/version.js')));
+const { stampAtLeast } = await import(pathToFileURL(join(root, 'tools/stamp-at-least.mjs')));
 const { GameState, GAME_PHASES, RISK_STARTING_UNITS } = await import(pathToFileURL(join(root, 'src/state/gameState.js')));
 const { registerBoard } = await import(pathToFileURL(join(root, 'src/map/boardCatalog.js')));
 const {
@@ -343,19 +344,18 @@ console.log('=== 3. half-tracks and tactical bombers ===');
   );
 }
 
-console.log('=== 4. stamp V2.81.57-unified.79, schema 12 ===');
+console.log('=== 4. stamp at least V2.81.57-unified.79, schema 12 ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  const stamp = 'V2.81.57-unified.79';
-  check('display stamp is V2.81.57-unified.79', GAME_VERSION === stamp);
+  check('display stamp is this release or later than .79', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.79'));
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('a started game saves schema 12', boot(null).toJSON().version === 12);
   check('index.html pins the same stamp',
-    html.includes(`name="tr-game-version" content="${stamp}"`)
-      && html.includes(`window.__TR_GAME_VERSION = '${stamp}'`)
-      && html.includes(`var LOCKED = '${stamp}'`)
-      && html.includes(`style.css?v=${stamp}`)
-      && html.includes(`src/main.js?v=${stamp}`));
+    html.includes(`name="tr-game-version" content="${GAME_VERSION}"`)
+      && html.includes(`window.__TR_GAME_VERSION = '${GAME_VERSION}'`)
+      && html.includes(`var LOCKED = '${GAME_VERSION}'`)
+      && html.includes(`style.css?v=${GAME_VERSION}`)
+      && html.includes(`src/main.js?v=${GAME_VERSION}`));
 }
 
 console.log('=== save, load, and lobby sync carry the sliders ===');

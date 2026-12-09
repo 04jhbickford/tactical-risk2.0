@@ -5925,6 +5925,107 @@ html:not(.mobile-shell) .pp-inline-placement .pp-unit-list {
   color: #fff;
 }
 
+.pp-plot-actions {
+  margin: 8px 0;
+}
+
+.pp-phone-plot,
+.pp-phone-plot-offer {
+  width: 100%;
+  min-width: 0;
+}
+
+html.mobile-shell .pp-phone-plot .pp-plot-log {
+  overflow: visible;
+}
+
+.pp-plot-actions .pp-action-btn,
+.pp-plot-step {
+  min-height: 44px;
+  transition: background 180ms ease-out, color 180ms ease-out, opacity 180ms ease-out;
+}
+
+.pp-plot-actions .pp-action-btn:hover,
+.pp-plot-actions .pp-action-btn:active {
+  transform: none;
+}
+
+.pp-plot-actions .pp-action-btn:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.pp-plot-actions .pp-action-btn:focus-visible,
+.pp-plot-step:focus-visible {
+  outline: 2px solid #ffd700;
+  outline-offset: 2px;
+}
+
+.pp-plot-actions .pp-action-btn:disabled,
+.pp-plot-step:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.pp-plot-tally {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.pp-plot-log {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pp-plot-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  color: #eee;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.pp-plot-num {
+  min-width: 1.4em;
+  font-weight: 700;
+  color: #ffd700;
+}
+
+@media (hover: hover) {
+  .pp-plot-step:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+  }
+}
+
+.pp-plot-step:active:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+@media (min-width: 1024px) {
+  .pp-plot-step {
+    min-height: 32px;
+    padding: 4px 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-plot-actions .pp-action-btn,
+  .pp-plot-step {
+    transition: none;
+  }
+}
+
 .pp-move-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
