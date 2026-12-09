@@ -107,6 +107,20 @@ import {
   listNcmReturnToBaseMoves,
   applyNcmReturnToBase,
 } from '../state/airLanding.js';
+import {
+  applyPlotStep,
+  createPlotSession,
+  endPlotSession,
+  escapePlotText,
+  plotCourseOffered,
+  plotCurrentName,
+  plotOverlay,
+  plotPaneHtml,
+  reconcilePlotSteps,
+  repairPlottedAir,
+  undoPlotTo,
+} from './plotCourse.js';
+import { moveUnitsWithRaidPrompt } from './raidPrompt.js';
 import { NO_LEGAL_AIR_LANDING_NOTE } from '../state/combatUnits.js';
 import {
   airCombatMoveMayOccupy,
@@ -676,6 +690,9 @@ export class PlayerPanel {
     // Inline movement state
     this.moveSelectedUnits = {};  // { unitType: quantity }
     this.movePendingDest = null;
+    this._plot = null;
+    this._plotBusy = false;
+    this._plotRetarget = false;
 
     // Multiplayer debug log
     this.syncLog = [];
@@ -1067,6 +1084,10 @@ export class PlayerPanel {
   }
 
   setSelectedTerritory(territory, { immediate = true } = {}) {
+    if (this._plot?.active && !this._plotRetarget) {
+      const nextName = territory?.name || '';
+      if (nextName !== plotCurrentName(this._plot)) this.endPlotCourse({ render: false });
+    }
     // Reset movement state when territory changes. Do NOT clear the
     // placement queue — a spurious retarget (B16) was wiping staged units
     // so the next + looked like it vanished them (B15).
@@ -1919,6 +1940,8 @@ export class PlayerPanel {
   }
 
   _renderUnsafe() {
+    this.syncPlotCourse();
+    if (this.isPlotting() && isMobileShell()) this.trayExpanded = true;
     if (!this.gameState) {
       this.el.classList.remove('player-panel--peek', 'player-panel--expanded', 'player-panel--place-tray', 'player-panel--mobilize');
       this.contentEl.innerHTML = '<div class="pp-loading">Loading match…</div>';
@@ -4881,6 +4904,18 @@ export class PlayerPanel {
 
   _renderInlineMovement(player, turnPhase) {
     const isCombatMove = turnPhase === TURN_PHASES.COMBAT_MOVE;
+    if (isCombatMove && this.isPlotting()) {
+      const overlay = this.plotMapOverlay();
+      const where = escapePlotText(overlay?.current || this.selectedTerritory?.name || '');
+      return `
+      <div class="pp-inline-movement">
+        <div class="pp-move-from">
+          <span class="pp-move-label">From:</span>
+          <span class="pp-move-territory">${where}</span>
+        </div>
+        ${plotPaneHtml(overlay, { busy: this._plotBusy })}
+      </div>`;
+    }
     const movableUnits = this._getMovableUnits(this.selectedTerritory, player);
     const totalSelected = Object.values(this.moveSelectedUnits).reduce((sum, q) => sum + q, 0);
     const destinations = this._phoneMoveDests(this.selectedTerritory, player, isCombatMove);
@@ -5005,6 +5040,19 @@ export class PlayerPanel {
         <button class="pp-move-btn secondary" data-action="move-select-all" ${totalSelected >= totalMovable ? 'disabled' : ''}>Select All</button>
         ${totalSelected > 0 ? `<button class="pp-move-btn secondary" data-action="move-clear">Clear</button>` : ''}
       </div>`;
+
+    if (isCombatMove && totalSelected > 0 && plotCourseOffered({
+      turnPhase,
+      selection: this.moveSelectedUnits,
+      unitDefs: this.unitDefs,
+      gameState: this.gameState,
+      fromName: this.selectedTerritory?.name,
+    })) {
+      html += `
+      <div class="pp-plot-actions">
+        <button type="button" class="pp-action-btn secondary pp-plot-course" data-action="plot-course" data-plot-course-offer="1">Plot Course</button>
+      </div>`;
+    }
 
     // Destination selection - use dropdown
     if (totalSelected > 0) {
@@ -6057,6 +6105,30 @@ export class PlayerPanel {
           return;
         }
 
+        if (action === 'plot-course') {
+          this.startPlotCourse();
+          return;
+        }
+
+        if (action === 'end-plot') {
+          this.endPlotCourse();
+          this.onAction?.('plot-refresh');
+          return;
+        }
+
+        if (action === 'undo-plot') {
+          const moveId = btn.dataset.moveId;
+          if (this._plot && moveId) {
+            const result = undoPlotTo(this.gameState, this._plot, moveId, this.unitDefs);
+            if (result?.success) {
+              this._retargetPlotTerritory();
+              this._scheduleRender();
+              this.onAction?.('plot-refresh');
+            }
+          }
+          return;
+        }
+
         // Handle mobilize location selection
         if (action === 'select-mob-location') {
           const terrName = btn.dataset.territory;
@@ -6290,6 +6362,111 @@ export class PlayerPanel {
         });
       }
     });
+  }
+
+  _plotSignature() {
+    const entries = Object.entries(this.moveSelectedUnits || {})
+      .filter(([, qty]) => Number(qty) > 0)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return JSON.stringify(entries);
+  }
+
+  isPlotting() {
+    return !!this._plot?.active;
+  }
+
+  syncPlotCourse() {
+    if (!this._plot?.active || !this.gameState) return;
+    if (this.gameState.turnPhase !== TURN_PHASES.COMBAT_MOVE) {
+      this.endPlotCourse({ render: false });
+      return;
+    }
+    if (this._plot.signature !== this._plotSignature()) {
+      this.endPlotCourse({ render: false });
+      return;
+    }
+    if (reconcilePlotSteps(this._plot, this.gameState.moveHistory)) {
+      repairPlottedAir(this.gameState, this._plot, this.unitDefs);
+      this._retargetPlotTerritory();
+    }
+  }
+
+  endPlotCourse({ render = true } = {}) {
+    const session = this._plot;
+    this._plot = null;
+    this._plotBusy = false;
+    if (session?.active && this.gameState) endPlotSession(this.gameState, session, this.unitDefs);
+    if (render) this._scheduleRender();
+  }
+
+  startPlotCourse() {
+    const from = this.selectedTerritory?.name;
+    if (!from || !this.gameState) return;
+    if (!plotCourseOffered({
+      turnPhase: this.gameState.turnPhase,
+      selection: this.moveSelectedUnits,
+      unitDefs: this.unitDefs,
+      gameState: this.gameState,
+      fromName: from,
+    })) return;
+    this._plot = createPlotSession({
+      from,
+      selection: this.moveSelectedUnits,
+      unitDefs: this.unitDefs,
+      gameState: this.gameState,
+      signature: this._plotSignature(),
+    });
+    this._scheduleRender();
+  }
+
+  plotMapOverlay() {
+    if (!this.isPlotting()) return null;
+    return plotOverlay(this.gameState, this._plot, this.unitDefs);
+  }
+
+  async plotCourseClick(territory) {
+    if (!this.isPlotting()) return { handled: false };
+    if (!territory?.name || this._plotBusy) return { handled: true, moved: false };
+    const overlay = this.plotMapOverlay();
+    if (!overlay?.next?.includes(territory.name)) return { handled: true, moved: false };
+    this._plotBusy = true;
+    try {
+      const result = await applyPlotStep(
+        this.gameState,
+        this._plot,
+        territory.name,
+        this.unitDefs,
+        moveUnitsWithRaidPrompt,
+      );
+      if (!result?.success) return { handled: true, moved: false };
+      const next = this.territories?.[territory.name];
+      if (next) {
+        this._plotRetarget = true;
+        this.selectedTerritory = next;
+        this._plotRetarget = false;
+      }
+      this.movePendingDest = null;
+      return {
+        handled: true,
+        moved: true,
+        from: result.from,
+        to: result.to,
+        units: result.units,
+      };
+    } finally {
+      this._plotBusy = false;
+      this._scheduleRender();
+    }
+  }
+
+  _retargetPlotTerritory() {
+    if (!this._plot) return;
+    const name = plotCurrentName(this._plot);
+    const territory = this.territories?.[name];
+    if (!territory) return;
+    this._plotRetarget = true;
+    this.selectedTerritory = territory;
+    this._plotRetarget = false;
   }
 
   // Called when map is clicked during movement - allows selecting destination from map

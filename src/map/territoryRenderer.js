@@ -2091,4 +2091,121 @@ export class TerritoryRenderer {
 
     ctx.restore();
   }
+
+  _fillTerritory(ctx, territory) {
+    if (!territory) return;
+    for (const poly of territory.polygons || []) {
+      if (!poly || poly.length < 3) continue;
+      this._fillPoly(ctx, poly);
+    }
+  }
+
+  _strokeTerritory(ctx, territory) {
+    if (!territory?.polygons?.length) return;
+    if (territory.polygons.length === 1) {
+      this._strokePoly(ctx, territory.polygons[0]);
+    } else {
+      const externalEdges = this._getExternalEdgesWithTolerance(territory.polygons, territory.name);
+      this._strokeEdges(ctx, externalEdges);
+    }
+  }
+
+  /** Fade territories a plotted stack cannot enter next. */
+  renderPlotDim(ctx, brightNames) {
+    const bright = new Set(brightNames || []);
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+    for (const territory of Object.values(this.territoryByName || {})) {
+      if (!territory || bright.has(territory.name)) continue;
+      this._fillTerritory(ctx, territory);
+    }
+    ctx.restore();
+  }
+
+  /** Current plot territory. Gold is the victory-city / IPC gold already in use. */
+  renderPlotCurrent(ctx, name) {
+    const territory = this.territoryByName?.[name];
+    if (!territory) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 215, 0, 0.42)';
+    ctx.strokeStyle = '#ffd700';
+    ctx.lineWidth = 3;
+    this._fillTerritory(ctx, territory);
+    this._strokeTerritory(ctx, territory);
+    ctx.restore();
+  }
+
+  /** Step numbers and the floating AA warning. Drawn in code, no emoji. */
+  renderPlotMarkers(ctx, overlay, zoom) {
+    if (!overlay) return;
+    const z = Math.max(0.08, Number(zoom) || 1);
+    const numbers = overlay.numbers || {};
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${Math.max(14, 20 / z)}px 'Segoe UI', sans-serif`;
+    for (const [name, number] of Object.entries(numbers)) {
+      const territory = this.territoryByName?.[name];
+      if (!territory) continue;
+      const [x, y] = this._getTerritoryCenter(territory);
+      if (x == null || y == null) continue;
+      const label = String(number);
+      ctx.lineWidth = 4 / z;
+      ctx.strokeStyle = '#000000';
+      ctx.strokeText(label, x, y);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, x, y);
+    }
+    for (const name of overlay.skulls || []) {
+      const territory = this.territoryByName?.[name];
+      if (!territory) continue;
+      const [x, y] = this._getTerritoryCenter(territory);
+      if (x == null || y == null) continue;
+      paintPlotSkull(ctx, x, y, z);
+    }
+    ctx.restore();
+  }
+}
+
+// Red is the enemy drag highlight (#e74c3c). The shape is a skull: cranium,
+// jaw, eyes, nose, teeth. It warns about an enemy AA gun and does not block.
+function paintPlotSkull(ctx, x, y, z) {
+  const r = 11 / z;
+  ctx.save();
+  ctx.translate(x, y - (28 / z));
+  ctx.fillStyle = '#e74c3c';
+  ctx.strokeStyle = '#000000';
+  ctx.lineWidth = Math.max(1, 1.25 / z);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.55, r * 0.28);
+  ctx.quadraticCurveTo(-r * 0.62, r * 1.15, 0, r * 1.22);
+  ctx.quadraticCurveTo(r * 0.62, r * 1.15, r * 0.55, r * 0.28);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#000000';
+  ctx.beginPath();
+  ctx.arc(-r * 0.34, -r * 0.08, r * 0.22, 0, Math.PI * 2);
+  ctx.arc(r * 0.34, -r * 0.08, r * 0.22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0, r * 0.02);
+  ctx.lineTo(r * 0.16, r * 0.36);
+  ctx.lineTo(-r * 0.16, r * 0.36);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.36, r * 0.62);
+  ctx.lineTo(r * 0.36, r * 0.62);
+  for (let tooth = -1; tooth <= 1; tooth += 1) {
+    const tx = tooth * r * 0.22;
+    ctx.moveTo(tx, r * 0.62);
+    ctx.lineTo(tx, r * 1.05);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
