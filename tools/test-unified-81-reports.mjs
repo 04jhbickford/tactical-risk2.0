@@ -35,6 +35,7 @@ const {
 const {
   applyNcmReturnToBase,
   listNcmReturnToBaseMoves,
+  listedAircraftMoveLabel,
   returnHomeAaTerritories,
 } = await import(pathToFileURL(join(root, 'src/state/airLanding.js')));
 
@@ -534,6 +535,113 @@ console.log('=== a mixed movement level cannot fly on the fresh range ===');
   const spent = (gs.units.C || []).find((unit) => unit.type === 'bomber' && (unit.movementUsed || 0) >= 6);
   check('a two-step mixed move stays inside the spent bomber allowance',
     mid.success === true && spent?.quantity === 1 && (spent.movementUsed || 0) === 6, mid.error);
+}
+
+console.log('=== undo restores the movement already spent ===');
+{
+  const names = ['Evenki', 'Novosibirsk', 'Mongolia', 'China', 'Manchuria', 'Kwangtung', 'Siam', 'Indo'];
+  const route = names.map((name, index) => ({
+    name,
+    isWater: false,
+    connections: [names[index - 1], names[index + 1]].filter(Boolean),
+  }));
+  const owners = Object.fromEntries(names.map((name) => [name, 'usa']));
+  const bomberAt = (gs, territory) => (gs.units[territory] || []).find((unit) => (
+    unit.type === 'bomber' && unit.owner === 'usa' && !unit.id
+  ));
+  const reloadOf = (gs) => {
+    const loaded = new GameState({ risk: { factions: [] } }, route, []);
+    loaded.loadFromJSON(gs.toJSON());
+    loaded.unitDefs = unitDefs;
+    loaded._unitDefs = unitDefs;
+    return loaded;
+  };
+  const walk = (gs, start, hops) => {
+    const out = [];
+    let from = start;
+    for (const to of hops) {
+      const hop = gs.moveUnits(from, to, [{ type: 'bomber', quantity: 1 }], unitDefs);
+      out.push(hop.success === true);
+      if (hop.success) from = to;
+    }
+    return out.join(',');
+  };
+  const kept = (gs, territory, used, left) => {
+    const unit = bomberAt(gs, territory);
+    const origin = gs.airUnitOrigins?.[territory]?.bomber;
+    const label = listedAircraftMoveLabel(gs, territory, 'bomber', unitDefs);
+    return !!unit
+      && unit.moved === true
+      && (unit.movementUsed || 0) === used
+      && origin?.distance === used
+      && label?.remaining === left
+      && qty(gs, territory, 'bomber') === 1;
+  };
+
+  const r1 = playing(route, owners, {
+    Evenki: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+  });
+  const r1Session = createPlotSession({
+    from: 'Evenki', selection: { bomber: 1 }, unitDefs, gameState: r1,
+  });
+  for (const name of ['Novosibirsk', 'Mongolia']) {
+    const step = await applyPlotStep(r1, r1Session, name, unitDefs);
+    check(`R1 plot reaches ${name}`, step.success === true, step.error);
+  }
+  endPlotSession(r1, r1Session, unitDefs);
+  const onward = r1.moveUnits('Mongolia', 'China', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  const undone = r1.undoLastMove();
+  check('R1 undoes the normal move and keeps 4 left',
+    onward.success === true && undone.success === true && kept(r1, 'Mongolia', 2, 4),
+    { error: undone.error, unit: bomberAt(r1, 'Mongolia'), origin: r1.airUnitOrigins?.Mongolia?.bomber });
+  const r1Loaded = reloadOf(r1);
+  check('R1 reload keeps 4 left', kept(r1Loaded, 'Mongolia', 2, 4), bomberAt(r1Loaded, 'Mongolia'));
+  check('R1 can spend the 4 left and no more',
+    walk(r1, 'Mongolia', ['China', 'Manchuria', 'Kwangtung', 'Siam', 'Indo']) === 'true,true,true,true,false');
+  check('R1 reload can spend the 4 left and no more',
+    walk(r1Loaded, 'Mongolia', ['China', 'Manchuria', 'Kwangtung', 'Siam', 'Indo']) === 'true,true,true,true,false');
+
+  const r2 = playing(route, owners, {
+    Evenki: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+  });
+  const r2First = createPlotSession({
+    from: 'Evenki', selection: { bomber: 1 }, unitDefs, gameState: r2,
+  });
+  for (const name of ['Novosibirsk', 'Mongolia']) await applyPlotStep(r2, r2First, name, unitDefs);
+  endPlotSession(r2, r2First, unitDefs);
+  const r2Again = createPlotSession({
+    from: 'Mongolia', selection: { bomber: 1 }, unitDefs, gameState: r2,
+  });
+  const r2Step = await applyPlotStep(r2, r2Again, 'China', unitDefs);
+  const r2Undo = undoPlotTo(r2, r2Again, r2Again.steps[0].id, unitDefs);
+  endPlotSession(r2, r2Again, unitDefs);
+  check('R2 undoes the new plot step and keeps 4 left',
+    r2Step.success === true && r2Undo.success === true && r2Again.steps.length === 0 && kept(r2, 'Mongolia', 2, 4),
+    { unit: bomberAt(r2, 'Mongolia'), origin: r2.airUnitOrigins?.Mongolia?.bomber });
+  const r2Loaded = reloadOf(r2);
+  check('R2 reload keeps 4 left', kept(r2Loaded, 'Mongolia', 2, 4), bomberAt(r2Loaded, 'Mongolia'));
+  check('R2 reload can spend the 4 left and no more',
+    walk(r2Loaded, 'Mongolia', ['China', 'Manchuria', 'Kwangtung', 'Siam', 'Indo']) === 'true,true,true,true,false');
+
+  const r3 = playing(route, owners, {
+    Evenki: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+  });
+  const r3Session = createPlotSession({
+    from: 'Evenki', selection: { bomber: 1 }, unitDefs, gameState: r3,
+  });
+  for (const name of ['Novosibirsk', 'Mongolia', 'China', 'Mongolia']) {
+    const step = await applyPlotStep(r3, r3Session, name, unitDefs);
+    check(`R3 plot reaches ${name}`, step.success === true, step.error);
+  }
+  endPlotSession(r3, r3Session, unitDefs);
+  const r3Undo = r3.undoLastMove();
+  check('R3 undoes the newest plotted step and keeps 3 left',
+    r3Undo.success === true && kept(r3, 'China', 3, 3) && qty(r3, 'Mongolia', 'bomber') === 0,
+    { unit: bomberAt(r3, 'China'), origin: r3.airUnitOrigins?.China?.bomber });
+  const r3Loaded = reloadOf(r3);
+  check('R3 reload keeps 3 left', kept(r3Loaded, 'China', 3, 3), bomberAt(r3Loaded, 'China'));
+  check('R3 reload can spend the 3 left and no more',
+    walk(r3Loaded, 'China', ['Manchuria', 'Kwangtung', 'Siam', 'Indo']) === 'true,true,true,false');
 }
 
 if (failures) {

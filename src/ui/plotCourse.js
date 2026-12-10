@@ -803,7 +803,14 @@ export function repairPlottedAir(gameState, session, unitDefs) {
     const def = unitDefs?.[type];
     if (!def?.isAir) continue;
     if (steps <= 0) {
-      writeAirOrigin(gameState, session.origin, type, session.origin, 0, def.movement);
+      const baseline = Number(session.baseline?.[key]) || 0;
+      if (baseline > 0) {
+        // This session added no steps. The undo restored the movement
+        // the stack already had. Do not write a fresh origin over it.
+        markAirMoved(gameState, current, type, id, qty, baseline);
+      } else {
+        writeAirOrigin(gameState, session.origin, type, session.origin, 0, def.movement);
+      }
       continue;
     }
     const spent = (Number(session.baseline?.[key]) || 0) + steps;
