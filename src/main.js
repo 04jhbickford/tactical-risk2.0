@@ -2772,6 +2772,14 @@ async function init() {
       gameState.initGame(gameMode, selectedPlayers, options);
     }
 
+    // A local session stays local, including a save that was an online game.
+    // loadFromJSON copies isMultiplayer when this flag is still false.
+    // localPlay is the turn-ping signal. The constructor's isMultiplayer
+    // false is not, and a leftover lobby code is not this game.
+    gameState.isMultiplayer = false;
+    gameState.localPlay = true;
+    currentGameCode = null;
+
     // Wire up all game components
     wireUpGameComponents();
     if (gameState.phase === GAME_PHASES.PLAYING
@@ -3186,7 +3194,9 @@ async function init() {
         canvas.classList.remove('panning');
 
         const isCombatMove = gameState.turnPhase === TURN_PHASES.COMBAT_MOVE;
-        dragValidDestinations = playerPanel._getValidDestinations(dragSourceTerritory, gameState.currentPlayer, isCombatMove);
+        dragValidDestinations = playerPanel.isPlotting?.()
+          ? (playerPanel.plotDragDestinations?.() || [])
+          : playerPanel._getValidDestinations(dragSourceTerritory, gameState.currentPlayer, isCombatMove);
 
         camera.dirty = true;
       }
@@ -3349,6 +3359,25 @@ async function init() {
 
       // Check if dropped on a valid destination
       const validDest = hit && dragValidDestinations.find(d => d.name === hit.name);
+
+      if (validDest && playerPanel.isPlotting?.()) {
+        const plotted = await playerPanel.plotCourseTo(hit.name);
+        if (plotted?.moved) {
+          const legs = plotted.steps?.length ? plotted.steps : [plotted];
+          for (const leg of legs) {
+            actionLog.logMove(leg.from, leg.to, leg.units, gameState.currentPlayer);
+          }
+          syncManager?.pushStateNow?.();
+        }
+        dragSourceTerritory = null;
+        isDraggingUnits = false;
+        dragPathHover = undefined;
+        territoryRenderer.setDragPath(null);
+        territoryRenderer.setDragDestination(null, false, false);
+        canvas.classList.remove('dragging-units');
+        camera.dirty = true;
+        return;
+      }
 
       if (validDest) {
         // Execute the move
@@ -3863,6 +3892,8 @@ async function init() {
         territoryRenderer.renderCrossWaterConnections(ctx, camera.zoom);
 
         const plotOverlay = playerPanel.isPlotting?.() ? playerPanel.plotMapOverlay() : null;
+        const homeSkulls = plotOverlay ? null : (playerPanel.returnHomeSkulls?.() || null);
+        const plotMarkers = plotOverlay || (homeSkulls?.length ? { skulls: homeSkulls, numbers: {} } : null);
 
         // Valid move destinations (highlight during movement phase or drag-and-drop)
         if (isDraggingUnits && dragValidDestinations.length > 0) {
@@ -3979,11 +4010,13 @@ async function init() {
 
         if (isDraggingUnits) {
           territoryRenderer.renderDragPath(ctx, camera.zoom);
-        } else if (plotOverlay) {
-          territoryRenderer.setDragPath(plotOverlay.route);
-          territoryRenderer.renderDragPath(ctx, camera.zoom);
-          territoryRenderer.setDragPath(null);
-          territoryRenderer.renderPlotMarkers(ctx, plotOverlay, camera.zoom);
+        } else if (plotMarkers) {
+          if (plotOverlay) {
+            territoryRenderer.setDragPath(plotOverlay.route);
+            territoryRenderer.renderDragPath(ctx, camera.zoom);
+            territoryRenderer.setDragPath(null);
+          }
+          territoryRenderer.renderPlotMarkers(ctx, plotMarkers, camera.zoom);
         }
 
         territoryRenderer.renderVictoryCities(ctx, camera.zoom);

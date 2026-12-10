@@ -3993,7 +3993,18 @@ export class GameState {
       // still spends the catalog range from the territory it starts in.
       if (options.plotCourseStep) {
         const spent = Math.max(0, Number(options.airSpent?.[airUnit.type]) || 0);
-        movementRange = Math.max(0, movementRange - spent);
+        movementRange = Math.max(0, catalogRange - spent);
+      } else {
+        let used = 0;
+        for (const unit of (this.units[fromTerritory] || [])) {
+          if (!unit || unit.type !== airUnit.type || unit.owner !== player.id || unit.id) continue;
+          const spent = Number(unit.movementUsed) || 0;
+          if (unit.moved && spent <= 0) continue;
+          if (spent > used) used = spent;
+        }
+        const originRaw = Number(this.airUnitOrigins?.[fromTerritory]?.[airUnit.type]?.distance) || 0;
+        if (originRaw > 0 && originRaw < 999) used = Math.max(used, originRaw);
+        if (used > 0) movementRange = Math.min(movementRange, Math.max(0, catalogRange - used));
       }
 
       // A carrier in this sea zone is a landing. The reachability search
@@ -4170,6 +4181,16 @@ export class GameState {
 
       // Helper to check if unit has remaining movement
       const hasRemainingMovement = (u) => {
+        // Plotted aircraft keep moved set and movementUsed as the steps
+        // already flown. A normal flight sets moved and leaves movementUsed
+        // empty, and that flight is finished.
+        if (unitDef.isAir) {
+          const maxAir = (unitDef.movement || 1) + (this.hasTech(player.id, 'longRangeAircraft') ? 2 : 0);
+          const used = Number(u.movementUsed) || 0;
+          if (used >= maxAir) return false;
+          if (u.moved && used <= 0) return false;
+          return true;
+        }
         if (u.moved) return false;
         // For sea units with multi-hop, check movementUsed
         if (unitDef.isSea && (unitDef.movement || 1) > 1) {
@@ -4404,6 +4425,35 @@ export class GameState {
                 owner: player.id,
                 ...(row.nextMovementUsed ? { movementUsed: row.nextMovementUsed } : {}),
                 ...(row.nextMoved ? { moved: true } : {}),
+              });
+            }
+          }
+        } else if (unitDef.isAir && (
+          options.plotCourseStep
+          || Object.keys(takenByMovementUsed).some((key) => (Number(key) || 0) > 0)
+        )) {
+          const maxAir = maxMovement + (this.hasTech(player.id, 'longRangeAircraft') ? 2 : 0);
+          const hopRaw = this._calculateAirDistance(fromTerritory, toTerritory);
+          const hop = hopRaw >= 999 ? 1 : Math.max(1, hopRaw);
+          for (const [srcStr, quantity] of Object.entries(takenByMovementUsed)) {
+            const src = parseInt(srcStr, 10) || 0;
+            const nextUsed = Math.min(maxAir, src + hop);
+            const destUnit = toUnits.find((unit) => (
+              unit.type === moveUnit.type
+              && unit.owner === player.id
+              && !unit.id
+              && !unit.raid
+              && unit.moved
+              && (Number(unit.movementUsed) || 0) === nextUsed
+            ));
+            if (destUnit) destUnit.quantity += quantity;
+            else {
+              toUnits.push({
+                type: moveUnit.type,
+                quantity,
+                owner: player.id,
+                moved: true,
+                movementUsed: nextUsed,
               });
             }
           }
@@ -6734,6 +6784,28 @@ export class GameState {
     this.lastIncomeRound[player.id] = round;
   }
 
+  // A saved air stack with moved set is a finished flight on reload.
+  // The live session still spends movementUsed. Stripping it here is what
+  // stops a refresh from flying the rest of a plotted route.
+  _lockReloadedAirFlights() {
+    // Online docs keep movementUsed so a rejoin can spend what is left.
+    // A local autosave reloads a moved air stack as a finished flight,
+    // which is the reload lock from unified.80.
+    if (this.isMultiplayer === true) return;
+    const air = new Set(['fighter', 'bomber', 'tacticalBomber']);
+    for (const stacks of Object.values(this.units || {})) {
+      for (const unit of stacks || []) {
+        if (!unit?.moved || !air.has(unit.type)) continue;
+        delete unit.movementUsed;
+      }
+      for (const unit of stacks || []) {
+        for (const craft of unit?.aircraft || []) {
+          if (craft?.moved && air.has(craft.type)) delete craft.movementUsed;
+        }
+      }
+    }
+  }
+
   _clearMovedFlags() {
     this._scrubDeadUnits();
     this.ensureUniqueShipIds();
@@ -9002,6 +9074,7 @@ export class GameState {
     this._normalizeAfterLoad();
     this.territoryState = data.territoryState;
     this.units = data.units;
+    this._lockReloadedAirFlights();
     this._scrubDeadUnits();
     this._seaOnLandRepairs = repairSeaUnitsOnLand(this, this._unitDefs || this.unitDefs || {});
     this.ensureUniqueShipIds();

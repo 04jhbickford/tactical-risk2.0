@@ -5966,6 +5966,16 @@ html.mobile-shell .pp-phone-plot .pp-plot-log {
   cursor: default;
 }
 
+.pp-plot .pp-dest-dropdown {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+.pp-plot .pp-dest-dropdown:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .pp-plot-tally {
   margin: 0 0 8px;
   font-size: 15px;

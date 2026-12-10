@@ -374,24 +374,72 @@ export class UnitRenderer {
     'East Canada': { x: 60, y: 0 },      // Right, over land mass
   };
 
+  // Land polygons whose box meets this sea zone. A point in the middle of
+  // an overlapping land mass is far from the coastline, so distance-to-edge
+  // alone will pick it. The icon anchor has to miss those polygons.
+  _overlappingLandPolygons(seaZone) {
+    const polygons = seaZone?.polygons || [];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const poly of polygons) {
+      for (const [x, y] of poly) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+    }
+    if (!Number.isFinite(minX)) return [];
+    const margin = 8;
+    const land = [];
+    for (const territory of Object.values(this.territoryByName)) {
+      if (!territory || territory.isWater || territory.name === seaZone.name) continue;
+      for (const poly of territory.polygons || []) {
+        let lminX = Infinity;
+        let lmaxX = -Infinity;
+        let lminY = Infinity;
+        let lmaxY = -Infinity;
+        for (const [x, y] of poly) {
+          lminX = Math.min(lminX, x);
+          lmaxX = Math.max(lmaxX, x);
+          lminY = Math.min(lminY, y);
+          lmaxY = Math.max(lmaxY, y);
+        }
+        if (lmaxX < minX - margin || lminX > maxX + margin
+          || lmaxY < minY - margin || lminY > maxY + margin) continue;
+        land.push(poly);
+      }
+    }
+    return land;
+  }
+
+  _onLand(x, y, landPolygons) {
+    return !!landPolygons?.length && this._pointInPolygons(x, y, landPolygons);
+  }
+
   // Adjust sea zone center to avoid island/land overlap
   _adjustSeaZoneCenter(territory, cx, cy) {
     const polygons = territory.polygons || [];
+    const land = this._overlappingLandPolygons(territory);
     const inside = (x, y) => polygons.length > 0 && this._pointInPolygons(x, y, polygons);
+    const water = (x, y) => inside(x, y) && !this._onLand(x, y, land);
     const manualCenter = UnitRenderer.SEA_ZONE_CENTERS[territory.name];
-    if (manualCenter && inside(manualCenter.x, manualCenter.y)) {
+    if (manualCenter && water(manualCenter.x, manualCenter.y)) {
       return { x: manualCenter.x, y: manualCenter.y };
     }
 
-    const bestPos = this._findBestSeaZonePosition(territory, cx, cy);
-    if (bestPos && inside(bestPos.x, bestPos.y)) return bestPos;
-    const interior = this._interiorSeaPoint(territory, polygons);
+    const bestPos = this._findBestSeaZonePosition(territory, cx, cy, land);
+    if (bestPos && water(bestPos.x, bestPos.y)) return bestPos;
+    const interior = this._interiorSeaPoint(territory, polygons, land);
     if (interior) return interior;
-    return inside(cx, cy) ? { x: cx, y: cy } : { x: cx, y: cy };
+    if (water(cx, cy)) return { x: cx, y: cy };
+    return interior || { x: cx, y: cy };
   }
 
   // Find the best position within a sea zone (furthest from land)
-  _findBestSeaZonePosition(seaZone, defaultX, defaultY) {
+  _findBestSeaZonePosition(seaZone, defaultX, defaultY, landPolygons = null) {
     const polygons = seaZone.polygons;
     if (!polygons || polygons.length === 0) return null;
 
@@ -406,23 +454,9 @@ export class UnitRenderer {
       }
     }
 
-    // Collect all nearby land polygons (including islands within sea zone)
-    const landPolygons = [];
-    for (const [name, t] of Object.entries(this.territoryByName)) {
-      if (t.isWater) continue;
-      // Check if land territory is near this sea zone
-      const [landCx, landCy] = this._getTerritoryCenter(t);
-      if (landCx === null) continue;
-
-      // Include if within reasonable distance of sea zone bounds
-      const margin = 200;
-      if (landCx >= minX - margin && landCx <= maxX + margin &&
-          landCy >= minY - margin && landCy <= maxY + margin) {
-        for (const poly of t.polygons || []) {
-          landPolygons.push(poly);
-        }
-      }
-    }
+    // Overlapping land, not only land whose centroid sits nearby. The
+    // middle of Japan is inside the sea polygon and far from the coast.
+    const land = landPolygons || this._overlappingLandPolygons(seaZone);
 
     // Also collect adjacent sea zone polygons to avoid bleeding over
     const adjacentSeaPolygons = [];
@@ -447,8 +481,12 @@ export class UnitRenderer {
         if (!this._pointInPolygons(x, y, polygons)) continue;
 
         // Calculate minimum distance to any land polygon
+        // Inside a land polygon is not a sea anchor, even when the
+        // coastline is far away.
+        if (this._onLand(x, y, land)) continue;
+
         let minLandDist = Infinity;
-        for (const poly of landPolygons) {
+        for (const poly of land) {
           const dist = this._distanceToPolygon(x, y, poly);
           minLandDist = Math.min(minLandDist, dist);
         }
@@ -484,16 +522,18 @@ export class UnitRenderer {
     // Any interior sample is a legal icon anchor. Rejecting a low score
     // used to push the icon out of the polygon, so a moved ship was in
     // the zone for the tooltip and missing on the map.
-    if (bestScore > -Infinity && this._pointInPolygons(bestPoint.x, bestPoint.y, polygons)) {
+    if (bestScore > -Infinity && this._pointInPolygons(bestPoint.x, bestPoint.y, polygons)
+      && !this._onLand(bestPoint.x, bestPoint.y, land)) {
       return bestPoint;
     }
     const fallback = this._fallbackSeaZonePosition(seaZone, defaultX, defaultY);
-    if (fallback && this._pointInPolygons(fallback.x, fallback.y, polygons)) return fallback;
-    return this._interiorSeaPoint(seaZone, polygons);
+    if (fallback && this._pointInPolygons(fallback.x, fallback.y, polygons)
+      && !this._onLand(fallback.x, fallback.y, land)) return fallback;
+    return this._interiorSeaPoint(seaZone, polygons, land);
   }
 
   // A point guaranteed inside the sea polygon when the coarse grid misses.
-  _interiorSeaPoint(territory, polygons) {
+  _interiorSeaPoint(territory, polygons, landPolygons = null) {
     const polys = polygons || territory?.polygons || [];
     if (!polys.length) return null;
     let minX = Infinity;
@@ -509,7 +549,8 @@ export class UnitRenderer {
       }
     }
     if (!Number.isFinite(minX)) return null;
-    const inside = (x, y) => this._pointInPolygons(x, y, polys);
+    const land = landPolygons || this._overlappingLandPolygons(territory);
+    const inside = (x, y) => this._pointInPolygons(x, y, polys) && !this._onLand(x, y, land);
     for (const step of [10, 4]) {
       for (let x = minX; x <= maxX; x += step) {
         for (let y = minY; y <= maxY; y += step) {

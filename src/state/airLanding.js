@@ -603,15 +603,36 @@ export function returnToBaseAssignments(units, originsByType, selections = {}) {
 
 const NON_COMBAT_MOVE = 'non_combat_move';
 
-function looseUnmovedAirQty(gameState, territory, type, playerId) {
+function airReturnTotal(gameState, type, unitDefs, playerId) {
+  const base = Number(unitDefs?.[type]?.movement) || 0;
+  const bonus = playerId && gameState?.hasTech?.(playerId, 'longRangeAircraft') ? 2 : 0;
+  return base + bonus;
+}
+
+function airReturnSpent(unit, originInfo) {
+  const fromStack = Number(unit?.movementUsed) || 0;
+  const raw = Number(originInfo?.distance) || 0;
+  const fromOrigin = raw >= 999 ? 0 : raw;
+  return Math.max(fromStack, fromOrigin);
+}
+
+// Unmoved aircraft, and plotted aircraft that still have movement left.
+// A normal flight sets moved and leaves movementUsed empty; that stack
+// is finished and is not counted.
+function airCanStillFly(unit, gameState, territory, type, playerId, unitDefs) {
+  if (!unit || unit.type !== type || unit.owner !== playerId || unit.id) return false;
+  const total = airReturnTotal(gameState, type, unitDefs, playerId);
+  if (total <= 0) return false;
+  const originInfo = gameState?.airUnitOrigins?.[territory]?.[type];
+  const used = airReturnSpent(unit, originInfo);
+  if (used >= total) return false;
+  if (unit.moved && used <= 0) return false;
+  return true;
+}
+
+function looseUnmovedAirQty(gameState, territory, type, playerId, unitDefs = {}) {
   return (gameState?.units?.[territory] || [])
-    .filter((unit) => (
-      unit
-      && unit.type === type
-      && unit.owner === playerId
-      && !unit.id
-      && !unit.moved
-    ))
+    .filter((unit) => airCanStillFly(unit, gameState, territory, type, playerId, unitDefs))
     .reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0);
 }
 
@@ -630,14 +651,15 @@ export function listNcmReturnToBaseMoves(gameState, unitDefs = {}) {
     const originsByType = gameState.airUnitOrigins?.[from];
     if (!originsByType) continue;
     const here = gameState.territoryByName?.[from];
+    // Friendly land the aircraft already occupies is not airborne.
     if (here && !here.isWater && wasFriendlyAtTurnStart(gameState, from, player.id)) continue;
 
     const rows = [];
     for (const unit of stacks || []) {
-      if (!unit || unit.owner !== player.id || unit.id || unit.moved) continue;
+      if (!airCanStillFly(unit, gameState, from, unit?.type, player.id, unitDefs)) continue;
       const quantity = Number(unit.quantity) || 0;
       if (quantity <= 0 || !isAirUnitType(unit.type, unitDefs)) continue;
-      if (!originsByType[unit.type]?.origin) continue;
+      if (!originsByType[unit.type]?.origin || originsByType[unit.type].origin === from) continue;
       const landingOptions = gameState.getAirLandingOptions(from, unit.type, unitDefs) || [];
       rows.push({ type: unit.type, quantity, landingOptions });
     }
@@ -666,7 +688,7 @@ export function applyNcmReturnToBase(gameState, unitDefs = {}) {
   }
 
   for (const step of planned) {
-    const available = looseUnmovedAirQty(gameState, step.from, step.type, playerId);
+    const available = looseUnmovedAirQty(gameState, step.from, step.type, playerId, unitDefs);
     const want = Math.min(step.quantity, available);
     if (want <= 0) continue;
 
@@ -684,14 +706,14 @@ export function applyNcmReturnToBase(gameState, unitDefs = {}) {
 
     let got = 0;
     while (got < want) {
-      const before = looseUnmovedAirQty(gameState, step.from, step.type, playerId);
+      const before = looseUnmovedAirQty(gameState, step.from, step.type, playerId, unitDefs);
       const one = gameState.moveUnits(
         step.from,
         step.to,
         [{ type: step.type, quantity: 1 }],
         unitDefs,
       );
-      const after = looseUnmovedAirQty(gameState, step.from, step.type, playerId);
+      const after = looseUnmovedAirQty(gameState, step.from, step.type, playerId, unitDefs);
       if (!one?.success || after >= before) break;
       got += before - after;
     }
@@ -701,4 +723,35 @@ export function applyNcmReturnToBase(gameState, unitDefs = {}) {
     }
   }
   return { moved, applied };
+}
+
+function territoryHasEnemyAaGun(gameState, name, playerId) {
+  if (!gameState || !name || !playerId) return false;
+  return (gameState.units?.[name] || []).some((unit) => (
+    unit?.type === 'aaGun'
+    && (Number(unit.quantity) || 0) > 0
+    && unit.owner
+    && unit.owner !== playerId
+    && !gameState.areAllies?.(playerId, unit.owner)
+  ));
+}
+
+// Territories on the flight home that hold an enemy AA gun. Warning only.
+export function returnHomeAaTerritories(gameState, unitDefs = {}) {
+  const playerId = gameState?.currentPlayer?.id;
+  if (!playerId || typeof gameState?.getReachableTerritoriesForAir !== 'function') return [];
+  const names = new Set();
+  for (const step of listNcmReturnToBaseMoves(gameState, unitDefs)) {
+    const total = airReturnTotal(gameState, step.type, unitDefs, playerId);
+    const origin = gameState.airUnitOrigins?.[step.from]?.[step.type];
+    const used = origin && Number(origin.distance) < 999 ? (Number(origin.distance) || 0) : 0;
+    const remaining = Math.max(0, total - used);
+    const info = gameState.getReachableTerritoriesForAir(step.from, remaining, playerId, false)?.get?.(step.to);
+    const path = info?.path || [step.from, step.to];
+    for (const name of path) {
+      if (name === step.from) continue;
+      if (territoryHasEnemyAaGun(gameState, name, playerId)) names.add(name);
+    }
+  }
+  return [...names];
 }

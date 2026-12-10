@@ -106,8 +106,10 @@ import {
   returnToBaseAssignments,
   listNcmReturnToBaseMoves,
   applyNcmReturnToBase,
+  returnHomeAaTerritories,
 } from '../state/airLanding.js';
 import {
+  applyPlotRoute,
   applyPlotStep,
   createPlotSession,
   endPlotSession,
@@ -989,7 +991,12 @@ export class PlayerPanel {
 
   _onPanelChange(e) {
     if (e.target.matches('.pp-dest-dropdown')) {
-      this.movePendingDest = e.target.value || null;
+      const name = e.target.value || '';
+      if (this.isPlotting() && name) {
+        this.plotCourseTo(name);
+        return;
+      }
+      this.movePendingDest = name || null;
       this._scheduleRender();
       return;
     }
@@ -2715,7 +2722,7 @@ export class PlayerPanel {
         // so _hasMovableUnits would drop the tally and End Plotting.
         const hasMovableTerritory = this.selectedTerritory && this._hasMovableUnits(this.selectedTerritory, player);
 
-        if (turnPhase === TURN_PHASES.COMBAT_MOVE && this.isPlotting()) {
+        if (this.isPlotting()) {
           html += this._renderInlineMovement(player, turnPhase);
         } else if (hasMovableTerritory) {
           html += this._renderInlineMovement(player, turnPhase);
@@ -4039,11 +4046,11 @@ export class PlayerPanel {
           maxLabel: moveBadge ? `${moveBadge.remaining} left` : '',
         });
       }
-      if (turnPhase === TURN_PHASES.COMBAT_MOVE && this.isPlotting()) {
+      if (this.isPlotting()) {
         const overlay = this.plotMapOverlay();
         return `<div class="pp-phone-plot" data-phone-plot="1">${plotPaneHtml(overlay, { busy: this._plotBusy })}</div>`;
       }
-      if (turnPhase === TURN_PHASES.COMBAT_MOVE && plotCourseOffered({
+      if (plotCourseOffered({
         turnPhase,
         selection: this.moveSelectedUnits,
         unitDefs: this.unitDefs,
@@ -4463,6 +4470,9 @@ export class PlayerPanel {
       if (u.owner !== player.id) return false;
       const def = this.unitDefs?.[u.type];
       if (!def || def.movement <= 0 || def.isBuilding) return false;
+      const airTotal = (def.movement || 0) + (def.isAir && this.gameState?.hasTech?.(player.id, 'longRangeAircraft') ? 2 : 0);
+      const used = Number(u.movementUsed) || 0;
+      if (def.isAir && used > 0 && used < airTotal) return true;
       // Check if unit hasn't moved yet
       return !u.moved || (
         territory.isWater
@@ -4539,8 +4549,13 @@ export class PlayerPanel {
         }
       }
 
-      // Skip units that have already moved (for non-aircraft handling)
-      if (u.moved) continue;
+      // A normal move sets moved and is finished. Plotted aircraft keep
+      // movementUsed for the steps already flown and can still move.
+      if (u.moved) {
+        const airTotal = (def.movement || 0) + (def.isAir && this.gameState?.hasTech?.(player.id, 'longRangeAircraft') ? 2 : 0);
+        const used = Number(u.movementUsed) || 0;
+        if (!(def.isAir && used > 0 && used < airTotal)) continue;
+      }
 
       // Individual ships (transports/carriers with cargo) are tracked separately
       if (u.id) {
@@ -4924,7 +4939,7 @@ export class PlayerPanel {
 
   _renderInlineMovement(player, turnPhase) {
     const isCombatMove = turnPhase === TURN_PHASES.COMBAT_MOVE;
-    if (isCombatMove && this.isPlotting()) {
+    if (this.isPlotting()) {
       const overlay = this.plotMapOverlay();
       const where = escapePlotText(overlay?.current || this.selectedTerritory?.name || '');
       return `
@@ -5061,7 +5076,7 @@ export class PlayerPanel {
         ${totalSelected > 0 ? `<button class="pp-move-btn secondary" data-action="move-clear">Clear</button>` : ''}
       </div>`;
 
-    if (isCombatMove && totalSelected > 0 && plotCourseOffered({
+    if (totalSelected > 0 && plotCourseOffered({
       turnPhase,
       selection: this.moveSelectedUnits,
       unitDefs: this.unitDefs,
@@ -6397,7 +6412,8 @@ export class PlayerPanel {
 
   syncPlotCourse() {
     if (!this._plot?.active || !this.gameState) return;
-    if (this.gameState.turnPhase !== TURN_PHASES.COMBAT_MOVE) {
+    if (this.gameState.turnPhase !== TURN_PHASES.COMBAT_MOVE
+      && this.gameState.turnPhase !== TURN_PHASES.NON_COMBAT_MOVE) {
       this.endPlotCourse({ render: false, keepSelection: true });
       return;
     }
@@ -6436,7 +6452,7 @@ export class PlayerPanel {
   }
 
   startPlotCourse() {
-    const from = this.selectedTerritory?.name;
+    const from = (isMobileShell() && this._phoneDeployLandName) || this.selectedTerritory?.name;
     if (!from || !this.gameState) return;
     if (!plotCourseOffered({
       turnPhase: this.gameState.turnPhase,
@@ -6458,6 +6474,49 @@ export class PlayerPanel {
   plotMapOverlay() {
     if (!this.isPlotting()) return null;
     return plotOverlay(this.gameState, this._plot, this.unitDefs);
+  }
+
+  returnHomeSkulls() {
+    if (!this.gameState || this.isPlotting() || this.isAirLandingActive?.()) return [];
+    if (this.gameState.turnPhase !== TURN_PHASES.NON_COMBAT_MOVE) return [];
+    return returnHomeAaTerritories(this.gameState, this._ncmUnitDefs());
+  }
+
+  plotDragDestinations() {
+    const overlay = this.plotMapOverlay();
+    return (overlay?.destinations || []).map((row) => ({
+      name: row.name,
+      isEnemy: !!row.isEnemy,
+      distance: row.distance || 1,
+    }));
+  }
+
+  async plotCourseTo(name) {
+    if (!this.isPlotting() || !name || this._plotBusy) return { handled: true, moved: false };
+    this._plotBusy = true;
+    try {
+      const result = await applyPlotRoute(
+        this.gameState,
+        this._plot,
+        name,
+        this.unitDefs,
+        moveUnitsWithRaidPrompt,
+      );
+      if (!result?.success) return { handled: true, moved: false };
+      this._retargetPlotTerritory();
+      this.movePendingDest = null;
+      return {
+        handled: true,
+        moved: true,
+        from: result.from,
+        to: result.to,
+        units: result.units,
+        steps: result.steps || [],
+      };
+    } finally {
+      this._plotBusy = false;
+      this._scheduleRender();
+    }
   }
 
   async plotCourseClick(territory) {
