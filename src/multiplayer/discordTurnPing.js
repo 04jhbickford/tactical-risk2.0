@@ -989,6 +989,12 @@ export function bindDiscordTurnPing(gameState, {
   if (!gameState || typeof gameState.subscribe !== 'function') {
     return () => {};
   }
+  // A local session sets localPlay. The constructor's isMultiplayer
+  // false is not that signal: ping tests build a GameState and must
+  // still post. Online play leaves localPlay unset.
+  if (gameState.localPlay === true) {
+    return () => {};
+  }
   let lastSeat = seatKeyOf(gameState);
   let pending = null;
   // Per-seat cursor: event index at the start of that seat's last turn.

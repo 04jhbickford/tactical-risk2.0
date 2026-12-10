@@ -10,6 +10,7 @@ import { enemyFactoryAt } from '../state/strategicBombing.js';
 import { cascadeUndoIndexes } from '../state/moveUndo.js';
 
 const COMBAT_MOVE = 'combat_move';
+const NON_COMBAT_MOVE = 'non_combat_move';
 
 export function escapePlotText(value) {
   return String(value ?? '')
@@ -54,6 +55,20 @@ export function multiMoveSelection(selection, unitDefs, gameState, fromName) {
   return out;
 }
 
+function airMoveTotal(gameState, type, unitDefs) {
+  return longRangeTotal(gameState, type, unitDefs);
+}
+
+// A normal air move sets moved and leaves movementUsed empty: that flight
+// is spent. A plotted stack keeps movementUsed, and moved stays set so a
+// reload still sees the flight, but the rest of the turn's budget remains.
+function airStackRemaining(unit, total) {
+  const used = Number(unit?.movementUsed) || 0;
+  if (used >= total) return 0;
+  if (unit?.moved && used <= 0) return 0;
+  return Math.max(0, total - used);
+}
+
 function stillAbleToMove(gameState, fromName, key, unitDefs, quantity) {
   const info = defForKey(key, unitDefs, gameState, fromName);
   if (!info?.def || !fromName) return false;
@@ -66,14 +81,28 @@ function stillAbleToMove(gameState, fromName, key, unitDefs, quantity) {
     const max = Number(info.def.movement) || 1;
     return !ship.moved && (Number(ship.movementUsed) || 0) < max;
   }
+  const max = info.def.isAir
+    ? airMoveTotal(gameState, info.type, unitDefs)
+    : (Number(info.def.movement) || 1);
   let have = 0;
   for (const unit of gameState?.units?.[fromName] || []) {
-    if (!unit || unit.type !== info.type || unit.owner !== id || unit.id || unit.moved) continue;
-    const max = Number(info.def.movement) || 1;
-    if ((Number(unit.movementUsed) || 0) >= max) continue;
+    if (!unit || unit.type !== info.type || unit.owner !== id || unit.id) continue;
+    if (info.def.isAir) {
+      if (airStackRemaining(unit, max) <= 0) continue;
+    } else if (unit.moved || (Number(unit.movementUsed) || 0) >= max) continue;
     have += positive(unit.quantity);
   }
   return have >= need;
+}
+
+function airOriginDistance(gameState, territory, type) {
+  const raw = Number(gameState?.airUnitOrigins?.[territory]?.[type]?.distance) || 0;
+  return raw >= 999 ? 0 : raw;
+}
+
+function airIsFlyingHome(gameState, fromName, type) {
+  const origin = gameState?.airUnitOrigins?.[fromName]?.[type]?.origin;
+  return !!origin && origin !== fromName;
 }
 
 export function unitsOfKeyAt(gameState, territory, key, unitDefs) {
@@ -90,8 +119,41 @@ export function unitsOfKeyAt(gameState, territory, key, unitDefs) {
   ), 0);
 }
 
+function selectionIsFlightHome(selection, unitDefs, gameState, fromName) {
+  const moving = multiMoveSelection(selection, unitDefs, gameState, fromName);
+  const keys = Object.keys(moving);
+  if (!keys.length) return false;
+  return keys.every((key) => {
+    if (key.startsWith('ship:') || key.startsWith('cargo:')) return false;
+    const type = airSelectionType(key);
+    return !!unitDefs?.[type]?.isAir && airIsFlyingHome(gameState, fromName, type);
+  });
+}
+
+function homePathCrossesEnemyAa(gameState, fromName, selection, unitDefs) {
+  const id = playerIdOf(gameState);
+  const moving = multiMoveSelection(selection, unitDefs, gameState, fromName);
+  for (const key of Object.keys(moving)) {
+    const type = airSelectionType(key);
+    const origin = gameState?.airUnitOrigins?.[fromName]?.[type]?.origin;
+    if (!origin || origin === fromName) continue;
+    const total = longRangeTotal(gameState, type, unitDefs);
+    const remaining = Math.max(0, total - airOriginDistance(gameState, fromName, type));
+    const info = gameState.getReachableTerritoriesForAir?.(fromName, remaining, id, false)?.get?.(origin);
+    const path = info?.path || [fromName, origin];
+    if (path.some((name) => name !== fromName && territoryHasEnemyAa(gameState, name, id))) return true;
+  }
+  return false;
+}
+
 export function plotCourseOffered({ turnPhase, selection, unitDefs, gameState, fromName } = {}) {
-  if (turnPhase !== COMBAT_MOVE) return false;
+  const combat = turnPhase === COMBAT_MOVE;
+  // Non-combat plotting is the flight home, and only when that flight
+  // would cross an enemy AA gun. A quiet flight home keeps the normal move.
+  const home = turnPhase === NON_COMBAT_MOVE
+    && selectionIsFlightHome(selection, unitDefs, gameState, fromName)
+    && homePathCrossesEnemyAa(gameState, fromName, selection, unitDefs);
+  if (!combat && !home) return false;
   const moving = multiMoveSelection(selection, unitDefs, gameState, fromName);
   const keys = Object.keys(moving);
   if (!keys.length || !fromName) return false;
@@ -104,7 +166,31 @@ function stackSpent(unit) {
 
 function baselineFor(gameState, fromName, key, info, quantity) {
   if (info.ship) return stackSpent(info.ship);
-  if (info.def.isAir) return 0;
+  if (info.def.isAir) {
+    const id = playerIdOf(gameState);
+    const bonus = id && gameState?.hasTech?.(id, 'longRangeAircraft') ? 2 : 0;
+    const total = (Number(info.def.movement) || 0) + bonus;
+    // A territory origin belongs to aircraft that already flew. Unmoved
+    // stacks waiting here still start at 0. If the selection is those
+    // fresh stacks, do not charge another stack's movementUsed either.
+    let fresh = 0;
+    let freshSpent = null;
+    let partial = null;
+    for (const unit of gameState?.units?.[fromName] || []) {
+      if (!unit || unit.type !== info.type || unit.id || unit.owner !== id) continue;
+      if (airStackRemaining(unit, total) <= 0) continue;
+      const spent = stackSpent(unit);
+      if (!unit.moved) {
+        fresh += positive(unit.quantity);
+        freshSpent = freshSpent == null ? spent : Math.min(freshSpent, spent);
+      } else if (spent > 0) {
+        partial = partial == null ? spent : Math.min(partial, spent);
+      }
+    }
+    if (fresh >= quantity) return freshSpent || 0;
+    if (partial != null) return partial;
+    return 0;
+  }
   const total = Number(info.def.movement) || 1;
   const groups = new Map();
   for (const unit of gameState?.units?.[fromName] || []) {
@@ -183,6 +269,16 @@ function airLocked(gameState, session, unitDefs) {
   return enemyBodies(gameState, here, id);
 }
 
+function airQuantityAtSpent(gameState, territory, type, playerId, spent, unitDefs) {
+  const total = longRangeTotal(gameState, type, unitDefs);
+  return (gameState?.units?.[territory] || []).reduce((sum, unit) => {
+    if (!unit || unit.type !== type || unit.owner !== playerId || unit.id) return sum;
+    if (stackSpent(unit) !== spent) return sum;
+    if (airStackRemaining(unit, total) <= 0) return sum;
+    return sum + positive(unit.quantity);
+  }, 0);
+}
+
 function quantityAt(gameState, territory, type, playerId, spent, { moved = null } = {}) {
   return (gameState?.units?.[territory] || []).reduce((sum, unit) => {
     if (!unit || unit.type !== type || unit.owner !== playerId || unit.id) return sum;
@@ -202,16 +298,19 @@ function budgetFor(gameState, session, key, unitDefs) {
   const steps = session.steps?.length || 0;
   const expected = expectedSpent(session, key);
   if (def.isAir) {
-    if (airLocked(gameState, session, unitDefs)) {
-      const badge = listedAircraftMoveLabel(gameState, from, info.type, unitDefs);
-      const tracked = badge ? badge.remaining : Math.max(0, total - steps);
-      return { remaining: tracked, total: badge?.total || total, kind: 'air', type: info.type };
-    }
+    // Session steps are the budget. A missing or stale move label used to
+    // report the full total after the first step (`!badge` or distance 0).
+    // Session steps are the budget. A shared territory origin must not
+    // shrink an unmoved stack, and a missing label must not restore the
+    // full total after a step.
+    const cap = Math.max(0, total - expected);
     const badge = listedAircraftMoveLabel(gameState, from, info.type, unitDefs);
-    // A fresh stack has no origin, so the catalog total (tech included) is the tally.
-    // After a plotted step the origin distance is the steps already flown.
-    if (steps <= 0 || !badge) return { remaining: total, total, kind: 'air', type: info.type };
-    return { remaining: badge.remaining, total: badge.total, kind: 'air', type: info.type };
+    return {
+      remaining: cap,
+      total: badge?.total || total,
+      kind: 'air',
+      type: info.type,
+    };
   }
   if (info.ship) {
     const used = stackSpent(info.ship);
@@ -268,6 +367,22 @@ function airCanStep(gameState, to, type, unitDefs, playerId, remaining) {
   return hasLegalAirLandingFrom(gameState, to, remaining - 1, type, unitDefs, playerId);
 }
 
+function airCanStepHome(gameState, to, type, unitDefs, playerId, remaining) {
+  if (remaining < 1) return false;
+  const toT = gameState.territoryByName?.[to];
+  if (!toT) return false;
+  if (!toT.isWater) {
+    const owner = gameState.getOwner?.(to);
+    if (owner && owner !== playerId && !gameState.areAllies?.(playerId, owner)) return false;
+  } else if (seaZoneHasEnemyForAirAttack(gameState, to, playerId)) {
+    return false;
+  }
+  if (toT.isWater && seaZoneCarrierCapacity(gameState, to, playerId, unitDefs, type, { includeAllies: true }) <= 0) {
+    return hasLegalAirLandingFrom(gameState, to, remaining - 1, type, unitDefs, playerId);
+  }
+  return hasLegalAirLandingFrom(gameState, to, remaining - 1, type, unitDefs, playerId);
+}
+
 function landUnitsOf(session, unitDefs) {
   const land = [];
   for (const [key, qty] of Object.entries(session?.moving || {})) {
@@ -291,13 +406,12 @@ function unitCanStep(gameState, session, key, to, unitDefs) {
   const expected = expectedSpent(session, key);
 
   if (info.def.isAir) {
-    if (airLocked(gameState, session, unitDefs)) return false;
-    const steps = session.steps?.length || 0;
-    const have = steps > 0
-      ? quantityAt(gameState, from, info.type, id, null, { moved: true })
-      : quantityAt(gameState, from, info.type, id, 0, { moved: false });
+    const home = gameState?.turnPhase === NON_COMBAT_MOVE;
+    if (!home && airLocked(gameState, session, unitDefs)) return false;
+    const have = airQuantityAtSpent(gameState, from, info.type, id, expected, unitDefs);
     if (have < qty) return false;
-    return airCanStep(gameState, to, info.type, unitDefs, id, budget.remaining);
+    const step = home ? airCanStepHome : airCanStep;
+    return step(gameState, to, info.type, unitDefs, id, budget.remaining);
   }
 
   if (info.ship) {
@@ -362,6 +476,7 @@ export function plotOverlay(gameState, session, unitDefs) {
   const tally = plotTally(gameState, session, unitDefs);
   const numbers = {};
   for (const step of session?.steps || []) numbers[step.territory] = step.number;
+  const destinations = plotDestinationRows(gameState, session, unitDefs);
   return {
     current,
     next,
@@ -372,7 +487,120 @@ export function plotOverlay(gameState, session, unitDefs) {
     bright: [current, ...next].filter(Boolean),
     tallyText: `${tally.remaining} of ${tally.total} movement remaining`,
     stepsNewestFirst: [...(session?.steps || [])].reverse(),
+    destinations,
   };
+}
+
+function sessionReach(gameState, session, unitDefs) {
+  const from = plotCurrentName(session);
+  const range = plotTally(gameState, session, unitDefs).remaining;
+  if (!from || range < 1 || !gameState) return new Map();
+  const id = playerIdOf(gameState);
+  const combat = gameState.turnPhase !== NON_COMBAT_MOVE;
+  let shared = null;
+  for (const key of Object.keys(session?.moving || {})) {
+    const info = defForKey(key, unitDefs, gameState, from);
+    if (!info?.def) continue;
+    let reach = null;
+    if (info.def.isAir && typeof gameState.getReachableTerritoriesForAir === 'function') {
+      reach = gameState.getReachableTerritoriesForAir(from, range, id, combat);
+    } else if ((info.def.isSea || info.ship) && typeof gameState.getReachableTerritoriesForSea === 'function') {
+      reach = gameState.getReachableTerritoriesForSea(from, range, id, combat);
+    } else if (info.def.isLand && typeof gameState.getReachableTerritoriesForLand === 'function') {
+      const blitz = landBlitzOptions(landUnitsOf(session, unitDefs), { isCombatMove: combat });
+      reach = gameState.getReachableTerritoriesForLand(from, range, id, combat, blitz);
+    }
+    if (!reach) continue;
+    if (!shared) {
+      shared = new Map(reach);
+      continue;
+    }
+    for (const name of [...shared.keys()]) {
+      if (!reach.has(name)) shared.delete(name);
+    }
+  }
+  return shared || new Map();
+}
+
+function airPlanRows(gameState, session, unitDefs) {
+  const start = plotCurrentName(session);
+  const id = playerIdOf(gameState);
+  const keys = Object.keys(session?.moving || {});
+  const infos = keys.map((key) => ({ key, info: defForKey(key, unitDefs, gameState, start) }));
+  if (!infos.length || infos.some((row) => !row.info?.def?.isAir)) return null;
+  const remaining = plotTally(gameState, session, unitDefs).remaining;
+  if (remaining < 1) return [];
+  const home = gameState?.turnPhase === NON_COMBAT_MOVE;
+  const rows = [];
+  const seen = new Set([start]);
+  const queue = [{ name: start, path: [] }];
+  while (queue.length) {
+    const { name, path } = queue.shift();
+    if (path.length >= remaining) continue;
+    const here = path.length === 0 ? start : path[path.length - 1];
+    const connections = gameState.getConnections?.(here) || [];
+    for (const next of connections) {
+      if (seen.has(next)) continue;
+      const left = remaining - path.length;
+      const ok = infos.every((row) => (
+        path.length === 0
+          ? unitCanStep(gameState, session, row.key, next, unitDefs)
+          : (home ? airCanStepHome : airCanStep)(gameState, next, row.info.type, unitDefs, id, left)
+      ));
+      if (!ok) continue;
+      seen.add(next);
+      const stepPath = path.concat(next);
+      rows.push({
+        name: next,
+        distance: stepPath.length,
+        isEnemy: destIsEnemy(gameState, next, id),
+        path: stepPath,
+      });
+      queue.push({ name: next, path: stepPath });
+    }
+  }
+  return rows;
+}
+
+export function plotDestinationRows(gameState, session, unitDefs) {
+  const planned = airPlanRows(gameState, session, unitDefs);
+  if (planned) {
+    planned.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
+    return planned;
+  }
+  const id = playerIdOf(gameState);
+  const adjacent = plotNextNames(gameState, session, unitDefs);
+  const adjacentSet = new Set(adjacent);
+  const remaining = plotTally(gameState, session, unitDefs).remaining;
+  const rows = adjacent.map((name) => ({
+    name,
+    distance: 1,
+    isEnemy: destIsEnemy(gameState, name, id),
+    path: [name],
+  }));
+  if (remaining < 2) {
+    rows.sort((a, b) => a.name.localeCompare(b.name));
+    return rows;
+  }
+  for (const [name, info] of sessionReach(gameState, session, unitDefs)) {
+    if (adjacentSet.has(name) || !info?.path || info.path.length < 3) continue;
+    const path = info.path.slice(1);
+    if (!adjacentSet.has(path[0]) || path.length > remaining) continue;
+    rows.push({
+      name,
+      distance: path.length,
+      isEnemy: destIsEnemy(gameState, name, id),
+      path,
+    });
+  }
+  rows.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
+  return rows;
+}
+
+export function plotRouteNames(gameState, session, toName, unitDefs) {
+  if (!toName) return null;
+  const row = plotDestinationRows(gameState, session, unitDefs).find((item) => item.name === toName);
+  return row?.path?.length ? row.path.slice() : null;
 }
 
 export function plotPaneHtml(overlay, { busy = false } = {}) {
@@ -381,9 +609,22 @@ export function plotPaneHtml(overlay, { busy = false } = {}) {
       <span class="pp-plot-num">${escapePlotText(step.number)}</span>
       <span class="pp-plot-where">${escapePlotText(step.territory)}</span>
     </button>`).join('');
+  const options = (overlay?.destinations || []).map((row) => {
+    const name = escapePlotText(row.name);
+    const attack = row.isEnemy ? ' ⚔ Attack' : '';
+    const dist = row.distance > 1 ? ` (${row.distance} spaces)` : '';
+    return `<option value="${name}">${name}${attack}${dist}</option>`;
+  }).join('');
   return `
     <div class="pp-plot" data-plot-course="1">
       <p class="pp-plot-tally" aria-live="polite">${escapePlotText(overlay?.tallyText || '')}</p>
+      <div class="pp-move-destinations">
+        <span class="pp-move-label">Move to:</span>
+        <select class="pp-dest-dropdown" data-action="select-dest-dropdown" data-plot-move-to="1"${busy ? ' disabled' : ''}>
+          <option value="">-- Select destination or click map --</option>
+          ${options}
+        </select>
+      </div>
       <div class="pp-plot-actions">
         <button type="button" class="pp-action-btn" data-action="end-plot"${busy ? ' disabled' : ''}>End Plotting</button>
       </div>
@@ -479,15 +720,28 @@ function armPlottedAir(gameState, from, orders, playerId) {
   };
 }
 
-function markAirMoved(gameState, territory, type, playerId, quantity) {
+function markAirMoved(gameState, territory, type, playerId, quantity, spent = null) {
   const stacks = gameState.units?.[territory] || [];
+  const stampSpent = () => {
+    if (spent == null) return;
+    let left = positive(quantity);
+    for (const stack of stacks) {
+      if (left <= 0) break;
+      if (!stack || stack.type !== type || stack.owner !== playerId || stack.id || !stack.moved || stack.raid) continue;
+      stack.movementUsed = spent;
+      left -= positive(stack.quantity);
+    }
+  };
   const already = stacks.reduce((sum, unit) => (
     unit?.type === type && unit.owner === playerId && !unit.id && unit.moved
       ? sum + positive(unit.quantity)
       : sum
   ), 0);
   let need = positive(quantity) - already;
-  if (need <= 0) return;
+  if (need <= 0) {
+    stampSpent();
+    return;
+  }
   for (const stack of [...stacks]) {
     if (need <= 0) break;
     if (!stack || stack.type !== type || stack.owner !== playerId || stack.id || stack.moved) continue;
@@ -502,10 +756,21 @@ function markAirMoved(gameState, territory, type, playerId, quantity) {
     const dest = stacks.find((unit) => (
       unit.type === type && unit.owner === playerId && !unit.id && unit.moved && !unit.raid
     ));
-    if (dest) dest.quantity += take;
-    else stacks.push({ type, quantity: take, owner: playerId, moved: true });
+    if (dest) {
+      dest.quantity += take;
+      if (spent != null) dest.movementUsed = spent;
+    } else {
+      stacks.push({
+        type,
+        quantity: take,
+        owner: playerId,
+        moved: true,
+        ...(spent != null ? { movementUsed: spent } : {}),
+      });
+    }
     need -= take;
   }
+  stampSpent();
 }
 
 function writeAirOrigin(gameState, territory, type, origin, distance, movement) {
@@ -538,11 +803,19 @@ export function repairPlottedAir(gameState, session, unitDefs) {
     const def = unitDefs?.[type];
     if (!def?.isAir) continue;
     if (steps <= 0) {
-      writeAirOrigin(gameState, session.origin, type, session.origin, 0, def.movement);
+      const baseline = Number(session.baseline?.[key]) || 0;
+      if (baseline > 0) {
+        // This session added no steps. The undo restored the movement
+        // the stack already had. Do not write a fresh origin over it.
+        markAirMoved(gameState, current, type, id, qty, baseline);
+      } else {
+        writeAirOrigin(gameState, session.origin, type, session.origin, 0, def.movement);
+      }
       continue;
     }
-    writeAirOrigin(gameState, current, type, session.origin, steps, def.movement);
-    markAirMoved(gameState, current, type, id, qty);
+    const spent = (Number(session.baseline?.[key]) || 0) + steps;
+    writeAirOrigin(gameState, current, type, session.origin, spent, def.movement);
+    markAirMoved(gameState, current, type, id, qty, spent);
   }
 }
 
@@ -587,6 +860,28 @@ export async function applyPlotStep(gameState, session, toName, unitDefs, moveFn
     from: orders.from,
     to: toName,
     units: orders.units,
+  };
+}
+
+export async function applyPlotRoute(gameState, session, toName, unitDefs, moveFn = defaultMove) {
+  const route = plotRouteNames(gameState, session, toName, unitDefs);
+  if (!route?.length) return { success: false, error: 'Not a next step' };
+  const applied = [];
+  for (const name of route) {
+    const step = await applyPlotStep(gameState, session, name, unitDefs, moveFn);
+    if (!step?.success) {
+      if (!applied.length) return step || { success: false, error: 'Move failed' };
+      break;
+    }
+    applied.push(step);
+  }
+  const last = applied[applied.length - 1];
+  return {
+    success: true,
+    steps: applied,
+    from: applied[0].from,
+    to: last.to,
+    units: last.units,
   };
 }
 
@@ -661,6 +956,47 @@ export function endPlotSession(gameState, session, unitDefs) {
   persistRepairedPlot(gameState);
 }
 
+// Territories the pointer actually entered, in order. A gap that is not
+// the next connected territory is not filled with a shorter path, so a
+// drag can steer through Mongolia instead of the shortest route.
+export function plotDragSteps(gameState, session, crossed) {
+  const steps = [];
+  let cursor = plotCurrentName(session);
+  if (!cursor) return steps;
+  for (const name of crossed || []) {
+    if (!name || name === cursor) continue;
+    const connections = gameState?.getConnections?.(cursor)
+      || gameState?.territoryByName?.[cursor]?.connections
+      || [];
+    if (!connections.includes(name)) break;
+    steps.push(name);
+    cursor = name;
+  }
+  return steps;
+}
+
+export async function applyPlotCrossings(gameState, session, crossed, unitDefs, moveFn = defaultMove) {
+  const route = plotDragSteps(gameState, session, crossed);
+  if (!route.length) return { success: false, error: 'Not a next step' };
+  const applied = [];
+  for (const name of route) {
+    const step = await applyPlotStep(gameState, session, name, unitDefs, moveFn);
+    if (!step?.success) {
+      if (!applied.length) return step || { success: false, error: 'Move failed' };
+      break;
+    }
+    applied.push(step);
+  }
+  const last = applied[applied.length - 1];
+  return {
+    success: true,
+    steps: applied,
+    from: applied[0].from,
+    to: last.to,
+    units: last.units,
+  };
+}
+
 // Bottom-anchored phone peek. Heights match the 44px plot controls and the
 // phase bar. A control that would sit above the screen or past the bottom fails.
 export function phonePlotViewportBoxes({
@@ -691,6 +1027,7 @@ export function phonePlotViewportBoxes({
   if (mode === 'plotting') {
     for (let i = 0; i < steps; i += 1) add(`step-${i}`, control);
     add('end-plot', control);
+    add('move-to', control);
     add('tally', tally);
   } else {
     add('plot-course', control);

@@ -95,6 +95,8 @@ function cloneMoveHistory(rows) {
     if (Array.isArray(row.shipIds)) copy.shipIds = row.shipIds.slice();
     if (row.priorShipFlags) copy.priorShipFlags = JSON.parse(JSON.stringify(row.priorShipFlags));
     if (Array.isArray(row.landPrior)) copy.landPrior = row.landPrior.map((item) => ({ ...item }));
+    if (Array.isArray(row.airPrior)) copy.airPrior = row.airPrior.map((item) => ({ ...item }));
+    if (row.priorAirOrigins) copy.priorAirOrigins = JSON.parse(JSON.stringify(row.priorAirOrigins));
     // Additive undo fields. Old rows omit them and still load.
     if (Array.isArray(row.loadedSourceFlags)) {
       copy.loadedSourceFlags = row.loadedSourceFlags.map((item) => ({ ...item }));
@@ -408,6 +410,60 @@ function restoreLoadedRow(fromUnits, ownerId, row) {
   if (wantsMoved) created.moved = !!row.moved;
   if (wantsUsed) created.movementUsed = Number(row.movementUsed) || 0;
   fromUnits.push(created);
+}
+
+// Put aircraft back on the stack they left: the same moved flag and
+// movementUsed, including a stack that had not moved. A missing movementUsed
+// stays missing, so a finished normal flight is not given a fresh budget.
+function restoreGroupedAirRow(fromUnits, ownerId, row, quantity) {
+  const qty = Math.max(0, Number(quantity) || 0);
+  if (!fromUnits || !row || qty <= 0) return;
+  const wantsUsed = Object.prototype.hasOwnProperty.call(row, 'movementUsed');
+  const used = wantsUsed ? (Number(row.movementUsed) || 0) : 0;
+  const moved = !!row.moved;
+  const raid = !!row.raid;
+  const source = fromUnits.find((unit) => {
+    if (!unit || unit.id || unit.type !== row.type || unit.owner !== ownerId) return false;
+    if (!!unit.moved !== moved || !!unit.raid !== raid) return false;
+    if (wantsUsed) return (Number(unit.movementUsed) || 0) === used;
+    return !(Number(unit.movementUsed) > 0);
+  });
+  if (source) {
+    source.quantity = (Number(source.quantity) || 0) + qty;
+    return;
+  }
+  const created = { type: row.type, quantity: qty, owner: ownerId };
+  if (moved) created.moved = true;
+  if (wantsUsed) created.movementUsed = used;
+  if (raid) created.raid = true;
+  fromUnits.push(created);
+}
+
+function takeMovedAir(toUnits, ownerId, row) {
+  const wantsNext = !!row?.nextHasUsed;
+  const nextUsed = Number(row?.nextMovementUsed) || 0;
+  const nextMoved = row?.nextMoved !== false;
+  const nextRaid = !!row?.nextRaid;
+  return toUnits.find((unit) => {
+    if (!unit || unit.id || unit.type !== row.type || unit.owner !== ownerId) return false;
+    if (!!unit.moved !== nextMoved) return false;
+    if (wantsNext) return !unit.raid && (Number(unit.movementUsed) || 0) === nextUsed;
+    if (Number(unit.movementUsed) > 0) return false;
+    return !!unit.raid === nextRaid;
+  }) || null;
+}
+
+function writeOriginSnap(book, territory, type, snap) {
+  if (!book || !territory || !type) return;
+  if (!snap) {
+    if (book[territory]) {
+      delete book[territory][type];
+      if (!Object.keys(book[territory]).length) delete book[territory];
+    }
+    return;
+  }
+  if (!book[territory]) book[territory] = {};
+  book[territory][type] = { ...snap };
 }
 
 // Starting IPCs by player count for Risk mode
@@ -3993,7 +4049,28 @@ export class GameState {
       // still spends the catalog range from the territory it starts in.
       if (options.plotCourseStep) {
         const spent = Math.max(0, Number(options.airSpent?.[airUnit.type]) || 0);
-        movementRange = Math.max(0, movementRange - spent);
+        movementRange = Math.max(0, catalogRange - spent);
+      } else {
+        // The territory origin belongs to stacks that already flew. An
+        // unmoved stack waiting here still has its own full range.
+        const groups = new Map();
+        for (const unit of (this.units[fromTerritory] || [])) {
+          if (!unit || unit.type !== airUnit.type || unit.owner !== player.id || unit.id) continue;
+          const spent = Number(unit.movementUsed) || 0;
+          if (unit.moved && spent <= 0) continue;
+          groups.set(spent, (groups.get(spent) || 0) + (Number(unit.quantity) || 0));
+        }
+        const need = Number(airUnit.quantity) || 0;
+        // Take the least-spent stacks first. A mixed selection is limited
+        // by the most-spent stack that selection actually has to include.
+        let covered = 0;
+        let used = 0;
+        for (const [level, count] of [...groups.entries()].sort((a, b) => a[0] - b[0])) {
+          if (covered >= need) break;
+          covered += count;
+          used = level;
+        }
+        if (used > 0) movementRange = Math.min(movementRange, Math.max(0, catalogRange - used));
       }
 
       // A carrier in this sea zone is a landing. The reachability search
@@ -4139,6 +4216,7 @@ export class GameState {
 
     const launchedFromCarrier = {};
     const landPrior = [];
+    const airPrior = [];
     const loadedSourceFlags = [];
     const destHadEnemyUnits = !toT?.isWater && (this.units[toTerritory] || []).some((unit) => (
       unit
@@ -4170,6 +4248,16 @@ export class GameState {
 
       // Helper to check if unit has remaining movement
       const hasRemainingMovement = (u) => {
+        // Plotted aircraft keep moved set and movementUsed as the steps
+        // already flown. A normal flight sets moved and leaves movementUsed
+        // empty, and that flight is finished.
+        if (unitDef.isAir) {
+          const maxAir = (unitDef.movement || 1) + (this.hasTech(player.id, 'longRangeAircraft') ? 2 : 0);
+          const used = Number(u.movementUsed) || 0;
+          if (used >= maxAir) return false;
+          if (u.moved && used <= 0) return false;
+          return true;
+        }
         if (u.moved) return false;
         // For sea units with multi-hop, check movementUsed
         if (unitDef.isSea && (unitDef.movement || 1) > 1) {
@@ -4225,6 +4313,9 @@ export class GameState {
       if (totalAvailable < moveUnit.quantity) {
         return { success: false, error: `Not enough ${moveUnit.type} to move` };
       }
+      if (unitDef.isAir && !options.plotCourseStep) {
+        sourceStacks.sort((a, b) => (Number(a.movementUsed) || 0) - (Number(b.movementUsed) || 0));
+      }
 
       // Check movement rules
       // Air units can fly over any terrain (land or water) - already validated above
@@ -4254,6 +4345,7 @@ export class GameState {
       // Perform the move - pull from multiple stacks if needed
       // Track how much we took from each stack (for sea units with multi-hop)
       const takenByMovementUsed = {}; // { movementUsed: quantity }
+      const airRows = [];
       const carriedAircraft = [];
       const carriedCargo = [];
       let remaining = moveUnit.quantity;
@@ -4274,6 +4366,21 @@ export class GameState {
 
         // Track for sea unit multi-hop
         takenByMovementUsed[srcMovementUsed] = (takenByMovementUsed[srcMovementUsed] || 0) + toTake;
+        if (unitDef.isAir && toTake > 0) {
+          const row = {
+            type: moveUnit.type,
+            quantity: toTake,
+            moved: !!sourceUnit.moved,
+          };
+          if (Object.prototype.hasOwnProperty.call(sourceUnit, 'movementUsed')) {
+            row.movementUsed = Number(sourceUnit.movementUsed) || 0;
+          }
+          // Plot Course clears moved only while it takes the stack. Movement
+          // already spent means this stack had moved before this step.
+          if ((Number(row.movementUsed) || 0) > 0) row.moved = true;
+          if (sourceUnit.raid) row.raid = true;
+          airRows.push(row);
+        }
         if (tracksLand) {
           const nextMovementUsed = landLocks ? maxLand : srcMovementUsed + hop;
           const row = {
@@ -4309,6 +4416,36 @@ export class GameState {
           const idx = fromUnits.indexOf(sourceUnit);
           fromUnits.splice(idx, 1);
         }
+      }
+
+      // Remember the stack this air left, and the stack this move created,
+      // so undo can put that movement back instead of a fresh allowance.
+      if (unitDef.isAir && airRows.length) {
+        const onCarrier = !!(landingOnCarrier && toT?.isWater);
+        const hopRaw = this._calculateAirDistance(fromTerritory, toTerritory);
+        const hop = hopRaw >= 999 ? 1 : Math.max(1, hopRaw);
+        const maxAir = (unitDef.movement || 0) + (this.hasTech(player.id, 'longRangeAircraft') ? 2 : 0);
+        const anySpent = Object.keys(takenByMovementUsed).some((key) => (Number(key) || 0) > 0);
+        const tracked = !!options.plotCourseStep || anySpent;
+        for (const row of airRows) {
+          if (onCarrier) {
+            row.onCarrier = true;
+            continue;
+          }
+          const src = Object.prototype.hasOwnProperty.call(row, 'movementUsed')
+            ? (Number(row.movementUsed) || 0)
+            : 0;
+          const plain = !tracked || (!options.plotCourseStep && src <= 0);
+          row.nextMoved = true;
+          if (plain) {
+            row.nextHasUsed = false;
+            row.nextRaid = !!(raid && moveUnit.type === 'bomber');
+          } else {
+            row.nextHasUsed = true;
+            row.nextMovementUsed = Math.min(maxAir, src + hop);
+          }
+        }
+        airPrior.push(...airRows);
       }
 
       // Handle special loading onto carriers/transports
@@ -4407,6 +4544,60 @@ export class GameState {
               });
             }
           }
+        } else if (unitDef.isAir && (
+          options.plotCourseStep
+          || Object.keys(takenByMovementUsed).some((key) => (Number(key) || 0) > 0)
+        )) {
+          const maxAir = maxMovement + (this.hasTech(player.id, 'longRangeAircraft') ? 2 : 0);
+          const hopRaw = this._calculateAirDistance(fromTerritory, toTerritory);
+          const hop = hopRaw >= 999 ? 1 : Math.max(1, hopRaw);
+          const assignRaid = raid && moveUnit.type === 'bomber';
+          for (const [srcStr, quantity] of Object.entries(takenByMovementUsed)) {
+            const src = parseInt(srcStr, 10) || 0;
+            // A normal flight (nothing spent yet, not a plot step) is
+            // finished. It must not join a stack that still has movementUsed,
+            // or it would inherit that stack's remaining movement.
+            if (!options.plotCourseStep && src <= 0) {
+              const plain = toUnits.find((unit) => (
+                unit.type === moveUnit.type
+                && unit.owner === player.id
+                && !unit.id
+                && unit.moved
+                && !!unit.raid === assignRaid
+                && !(Number(unit.movementUsed) > 0)
+              ));
+              if (plain) plain.quantity += quantity;
+              else {
+                toUnits.push({
+                  type: moveUnit.type,
+                  quantity,
+                  owner: player.id,
+                  moved: true,
+                  ...(assignRaid ? { raid: true } : {}),
+                });
+              }
+              continue;
+            }
+            const nextUsed = Math.min(maxAir, src + hop);
+            const destUnit = toUnits.find((unit) => (
+              unit.type === moveUnit.type
+              && unit.owner === player.id
+              && !unit.id
+              && !unit.raid
+              && unit.moved
+              && (Number(unit.movementUsed) || 0) === nextUsed
+            ));
+            if (destUnit) destUnit.quantity += quantity;
+            else {
+              toUnits.push({
+                type: moveUnit.type,
+                quantity,
+                owner: player.id,
+                moved: true,
+                movementUsed: nextUsed,
+              });
+            }
+          }
         } else if (unitDef.isSea && maxMovement > 1) {
           // Sea units with multi-hop capability need individual tracking
           // Units from different source stacks (different movementUsed) go to different dest stacks
@@ -4449,6 +4640,7 @@ export class GameState {
             && u.owner === player.id
             && u.moved
             && !!u.raid === assignRaid
+            && !(unitDef.isAir && Number(u.movementUsed) > 0)
           ));
           if (destUnit) {
             // Merge with existing moved stack
@@ -4550,6 +4742,19 @@ export class GameState {
       ? this._seaEntryZone(fromTerritory, toTerritory, player.id, isCombatMove, seaMove)
       : null;
 
+    // The origin book is rewritten below. Keep the entries this move is
+    // about to replace so undo can put the same distance back.
+    const priorAirOrigins = {};
+    for (const moveUnit of unitsToMove) {
+      if (!unitDefs[moveUnit.type]?.isAir || priorAirOrigins[moveUnit.type]) continue;
+      const fromInfo = this.airUnitOrigins?.[fromTerritory]?.[moveUnit.type];
+      const toInfo = this.airUnitOrigins?.[toTerritory]?.[moveUnit.type];
+      priorAirOrigins[moveUnit.type] = {
+        from: fromInfo ? { ...fromInfo } : null,
+        to: toInfo ? { ...toInfo } : null,
+      };
+    }
+
     // Record move with full info for undo
     this._pushMove({
       from: fromTerritory,
@@ -4566,6 +4771,8 @@ export class GameState {
       launchedFromCarrier: Object.keys(launchedFromCarrier).length > 0 ? launchedFromCarrier : undefined,
       blitzedCaptures: blitzedCaptures.length > 0 ? blitzedCaptures : undefined, // Track blitzed territories for undo
       ...(landPrior.length ? { landPrior } : {}),
+      ...(airPrior.length ? { airPrior } : {}),
+      ...(Object.keys(priorAirOrigins).length ? { priorAirOrigins } : {}),
       ...(loadedSourceFlags.length ? { loadedSourceFlags } : {}),
       ...(Number.isInteger(captureEventIdx) ? { captureEventIdx } : {}),
       ...(raid && unitsToMove.some((unit) => unit.type === 'bomber' && (Number(unit.quantity) || 0) > 0)
@@ -4962,16 +5169,21 @@ export class GameState {
         }
 
         // Add back to source (without moved flag)
-        const sourceUnit = fromUnits.find(u => u.type === moveUnit.type && u.owner === player.id && !u.id);
-        if (sourceUnit) {
-          sourceUnit.quantity += moveUnit.quantity;
-          delete sourceUnit.moved;
+        const airRows = (lastMove.airPrior || []).filter((row) => row.type === moveUnit.type);
+        if (airRows.length) {
+          for (const row of airRows) restoreGroupedAirRow(fromUnits, player.id, row, row.quantity);
         } else {
-          fromUnits.push({
-            type: moveUnit.type,
-            quantity: moveUnit.quantity,
-            owner: player.id,
-          });
+          const sourceUnit = fromUnits.find(u => u.type === moveUnit.type && u.owner === player.id && !u.id);
+          if (sourceUnit) {
+            sourceUnit.quantity += moveUnit.quantity;
+            delete sourceUnit.moved;
+          } else {
+            fromUnits.push({
+              type: moveUnit.type,
+              quantity: moveUnit.quantity,
+              owner: player.id,
+            });
+          }
         }
       }
     } else {
@@ -4980,6 +5192,22 @@ export class GameState {
       // otherwise gone) must not be created again at the origin.
       for (const moveUnit of lastMove.units) {
         const wantRaid = !!lastMove.raid && moveUnit.type === 'bomber';
+        const airRows = (lastMove.airPrior || []).filter((row) => row?.type === moveUnit.type && !row.onCarrier);
+        if (airRows.length) {
+          for (const row of airRows) {
+            const dest = takeMovedAir(toUnits, player.id, row);
+            const have = Number(dest?.quantity) || 0;
+            const take = Math.min(have, Number(row.quantity) || 0);
+            if (!dest || take <= 0) continue;
+            dest.quantity = have - take;
+            if (dest.quantity <= 0) {
+              const idx = toUnits.indexOf(dest);
+              if (idx >= 0) toUnits.splice(idx, 1);
+            }
+            restoreGroupedAirRow(fromUnits, player.id, row, take);
+          }
+          continue;
+        }
         const priorRows = (lastMove.landPrior || []).filter((row) => row?.type === moveUnit.type);
         if (priorRows.length) {
           for (const row of priorRows) {
@@ -5091,15 +5319,20 @@ export class GameState {
       this._sweepRadioDeception();
     }
 
-    // Restore air unit origins - remove tracking for destination, could restore to source
-    // For simplicity, just clear the destination tracking (air unit is back at source)
-    if (this.airUnitOrigins && this.airUnitOrigins[lastMove.to]) {
+    // Put the air-origin book back to the entries this move replaced.
+    // Older rows only know to drop the destination entry.
+    if (lastMove.priorAirOrigins) {
+      if (!this.airUnitOrigins) this.airUnitOrigins = {};
+      for (const [type, snap] of Object.entries(lastMove.priorAirOrigins)) {
+        writeOriginSnap(this.airUnitOrigins, lastMove.to, type, snap?.to);
+        writeOriginSnap(this.airUnitOrigins, lastMove.from, type, snap?.from);
+      }
+    } else if (this.airUnitOrigins && this.airUnitOrigins[lastMove.to]) {
       for (const moveUnit of lastMove.units) {
         if (this.airUnitOrigins[lastMove.to][moveUnit.type]) {
           delete this.airUnitOrigins[lastMove.to][moveUnit.type];
         }
       }
-      // Clean up empty objects
       if (Object.keys(this.airUnitOrigins[lastMove.to]).length === 0) {
         delete this.airUnitOrigins[lastMove.to];
       }
@@ -6732,6 +6965,28 @@ export class GameState {
       });
     }
     this.lastIncomeRound[player.id] = round;
+  }
+
+  // A moved air stack with no movementUsed is a finished normal flight.
+  // movementUsed at or above the allowance is fully spent. A smaller
+  // movementUsed is movement still left and survives a local reload.
+  // Online docs are not rewritten.
+  _lockReloadedAirFlights() {
+    if (this.isMultiplayer === true) return;
+    const air = new Set(['fighter', 'bomber', 'tacticalBomber']);
+    const defs = this._unitDefs || this.unitDefs || {};
+    const totalFor = (type, owner) => {
+      const base = Number(defs[type]?.movement) || (type === 'bomber' ? 6 : 4);
+      const longRange = owner && this.hasTech?.(owner, 'longRangeAircraft') ? 2 : 0;
+      return base + longRange;
+    };
+    for (const stacks of Object.values(this.units || {})) {
+      for (const unit of stacks || []) {
+        if (!unit?.moved || !air.has(unit.type)) continue;
+        const used = Number(unit.movementUsed) || 0;
+        if (used <= 0 || used >= totalFor(unit.type, unit.owner)) delete unit.movementUsed;
+      }
+    }
   }
 
   _clearMovedFlags() {
@@ -9020,6 +9275,7 @@ export class GameState {
     this.winner = data.winner || null;
     this.winCondition = data.winCondition || null;
     this.playerTechs = data.playerTechs || {};
+    this._lockReloadedAirFlights();
     const pendingPick = data.pendingTechPick;
     this.pendingTechPick = pendingPick && pendingPick.playerId && Number(pendingPick.picks) > 0
       ? {

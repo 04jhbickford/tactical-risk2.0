@@ -10,6 +10,7 @@ globalThis.localStorage ??= { getItem() { return null; }, setItem() {}, removeIt
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
 const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, 'src/version.js')));
+const { stampAtLeast } = await import(pathToFileURL(join(root, 'tools/stamp-at-least.mjs')));
 const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(root, 'src/state/gameState.js')));
 const {
   applyPlotStep,
@@ -80,16 +81,15 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const stamp = 'V2.81.57-unified.80';
-  check('display stamp is V2.81.57-unified.80', GAME_VERSION === stamp);
+  check('display stamp is V2.81.57-unified.80 or later', stampAtLeast(GAME_VERSION, stamp));
   check('schema stays 12', SCHEMA_VERSION === 12);
-  const pins = [
-    `name="tr-game-version" content="${stamp}"`,
-    `window.__TR_GAME_VERSION = '${stamp}'`,
-    `var LOCKED = '${stamp}'`,
-    `style.css?v=${stamp}`,
-    `src/main.js?v=${stamp}`,
-  ];
-  check('index.html pins the stamp five times', pins.every((pin) => html.includes(pin)));
+  check('index.html pins the current stamp five times', [
+    `name="tr-game-version" content="${GAME_VERSION}"`,
+    `window.__TR_GAME_VERSION = '${GAME_VERSION}'`,
+    `var LOCKED = '${GAME_VERSION}'`,
+    `style.css?v=${GAME_VERSION}`,
+    `src/main.js?v=${GAME_VERSION}`,
+  ].every((pin) => html.includes(pin)));
   const panel = readFileSync(join(root, 'src/ui/playerPanel.js'), 'utf8');
   const plotSrc = readFileSync(join(root, 'src/ui/plotCourse.js'), 'utf8');
   const renderer = readFileSync(join(root, 'src/map/territoryRenderer.js'), 'utf8');
@@ -548,9 +548,23 @@ console.log('=== cascade undo is what a reload restores ===');
     && saved.airUnitOrigins.Mongolia.bomber.distance === 2, saved.airUnitOrigins);
   const loaded = new GameState({ risk: { factions: [] } }, AIR, []);
   loaded.loadFromJSON(saved);
-  const again = loaded.moveUnits('Mongolia', 'China', [{ type: 'bomber', quantity: 2 }], unitDefs);
-  check('reloaded bombers cannot take a new combat move', again.success === false, again.error);
-  check('the bombers are still in Mongolia after that refusal', qty(loaded, 'Mongolia', 'bomber') === 2);
+  const reloaded = (loaded.units.Mongolia || []).filter((unit) => unit.type === 'bomber');
+  // Two steps remain, so four movement is left. A reload must not wipe
+  // that remainder, and it must not hand back a fresh allowance of six.
+  check('reloaded bombers keep the steps that remain',
+    reloaded.length > 0 && reloaded.every((unit) => unit.moved === true && (unit.movementUsed || 0) === 2),
+    reloaded);
+  const walk = ['Novosibirsk', 'Evenki', 'Russia', 'Novosibirsk'];
+  let from = 'Mongolia';
+  let within = true;
+  for (const to of walk) {
+    const hop = loaded.moveUnits(from, to, [{ type: 'bomber', quantity: 2 }], unitDefs);
+    if (!hop.success) within = false;
+    from = to;
+  }
+  const past = loaded.moveUnits(from, 'Evenki', [{ type: 'bomber', quantity: 2 }], unitDefs);
+  check('a reload can spend the movement left and no more',
+    within && past.success === false && qty(loaded, from, 'bomber') === 2, past.error);
 }
 
 console.log('=== mixed air and land use the smallest remaining movement ===');
