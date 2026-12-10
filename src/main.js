@@ -48,6 +48,7 @@ import { PurchasePopup } from './ui/purchasePopup.js';
 import { MovementUI } from './ui/movementUI.js';
 import { pointerStartsUnitDrag, rightClickConfirmsMove } from './ui/mapPointer.js';
 import { dragMovementRoute } from './map/dragPath.js';
+import { plotCurrentName, plotDragSteps } from './ui/plotCourse.js';
 import { CombatUI } from './ui/combatUI.js';
 import { applyDeployAllPrompt, deployAllPrompt, runMobilizeDeployAll } from './ui/mobilizeDeployAll.js';
 import { confirmChoice } from './ui/confirmChoice.js';
@@ -439,6 +440,7 @@ async function init() {
   let dragStartPos = { x: 0, y: 0 };
   let dragCurrentPos = { x: 0, y: 0 };
   let dragValidDestinations = [];
+  let dragPlotCrossings = [];
   const DRAG_THRESHOLD = 5; // pixels before drag starts
 
   // Territory tooltip (shows on hover)
@@ -3190,6 +3192,7 @@ async function init() {
         // selection to the whole stack (9.22.26.09).
         isDraggingUnits = true;
         dragPathHover = undefined;
+        dragPlotCrossings = [];
         canvas.classList.add('dragging-units');
         canvas.classList.remove('panning');
 
@@ -3225,16 +3228,23 @@ async function init() {
       const hoverName = hit?.name || null;
       if (hoverName !== dragPathHover) {
         dragPathHover = hoverName;
-        const legal = !!(hoverName && dragValidDestinations.some((d) => d.name === hoverName));
-        const route = legal ? dragMovementRoute(gameState, {
-          from: dragSourceTerritory?.name,
-          to: hoverName,
-          playerId: gameState.currentPlayer?.id,
-          isCombatMove: gameState.turnPhase === TURN_PHASES.COMBAT_MOVE,
-          selection: playerPanel.moveSelectedUnits,
-          unitDefs,
-        }) : null;
-        territoryRenderer.setDragPath(route?.names || null);
+        if (playerPanel.isPlotting?.() && hoverName) {
+          dragPlotCrossings.push(hoverName);
+          const steps = plotDragSteps(gameState, playerPanel._plot, dragPlotCrossings);
+          const current = plotCurrentName(playerPanel._plot);
+          territoryRenderer.setDragPath(current ? [current, ...steps] : steps);
+        } else {
+          const legal = !!(hoverName && dragValidDestinations.some((d) => d.name === hoverName));
+          const route = legal ? dragMovementRoute(gameState, {
+            from: dragSourceTerritory?.name,
+            to: hoverName,
+            playerId: gameState.currentPlayer?.id,
+            isCombatMove: gameState.turnPhase === TURN_PHASES.COMBAT_MOVE,
+            selection: playerPanel.moveSelectedUnits,
+            unitDefs,
+          }) : null;
+          territoryRenderer.setDragPath(route?.names || null);
+        }
       }
 
       return;
@@ -3361,7 +3371,8 @@ async function init() {
       const validDest = hit && dragValidDestinations.find(d => d.name === hit.name);
 
       if (validDest && playerPanel.isPlotting?.()) {
-        const plotted = await playerPanel.plotCourseTo(hit.name);
+        if (hit?.name) dragPlotCrossings.push(hit.name);
+        const plotted = await playerPanel.plotCourseAlong(dragPlotCrossings);
         if (plotted?.moved) {
           const legs = plotted.steps?.length ? plotted.steps : [plotted];
           for (const leg of legs) {
@@ -3372,6 +3383,7 @@ async function init() {
         dragSourceTerritory = null;
         isDraggingUnits = false;
         dragPathHover = undefined;
+        dragPlotCrossings = [];
         territoryRenderer.setDragPath(null);
         territoryRenderer.setDragDestination(null, false, false);
         canvas.classList.remove('dragging-units');

@@ -170,13 +170,26 @@ function baselineFor(gameState, fromName, key, info, quantity) {
     const id = playerIdOf(gameState);
     const bonus = id && gameState?.hasTech?.(id, 'longRangeAircraft') ? 2 : 0;
     const total = (Number(info.def.movement) || 0) + bonus;
-    let used = airOriginDistance(gameState, fromName, info.type);
+    // A territory origin belongs to aircraft that already flew. Unmoved
+    // stacks waiting here still start at 0. If the selection is those
+    // fresh stacks, do not charge another stack's movementUsed either.
+    let fresh = 0;
+    let freshSpent = null;
+    let partial = null;
     for (const unit of gameState?.units?.[fromName] || []) {
       if (!unit || unit.type !== info.type || unit.id || unit.owner !== id) continue;
       if (airStackRemaining(unit, total) <= 0) continue;
-      used = Math.max(used, stackSpent(unit));
+      const spent = stackSpent(unit);
+      if (!unit.moved) {
+        fresh += positive(unit.quantity);
+        freshSpent = freshSpent == null ? spent : Math.min(freshSpent, spent);
+      } else if (spent > 0) {
+        partial = partial == null ? spent : Math.min(partial, spent);
+      }
     }
-    return used;
+    if (fresh >= quantity) return freshSpent || 0;
+    if (partial != null) return partial;
+    return 0;
   }
   const total = Number(info.def.movement) || 1;
   const groups = new Map();
@@ -287,11 +300,13 @@ function budgetFor(gameState, session, key, unitDefs) {
   if (def.isAir) {
     // Session steps are the budget. A missing or stale move label used to
     // report the full total after the first step (`!badge` or distance 0).
+    // Session steps are the budget. A shared territory origin must not
+    // shrink an unmoved stack, and a missing label must not restore the
+    // full total after a step.
     const cap = Math.max(0, total - expected);
     const badge = listedAircraftMoveLabel(gameState, from, info.type, unitDefs);
-    const tracked = badge ? badge.remaining : cap;
     return {
-      remaining: Math.min(tracked, cap),
+      remaining: cap,
       total: badge?.total || total,
       kind: 'air',
       type: info.type,
@@ -832,6 +847,7 @@ export async function applyPlotStep(gameState, session, toName, unitDefs, moveFn
     territory: toName,
     number: session.steps.length + 1,
   });
+  session.cascadeLocked = false;
   return {
     success: true,
     id: moveId,
@@ -901,6 +917,7 @@ export function undoPlotTo(gameState, session, moveId, unitDefs) {
     renumber(session);
     repairPlottedAir(gameState, session, unitDefs);
     sweepEmptyAirOrigins(gameState);
+    session.cascadeLocked = true;
     result = { success: true, undone: removed.length };
     return result;
   } finally {
@@ -926,12 +943,69 @@ export function sweepEmptyAirOrigins(gameState) {
   }
 }
 
+function clearPlottedMovementUsed(gameState, session, unitDefs) {
+  const id = playerIdOf(gameState);
+  const here = plotCurrentName(session);
+  for (const key of Object.keys(session?.moving || {})) {
+    const type = airSelectionType(key);
+    if (!unitDefs?.[type]?.isAir) continue;
+    for (const unit of gameState?.units?.[here] || []) {
+      if (!unit || unit.type !== type || unit.owner !== id || unit.id || !unit.moved) continue;
+      delete unit.movementUsed;
+    }
+  }
+}
+
 export function endPlotSession(gameState, session, unitDefs) {
   if (!session) return;
   if ((session.steps || []).length > 0) repairPlottedAir(gameState, session, unitDefs);
+  // Cascade undo marks the repaired flight finished so a reload cannot
+  // fly it again. A normal End Plotting keeps movementUsed.
+  if (session.cascadeLocked) clearPlottedMovementUsed(gameState, session, unitDefs);
   sweepEmptyAirOrigins(gameState);
   session.active = false;
   persistRepairedPlot(gameState);
+}
+
+// Territories the pointer actually entered, in order. A gap that is not
+// the next connected territory is not filled with a shorter path, so a
+// drag can steer through Mongolia instead of the shortest route.
+export function plotDragSteps(gameState, session, crossed) {
+  const steps = [];
+  let cursor = plotCurrentName(session);
+  if (!cursor) return steps;
+  for (const name of crossed || []) {
+    if (!name || name === cursor) continue;
+    const connections = gameState?.getConnections?.(cursor)
+      || gameState?.territoryByName?.[cursor]?.connections
+      || [];
+    if (!connections.includes(name)) break;
+    steps.push(name);
+    cursor = name;
+  }
+  return steps;
+}
+
+export async function applyPlotCrossings(gameState, session, crossed, unitDefs, moveFn = defaultMove) {
+  const route = plotDragSteps(gameState, session, crossed);
+  if (!route.length) return { success: false, error: 'Not a next step' };
+  const applied = [];
+  for (const name of route) {
+    const step = await applyPlotStep(gameState, session, name, unitDefs, moveFn);
+    if (!step?.success) {
+      if (!applied.length) return step || { success: false, error: 'Move failed' };
+      break;
+    }
+    applied.push(step);
+  }
+  const last = applied[applied.length - 1];
+  return {
+    success: true,
+    steps: applied,
+    from: applied[0].from,
+    to: last.to,
+    units: last.units,
+  };
 }
 
 // Bottom-anchored phone peek. Heights match the 44px plot controls and the

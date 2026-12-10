@@ -3995,15 +3995,23 @@ export class GameState {
         const spent = Math.max(0, Number(options.airSpent?.[airUnit.type]) || 0);
         movementRange = Math.max(0, catalogRange - spent);
       } else {
-        let used = 0;
+        // The territory origin belongs to stacks that already flew. An
+        // unmoved stack waiting here still has its own full range.
+        const groups = new Map();
         for (const unit of (this.units[fromTerritory] || [])) {
           if (!unit || unit.type !== airUnit.type || unit.owner !== player.id || unit.id) continue;
           const spent = Number(unit.movementUsed) || 0;
           if (unit.moved && spent <= 0) continue;
-          if (spent > used) used = spent;
+          groups.set(spent, (groups.get(spent) || 0) + (Number(unit.quantity) || 0));
         }
-        const originRaw = Number(this.airUnitOrigins?.[fromTerritory]?.[airUnit.type]?.distance) || 0;
-        if (originRaw > 0 && originRaw < 999) used = Math.max(used, originRaw);
+        const need = Number(airUnit.quantity) || 0;
+        let used = 0;
+        for (const level of [...groups.keys()].sort((a, b) => a - b)) {
+          if ((groups.get(level) || 0) >= need) {
+            used = level;
+            break;
+          }
+        }
         if (used > 0) movementRange = Math.min(movementRange, Math.max(0, catalogRange - used));
       }
 
@@ -4435,8 +4443,33 @@ export class GameState {
           const maxAir = maxMovement + (this.hasTech(player.id, 'longRangeAircraft') ? 2 : 0);
           const hopRaw = this._calculateAirDistance(fromTerritory, toTerritory);
           const hop = hopRaw >= 999 ? 1 : Math.max(1, hopRaw);
+          const assignRaid = raid && moveUnit.type === 'bomber';
           for (const [srcStr, quantity] of Object.entries(takenByMovementUsed)) {
             const src = parseInt(srcStr, 10) || 0;
+            // A normal flight (nothing spent yet, not a plot step) is
+            // finished. It must not join a stack that still has movementUsed,
+            // or it would inherit that stack's remaining movement.
+            if (!options.plotCourseStep && src <= 0) {
+              const plain = toUnits.find((unit) => (
+                unit.type === moveUnit.type
+                && unit.owner === player.id
+                && !unit.id
+                && unit.moved
+                && !!unit.raid === assignRaid
+                && !(Number(unit.movementUsed) > 0)
+              ));
+              if (plain) plain.quantity += quantity;
+              else {
+                toUnits.push({
+                  type: moveUnit.type,
+                  quantity,
+                  owner: player.id,
+                  moved: true,
+                  ...(assignRaid ? { raid: true } : {}),
+                });
+              }
+              continue;
+            }
             const nextUsed = Math.min(maxAir, src + hop);
             const destUnit = toUnits.find((unit) => (
               unit.type === moveUnit.type
@@ -4499,6 +4532,7 @@ export class GameState {
             && u.owner === player.id
             && u.moved
             && !!u.raid === assignRaid
+            && !(unitDef.isAir && Number(u.movementUsed) > 0)
           ));
           if (destUnit) {
             // Merge with existing moved stack
@@ -6784,24 +6818,24 @@ export class GameState {
     this.lastIncomeRound[player.id] = round;
   }
 
-  // A saved air stack with moved set is a finished flight on reload.
-  // The live session still spends movementUsed. Stripping it here is what
-  // stops a refresh from flying the rest of a plotted route.
+  // A moved air stack with no movementUsed is a finished flight: a normal
+  // move, a stack that spent its whole budget, or a cascade undo that
+  // locked the route. A partial movementUsed is movement still left and
+  // survives a local reload. Online docs are not rewritten.
   _lockReloadedAirFlights() {
-    // Online docs keep movementUsed so a rejoin can spend what is left.
-    // A local autosave reloads a moved air stack as a finished flight,
-    // which is the reload lock from unified.80.
     if (this.isMultiplayer === true) return;
     const air = new Set(['fighter', 'bomber', 'tacticalBomber']);
+    const defs = this._unitDefs || this.unitDefs || {};
+    const totalFor = (type, owner) => {
+      const base = Number(defs[type]?.movement) || (type === 'bomber' ? 6 : 4);
+      const longRange = owner && this.hasTech?.(owner, 'longRangeAircraft') ? 2 : 0;
+      return base + longRange;
+    };
     for (const stacks of Object.values(this.units || {})) {
       for (const unit of stacks || []) {
         if (!unit?.moved || !air.has(unit.type)) continue;
-        delete unit.movementUsed;
-      }
-      for (const unit of stacks || []) {
-        for (const craft of unit?.aircraft || []) {
-          if (craft?.moved && air.has(craft.type)) delete craft.movementUsed;
-        }
+        const used = Number(unit.movementUsed) || 0;
+        if (used <= 0 || used >= totalFor(unit.type, unit.owner)) delete unit.movementUsed;
       }
     }
   }
@@ -9074,7 +9108,6 @@ export class GameState {
     this._normalizeAfterLoad();
     this.territoryState = data.territoryState;
     this.units = data.units;
-    this._lockReloadedAirFlights();
     this._scrubDeadUnits();
     this._seaOnLandRepairs = repairSeaUnitsOnLand(this, this._unitDefs || this.unitDefs || {});
     this.ensureUniqueShipIds();
@@ -9093,6 +9126,7 @@ export class GameState {
     this.winner = data.winner || null;
     this.winCondition = data.winCondition || null;
     this.playerTechs = data.playerTechs || {};
+    this._lockReloadedAirFlights();
     const pendingPick = data.pendingTechPick;
     this.pendingTechPick = pendingPick && pendingPick.playerId && Number(pendingPick.picks) > 0
       ? {

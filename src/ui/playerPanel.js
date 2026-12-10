@@ -109,6 +109,7 @@ import {
   returnHomeAaTerritories,
 } from '../state/airLanding.js';
 import {
+  applyPlotCrossings,
   applyPlotRoute,
   applyPlotStep,
   createPlotSession,
@@ -6489,6 +6490,34 @@ export class PlayerPanel {
       isEnemy: !!row.isEnemy,
       distance: row.distance || 1,
     }));
+  }
+
+  async plotCourseAlong(crossed) {
+    if (!this.isPlotting() || this._plotBusy) return { handled: true, moved: false };
+    this._plotBusy = true;
+    try {
+      const result = await applyPlotCrossings(
+        this.gameState,
+        this._plot,
+        crossed,
+        this.unitDefs,
+        moveUnitsWithRaidPrompt,
+      );
+      if (!result?.success) return { handled: true, moved: false };
+      this._retargetPlotTerritory();
+      this.movePendingDest = null;
+      return {
+        handled: true,
+        moved: true,
+        from: result.from,
+        to: result.to,
+        units: result.units,
+        steps: result.steps || [],
+      };
+    } finally {
+      this._plotBusy = false;
+      this._scheduleRender();
+    }
   }
 
   async plotCourseTo(name) {

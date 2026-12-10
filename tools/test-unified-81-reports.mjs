@@ -19,10 +19,12 @@ const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(
 const { UnitRenderer } = await import(pathToFileURL(join(root, 'src/map/unitRenderer.js')));
 const { bindDiscordTurnPing } = await import(pathToFileURL(join(root, 'src/multiplayer/discordTurnPing.js')));
 const {
+  applyPlotCrossings,
   applyPlotRoute,
   applyPlotStep,
   createPlotSession,
   endPlotSession,
+  plotDragSteps,
   plotCourseOffered,
   plotOverlay,
   plotPaneHtml,
@@ -295,6 +297,141 @@ console.log('=== E. return to base keeps plotted aircraft and warns on AA ===');
   const after = qty(gs, 'Home', 'bomber') + qty(gs, 'West', 'bomber') + qty(gs, 'Far', 'bomber') + qty(gs, 'Gap', 'bomber');
   check('return to base flies the bomber home and does not remove it',
     sent.moved === 1 && qty(gs, 'Home', 'bomber') === 1 && after === before, { sent, before, after });
+}
+
+console.log('=== fresh bombers are not charged another stack origin ===');
+{
+  const names = ['S', 'M', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
+  const line = names.map((name, index) => ({
+    name,
+    isWater: false,
+    connections: [names[index - 1], names[index + 1]].filter(Boolean),
+  }));
+  const owners = Object.fromEntries(names.map((name) => [name, 'usa']));
+  const gs = playing(line, owners, {
+    S: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+    M: [{ type: 'bomber', quantity: 2, owner: 'usa' }],
+  });
+  const arrived = gs.moveUnits('S', 'M', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('a normal bomber can land on fresh bombers', arrived.success === true, arrived.error);
+  const far = gs.moveUnits('M', 'T6', [{ type: 'bomber', quantity: 2 }], unitDefs);
+  check('the fresh bombers still have their own range of 6', far.success === true && qty(gs, 'T6', 'bomber') === 2, far.error);
+  const again = playing(line, owners, {
+    S: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+    M: [{ type: 'bomber', quantity: 2, owner: 'usa' }],
+  });
+  again.moveUnits('S', 'M', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  const session = createPlotSession({
+    from: 'M', selection: { bomber: 2 }, unitDefs, gameState: again,
+  });
+  const tally = plotTally(again, session, unitDefs);
+  check('plot course on the fresh bombers starts at 6 of 6', tally.remaining === 6 && tally.total === 6, tally);
+  const step = await applyPlotStep(again, session, 'T1', unitDefs);
+  check('the first step from the fresh bombers is allowed', step.success === true && qty(again, 'T1', 'bomber') === 2, step.error);
+}
+
+console.log('=== a finished normal flight does not join a plotted stack ===');
+{
+  const names = ['A', 'B', 'C', 'D', 'E'];
+  const line = names.map((name, index) => ({
+    name,
+    isWater: false,
+    connections: [names[index - 1], names[index + 1]].filter(Boolean),
+  }));
+  const owners = Object.fromEntries(names.map((name) => [name, 'usa']));
+  const gs = playing(line, owners, {
+    A: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+    E: [{ type: 'bomber', quantity: 2, owner: 'usa', moved: true, movementUsed: 1 }],
+  });
+  gs.airUnitOrigins = { E: { bomber: { origin: 'D', distance: 1, movement: 6 } } };
+  const flown = gs.moveUnits('A', 'E', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('the distance-4 flight lands', flown.success === true, flown.error);
+  const atE = (gs.units.E || []).filter((unit) => unit.type === 'bomber');
+  const spent = atE.find((unit) => unit.moved && !(Number(unit.movementUsed) > 0));
+  const plotted = atE.find((unit) => (Number(unit.movementUsed) || 0) === 1);
+  check('the finished flight stays its own spent stack',
+    spent?.quantity === 1 && plotted?.quantity === 2, atE);
+  const tooMany = gs.moveUnits('E', 'D', [{ type: 'bomber', quantity: 3 }], unitDefs);
+  check('the spent bomber cannot fly on with the plotted ones', tooMany.success === false, tooMany.error);
+  const rest = gs.moveUnits('E', 'D', [{ type: 'bomber', quantity: 2 }], unitDefs);
+  check('the plotted bombers can still spend their own movement',
+    rest.success === true && qty(gs, 'D', 'bomber') === 2 && qty(gs, 'E', 'bomber') === 1, rest.error);
+}
+
+console.log('=== a drag follows the territories the pointer crosses ===');
+{
+  const board = [
+    { name: 'Home', isWater: false, connections: ['Novosibirsk'] },
+    { name: 'Novosibirsk', isWater: false, connections: ['Home', 'Mongolia', 'China'] },
+    { name: 'Mongolia', isWater: false, connections: ['Novosibirsk', 'China'] },
+    { name: 'China', isWater: false, connections: ['Novosibirsk', 'Mongolia', 'Manchuria'] },
+    { name: 'Manchuria', isWater: false, connections: ['China'] },
+  ];
+  const owners = Object.fromEntries(board.map((t) => [t.name, 'usa']));
+  const gs = playing(board, owners, {
+    Novosibirsk: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+  });
+  const session = createPlotSession({
+    from: 'Novosibirsk', selection: { bomber: 1 }, unitDefs, gameState: gs,
+  });
+  const shortest = typeof plotRouteNames === 'function'
+    ? plotRouteNames(gs, session, 'Manchuria', unitDefs)
+    : null;
+  const crossed = ['Mongolia', 'China', 'Manchuria'];
+  const steered = typeof plotDragSteps === 'function' ? plotDragSteps(gs, session, crossed) : [];
+  check('the shortest path skips Mongolia', shortest?.join(',') === 'China,Manchuria', shortest);
+  check('the drag keeps the territories the pointer crossed', steered.join(',') === crossed.join(','), steered);
+  const flown = typeof applyPlotCrossings === 'function'
+    ? await applyPlotCrossings(gs, session, crossed, unitDefs)
+    : { success: false, error: 'missing' };
+  check('each crossed territory is one plotted step',
+    flown.success === true
+    && session.steps.map((step) => step.territory).join(',') === crossed.join(',')
+    && plotTally(gs, session, unitDefs).remaining === 3
+    && qty(gs, 'Manchuria', 'bomber') === 1,
+    flown.error);
+}
+
+console.log('=== reload keeps movement that is still left ===');
+{
+  const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+  const line = names.map((name, index) => ({
+    name,
+    isWater: false,
+    connections: [names[index - 1], names[index + 1]].filter(Boolean),
+  }));
+  const owners = Object.fromEntries(names.map((name) => [name, 'usa']));
+  const gs = playing(line, owners, {
+    A: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+  });
+  const session = createPlotSession({
+    from: 'A', selection: { bomber: 1 }, unitDefs, gameState: gs,
+  });
+  const one = await applyPlotStep(gs, session, 'B', unitDefs);
+  check('reload setup takes one step', one.success === true, one.error);
+  endPlotSession(gs, session, unitDefs);
+  const loaded = new GameState({ risk: { factions: [] } }, line, []);
+  loaded.loadFromJSON(gs.toJSON());
+  const more = loaded.moveUnits('B', 'C', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('a reload can spend movement that is still left', more.success === true && qty(loaded, 'C', 'bomber') === 1, more.error);
+
+  const spentGame = playing(line, owners, {
+    A: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+  });
+  const spentSession = createPlotSession({
+    from: 'A', selection: { bomber: 1 }, unitDefs, gameState: spentGame,
+  });
+  let walked = true;
+  for (const name of ['B', 'C', 'D', 'E', 'F', 'G']) {
+    const step = await applyPlotStep(spentGame, spentSession, name, unitDefs);
+    if (!step.success) walked = false;
+  }
+  endPlotSession(spentGame, spentSession, unitDefs);
+  const spentLoad = new GameState({ risk: { factions: [] } }, line, []);
+  spentLoad.loadFromJSON(spentGame.toJSON());
+  const past = spentLoad.moveUnits('G', 'F', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('a reload cannot move a bomber that spent all six',
+    walked && past.success === false && qty(spentLoad, 'G', 'bomber') === 1, past.error);
 }
 
 if (failures) {
