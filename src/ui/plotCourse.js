@@ -847,7 +847,6 @@ export async function applyPlotStep(gameState, session, toName, unitDefs, moveFn
     territory: toName,
     number: session.steps.length + 1,
   });
-  session.cascadeLocked = false;
   return {
     success: true,
     id: moveId,
@@ -917,7 +916,6 @@ export function undoPlotTo(gameState, session, moveId, unitDefs) {
     renumber(session);
     repairPlottedAir(gameState, session, unitDefs);
     sweepEmptyAirOrigins(gameState);
-    session.cascadeLocked = true;
     result = { success: true, undone: removed.length };
     return result;
   } finally {
@@ -943,25 +941,9 @@ export function sweepEmptyAirOrigins(gameState) {
   }
 }
 
-function clearPlottedMovementUsed(gameState, session, unitDefs) {
-  const id = playerIdOf(gameState);
-  const here = plotCurrentName(session);
-  for (const key of Object.keys(session?.moving || {})) {
-    const type = airSelectionType(key);
-    if (!unitDefs?.[type]?.isAir) continue;
-    for (const unit of gameState?.units?.[here] || []) {
-      if (!unit || unit.type !== type || unit.owner !== id || unit.id || !unit.moved) continue;
-      delete unit.movementUsed;
-    }
-  }
-}
-
 export function endPlotSession(gameState, session, unitDefs) {
   if (!session) return;
   if ((session.steps || []).length > 0) repairPlottedAir(gameState, session, unitDefs);
-  // Cascade undo marks the repaired flight finished so a reload cannot
-  // fly it again. A normal End Plotting keeps movementUsed.
-  if (session.cascadeLocked) clearPlottedMovementUsed(gameState, session, unitDefs);
   sweepEmptyAirOrigins(gameState);
   session.active = false;
   persistRepairedPlot(gameState);

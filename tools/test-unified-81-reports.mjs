@@ -30,6 +30,7 @@ const {
   plotPaneHtml,
   plotRouteNames,
   plotTally,
+  undoPlotTo,
 } = await import(pathToFileURL(join(root, 'src/ui/plotCourse.js')));
 const {
   applyNcmReturnToBase,
@@ -432,6 +433,107 @@ console.log('=== reload keeps movement that is still left ===');
   const past = spentLoad.moveUnits('G', 'F', [{ type: 'bomber', quantity: 1 }], unitDefs);
   check('a reload cannot move a bomber that spent all six',
     walked && past.success === false && qty(spentLoad, 'G', 'bomber') === 1, past.error);
+}
+
+console.log('=== undo keeps the movement that is still left ===');
+{
+  const owners = { Home: 'usa', West: 'usa', North: 'usa', Far: 'usa', Gap: 'usa' };
+  const gs = playing(AIR, owners, {
+    Home: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+  });
+  const session = createPlotSession({
+    from: 'Home', selection: { bomber: 1 }, unitDefs, gameState: gs,
+  });
+  await applyPlotStep(gs, session, 'West', unitDefs);
+  await applyPlotStep(gs, session, 'Far', unitDefs);
+  const undone = undoPlotTo(gs, session, session.steps[1].id, unitDefs);
+  check('a single-step undo leaves the first step', undone.success === true && session.steps.length === 1, undone);
+  endPlotSession(gs, session, unitDefs);
+  const live = (gs.units.West || []).find((unit) => unit.type === 'bomber');
+  const onward = gs.moveUnits('West', 'Far', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('after undo and End Plotting the bomber can still move',
+    live?.moved === true && (live.movementUsed || 0) === 1 && onward.success === true, onward.error);
+
+  const again = playing(AIR, owners, {
+    Home: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+  });
+  const againSession = createPlotSession({
+    from: 'Home', selection: { bomber: 1 }, unitDefs, gameState: again,
+  });
+  await applyPlotStep(again, againSession, 'West', unitDefs);
+  await applyPlotStep(again, againSession, 'Far', unitDefs);
+  undoPlotTo(again, againSession, againSession.steps[1].id, unitDefs);
+  endPlotSession(again, againSession, unitDefs);
+  const loaded = new GameState({ risk: { factions: [] } }, AIR, []);
+  loaded.loadFromJSON(again.toJSON());
+  const kept = (loaded.units.West || []).find((unit) => unit.type === 'bomber');
+  const after = loaded.moveUnits('West', 'Far', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('that remainder survives a reload',
+    kept?.moved === true && (kept.movementUsed || 0) === 1 && after.success === true, after.error);
+  const extra = [];
+  let from = 'Far';
+  for (const to of ['Gap', 'Home', 'North', 'Home', 'West']) {
+    const hop = loaded.moveUnits(from, to, [{ type: 'bomber', quantity: 1 }], unitDefs);
+    extra.push(hop.success);
+    if (hop.success) from = to;
+  }
+  check('a reload cannot grant more movement than remains',
+    extra.join(',') === 'true,true,true,true,false', extra);
+
+  const chain = [
+    { name: 'P0', isWater: false, connections: ['P1'] },
+    { name: 'P1', isWater: false, connections: ['P0', 'P2'] },
+    { name: 'P2', isWater: false, connections: ['P1', 'P3'] },
+    { name: 'P3', isWater: false, connections: ['P2', 'P4'] },
+    { name: 'P4', isWater: false, connections: ['P3'] },
+  ];
+  const chainOwners = Object.fromEntries(chain.map((t) => [t.name, 'usa']));
+  const cascaded = playing(chain, chainOwners, {
+    P0: [{ type: 'bomber', quantity: 1, owner: 'usa' }],
+  });
+  const cascade = createPlotSession({
+    from: 'P0', selection: { bomber: 1 }, unitDefs, gameState: cascaded,
+  });
+  for (const name of ['P1', 'P2', 'P3', 'P4']) {
+    await applyPlotStep(cascaded, cascade, name, unitDefs);
+  }
+  undoPlotTo(cascaded, cascade, cascade.steps[2].id, unitDefs);
+  endPlotSession(cascaded, cascade, unitDefs);
+  const away = (cascaded.units.P2 || []).find((unit) => unit.type === 'bomber');
+  const cascadeLoad = new GameState({ risk: { factions: [] } }, chain, []);
+  cascadeLoad.loadFromJSON(cascaded.toJSON());
+  const awayLoaded = (cascadeLoad.units.P2 || []).find((unit) => unit.type === 'bomber');
+  const still = cascadeLoad.moveUnits('P2', 'P3', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('a cascade undo that leaves the bomber away keeps the steps that remain',
+    cascade.steps.length === 2
+    && away?.moved === true && (away.movementUsed || 0) === 2
+    && awayLoaded?.moved === true && (awayLoaded.movementUsed || 0) === 2
+    && still.success === true,
+    { steps: cascade.steps.length, away, awayLoaded, error: still.error });
+}
+
+console.log('=== a mixed movement level cannot fly on the fresh range ===');
+{
+  const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+  const line = names.map((name, index) => ({
+    name,
+    isWater: false,
+    connections: [names[index - 1], names[index + 1]].filter(Boolean),
+  }));
+  const owners = Object.fromEntries(names.map((name) => [name, 'usa']));
+  const gs = playing(line, owners, {
+    A: [
+      { type: 'bomber', quantity: 2, owner: 'usa' },
+      { type: 'bomber', quantity: 1, owner: 'usa', moved: true, movementUsed: 4 },
+    ],
+  });
+  const tooFar = gs.moveUnits('A', 'G', [{ type: 'bomber', quantity: 3 }], unitDefs);
+  check('moveUnits refuses a mixed stack the most-spent bomber cannot finish',
+    tooFar.success === false && qty(gs, 'A', 'bomber') === 3, tooFar.error);
+  const mid = gs.moveUnits('A', 'C', [{ type: 'bomber', quantity: 3 }], unitDefs);
+  const spent = (gs.units.C || []).find((unit) => unit.type === 'bomber' && (unit.movementUsed || 0) >= 6);
+  check('a two-step mixed move stays inside the spent bomber allowance',
+    mid.success === true && spent?.quantity === 1 && (spent.movementUsed || 0) === 6, mid.error);
 }
 
 if (failures) {

@@ -4005,12 +4005,14 @@ export class GameState {
           groups.set(spent, (groups.get(spent) || 0) + (Number(unit.quantity) || 0));
         }
         const need = Number(airUnit.quantity) || 0;
+        // Take the least-spent stacks first. A mixed selection is limited
+        // by the most-spent stack that selection actually has to include.
+        let covered = 0;
         let used = 0;
-        for (const level of [...groups.keys()].sort((a, b) => a - b)) {
-          if ((groups.get(level) || 0) >= need) {
-            used = level;
-            break;
-          }
+        for (const [level, count] of [...groups.entries()].sort((a, b) => a[0] - b[0])) {
+          if (covered >= need) break;
+          covered += count;
+          used = level;
         }
         if (used > 0) movementRange = Math.min(movementRange, Math.max(0, catalogRange - used));
       }
@@ -4253,6 +4255,9 @@ export class GameState {
 
       if (totalAvailable < moveUnit.quantity) {
         return { success: false, error: `Not enough ${moveUnit.type} to move` };
+      }
+      if (unitDef.isAir && !options.plotCourseStep) {
+        sourceStacks.sort((a, b) => (Number(a.movementUsed) || 0) - (Number(b.movementUsed) || 0));
       }
 
       // Check movement rules
@@ -6818,10 +6823,10 @@ export class GameState {
     this.lastIncomeRound[player.id] = round;
   }
 
-  // A moved air stack with no movementUsed is a finished flight: a normal
-  // move, a stack that spent its whole budget, or a cascade undo that
-  // locked the route. A partial movementUsed is movement still left and
-  // survives a local reload. Online docs are not rewritten.
+  // A moved air stack with no movementUsed is a finished normal flight.
+  // movementUsed at or above the allowance is fully spent. A smaller
+  // movementUsed is movement still left and survives a local reload.
+  // Online docs are not rewritten.
   _lockReloadedAirFlights() {
     if (this.isMultiplayer === true) return;
     const air = new Set(['fighter', 'bomber', 'tacticalBomber']);
