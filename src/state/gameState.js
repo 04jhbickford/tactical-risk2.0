@@ -48,7 +48,7 @@ import {
 } from './unitLedger.js';
 import { omitUndefinedDeep, persistableUnit } from './persistState.js';
 import { newLocalMatchId, shouldAcceptDesktopAutosave } from './localDesktopResume.js';
-import { forgetActionLog, isQuotaError, releaseActionLogStorage } from '../ui/actionLog.js';
+import { forgetActionLog, freeActionLogSpaceForAutosave, isQuotaError } from './actionLogStorage.js';
 import { flushDiceBuffer, observeRolledDie } from '../stats/diceTracker.js';
 import {
   DIRECT_TECH_IPC_COST,
@@ -9469,9 +9469,15 @@ export class GameState {
       } catch (err) {
         if (!isQuotaError(err)) throw err;
         console.warn('Auto-save needs room. Dropping the action log and retrying.', err);
-        releaseActionLogStorage(localStorage);
-        localStorage.setItem('tacticalRisk_autoSave', data);
-        localStorage.setItem('tacticalRisk_autoSave_time', new Date().toISOString());
+        const wrote = freeActionLogSpaceForAutosave(localStorage, {
+          currentMatchId: next.localMatchId,
+          write: () => {
+            localStorage.setItem('tacticalRisk_autoSave', data);
+            localStorage.setItem('tacticalRisk_autoSave_time', new Date().toISOString());
+            return true;
+          },
+        });
+        if (!wrote) throw err;
       }
       const prevId = String(previous?.localMatchId || '');
       const nextId = String(next.localMatchId || '');

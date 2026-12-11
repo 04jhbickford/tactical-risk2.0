@@ -484,9 +484,26 @@ console.log('=== Save & Exit keeps the log; resign archives every line ===');
     lines: ['Round 2 - Robert\'s turn begins'],
   });
   const merged = loadGameLogs(localStorage)[0];
+  const higher = rememberGameLog(localStorage, {
+    id: archived[0].id,
+    savedAt: Date.now(),
+    round: 9,
+    players: ['Robert'],
+    lines: ['Round 2 - Robert\'s turn begins'],
+  });
+  const lower = rememberGameLog(localStorage, {
+    id: archived[0].id,
+    savedAt: Date.now(),
+    round: 1,
+    players: ['Robert'],
+    lines: ['Round 2 - Robert\'s turn begins', 'kept the longer round'],
+  });
   check('a shorter archive does not replace the longer log',
     merged.lines.length >= 3
-    && merged.lines.some((line) => line.includes('1 destroyer')));
+    && merged.lines.some((line) => line.includes('1 destroyer'))
+    && higher[0].round === 9
+    && lower[0].round === 9
+    && lower[0].lines.some((line) => line.includes('kept the longer round')));
 
   mem.clear();
   const orphan = board();
@@ -560,6 +577,37 @@ console.log('=== resumable logs survive a sweep; online logs use the game id ===
     wrote === true
     && localStorage.getItem(actionLogStorageKey('hotseat')) == null
     && localStorage.getItem(onlineKey) != null);
+
+  mem.clear();
+  localStorage.setItem('tacticalRisk_lastMatch', JSON.stringify({ gameId: 'remembered-online' }));
+  const rememberedKey = actionLogStorageKey(onlineActionLogMatchId('remembered-online'));
+  localStorage.setItem(rememberedKey, '["stay"]');
+  localStorage.setItem(actionLogStorageKey('dead-local'), '["no"]');
+  const rememberedSweep = new ActionLog();
+  rememberedSweep.setGameState(board());
+  check('the sweep keeps a remembered online game',
+    localStorage.getItem(rememberedKey) != null
+    && localStorage.getItem(actionLogStorageKey('dead-local')) == null);
+
+  mem.clear();
+  const listed = board();
+  listed.isMultiplayer = true;
+  listed.syncManager = { gameId: 'still-listed' };
+  const listedLog = new ActionLog();
+  listedLog.setGameState(listed);
+  listedLog.log('phase', { message: 'online local line' });
+  listedLog.flush();
+  localStorage.removeItem('tacticalRisk_lastMatch');
+  const finishedKey = actionLogStorageKey(onlineActionLogMatchId('finished-online'));
+  localStorage.setItem(finishedKey, '["done"]');
+  const cache = JSON.parse(localStorage.getItem('tacticalRisk_resumableGames') || '[]');
+  cache.push({ id: 'finished-online', status: 'finished' });
+  localStorage.setItem('tacticalRisk_resumableGames', JSON.stringify(cache));
+  const afterExit = new ActionLog();
+  afterExit.setGameState(board());
+  check('Save & Exit keeps an online log My Games can still resume',
+    (localStorage.getItem(actionLogStorageKey(onlineActionLogMatchId('still-listed'))) || '').includes('online local line')
+    && localStorage.getItem(finishedKey) == null);
 }
 
 console.log('=== unload flush, archive wiring, quota retry, panel dedupe ===');
@@ -586,6 +634,22 @@ console.log('=== unload flush, archive wiring, quota retry, panel dedupe ===');
   (events.get('beforeunload') || []).at(-1)?.();
   check('beforeunload writes the pending log',
     (localStorage.getItem(actionLogStorageKey(unloadGame.localMatchId)) || '').includes('flush on beforeunload'));
+  const resignedGame = board();
+  const resigned = new ActionLog();
+  resigned.setGameState(resignedGame);
+  const pending = [];
+  const previousTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn) => { pending.push(fn); return pending.length; };
+  resigned.log('phase', { message: 'before resign' });
+  globalThis.setTimeout = previousTimeout;
+  const resignKey = actionLogStorageKey(resignedGame.localMatchId);
+  archiveMatchLog(localStorage, resigned, resignedGame);
+  resigned.flush();
+  pending.at(-1)?.();
+  (events.get('pagehide') || []).at(-1)?.();
+  check('resign then pagehide does not restore the live key',
+    localStorage.getItem(resignKey) == null
+    && loadGameLogs(localStorage).some((row) => row.lines.some((line) => line.includes('before resign'))));
   globalThis.addEventListener = previousListen;
 
   const mainSrc = readFileSync(join(root, 'src/main.js'), 'utf8');
@@ -600,25 +664,40 @@ console.log('=== unload flush, archive wiring, quota retry, panel dedupe ===');
     && !leaveBody.includes('archiveMatchLog')
     && !leaveBody.includes('archiveCurrentLog')
     && !leaveBody.includes('forgetActionLog'));
+  const resignCalls = resignBody.match(/archiveCurrentLog\(gameState\)/g) || [];
   check('game over and resign archive through archiveMatchLog',
     /archiveMatchLog\(localStorage,\s*actionLog,\s*gs\)/.test(mainSrc)
     && /archiveCurrentLog\(gs\)/.test(mainSrc)
-    && resignBody.includes('archiveCurrentLog(gameState)'));
+    && resignCalls.length === 3);
 
+  mem.clear();
   const crowded = board();
-  const otherKey = actionLogStorageKey('other-log');
-  localStorage.setItem(actionLogStorageKey(crowded.localMatchId), 'x'.repeat(1000));
-  localStorage.setItem(otherKey, 'y'.repeat(1000));
+  const currentKey = actionLogStorageKey(crowded.localMatchId);
+  const olderKey = actionLogStorageKey(onlineActionLogMatchId('older-game'));
+  const newerKey = actionLogStorageKey(onlineActionLogMatchId('newer-game'));
+  const staleKey = actionLogStorageKey('stale-log');
+  localStorage.setItem('tacticalRisk_resumableGames', JSON.stringify([
+    { id: 'older-game', status: 'active' },
+    { id: 'newer-game', status: 'active' },
+  ]));
+  localStorage.setItem(olderKey, 'older');
+  localStorage.setItem(newerKey, 'newer');
+  localStorage.setItem(staleKey, 'stale');
+  localStorage.setItem(currentKey, 'current');
+  const removed = [];
+  const origRemove = localStorage.removeItem.bind(localStorage);
+  localStorage.removeItem = (key) => {
+    if (String(key).startsWith('tacticalRisk_actionLog_')) removed.push(key);
+    origRemove(key);
+  };
   let saveAttempts = 0;
   const allowSave = localStorage.setItem.bind(localStorage);
   localStorage.setItem = (key, value) => {
-    if (key === 'tacticalRisk_autoSave') {
+    if (key === 'tacticalRisk_autoSave' && localStorage.getItem(currentKey) != null) {
       saveAttempts += 1;
-      if (saveAttempts === 1) {
-        const err = new Error('quota');
-        err.name = 'QuotaExceededError';
-        throw err;
-      }
+      const err = new Error('quota');
+      err.name = 'QuotaExceededError';
+      throw err;
     }
     allowSave(key, value);
   };
@@ -628,14 +707,45 @@ console.log('=== unload flush, archive wiring, quota retry, panel dedupe ===');
   const savedAnyway = crowded.autoSave();
   console.warn = previousWarn;
   localStorage.setItem = allowSave;
+  localStorage.removeItem = origRemove;
   const savedDoc = JSON.parse(localStorage.getItem('tacticalRisk_autoSave') || 'null');
-  check('a quota error drops the log and the autosave retries once',
+  check('a quota error drops stale logs, then older resumable logs, then the current log',
     savedAnyway === true
-    && saveAttempts === 2
     && savedDoc?.localMatchId === crowded.localMatchId
-    && localStorage.getItem(actionLogStorageKey(crowded.localMatchId)) == null
-    && localStorage.getItem(otherKey) == null
-    && quotaWarnings.some((line) => line.includes('Dropping the action log')), { saveAttempts, quotaWarnings });
+    && removed[0] === staleKey
+    && removed[1] === olderKey
+    && removed[2] === newerKey
+    && removed[3] === currentKey
+    && saveAttempts === 4
+    && quotaWarnings.some((line) => line.includes('Dropping the action log')), { removed, saveAttempts });
+
+  const failed = board();
+  const failedKey = actionLogStorageKey(failed.localMatchId);
+  localStorage.setItem(failedKey, '{"stale":1}');
+  const failedLog = new ActionLog();
+  failedLog.setGameState(failed);
+  const allowFailed = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (key, value) => {
+    if (String(key).startsWith('tacticalRisk_actionLog_')) {
+      const err = new Error('quota');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    allowFailed(key, value);
+  };
+  failedLog.entries = [{
+    type: 'phase',
+    data: { message: 'm'.repeat(ACTION_LOG_BYTE_BUDGET) },
+    timestamp: new Date(),
+    round: 1,
+    player: null,
+  }];
+  const quietWarn = console.warn;
+  console.warn = () => {};
+  failedLog.flush();
+  console.warn = quietWarn;
+  localStorage.setItem = allowFailed;
+  check('a failed log write does not leave its key behind', localStorage.getItem(failedKey) == null);
 
   const dedupeGame = board();
   dedupeGame.matchLog = [{

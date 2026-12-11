@@ -3,6 +3,24 @@
 
 import { possessivePhrase } from '../utils/possessive.js';
 import { emitGameEvent, mapActionLogTypeToKind, shouldFanOutActionLogType } from '../multiplayer/gameEventLog.js';
+import {
+  ACTION_LOG_STORAGE_PREFIX,
+  actionLogStorageKey,
+  forgetActionLog,
+  onlineActionLogMatchId,
+  rememberResumableOnlineGame,
+  resolveActionLogMatchId,
+  resumableActionLogMatchIds,
+  sweepStaleActionLogs,
+} from '../state/actionLogStorage.js';
+
+export {
+  ACTION_LOG_STORAGE_PREFIX,
+  actionLogStorageKey,
+  forgetActionLog,
+  onlineActionLogMatchId,
+  sweepStaleActionLogs,
+};
 
 // One combat or non-combat move. Player, counts, origin, and destination
 // stay on the line. Separate moves are not folded into "Moved to X".
@@ -22,15 +40,8 @@ export function entriesForLogTab(entries) {
   return Array.isArray(entries) ? entries.slice() : [];
 }
 
-export const ACTION_LOG_STORAGE_PREFIX = 'tacticalRisk_actionLog_';
-
 function actionLogStorage() {
   return typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
-}
-
-export function actionLogStorageKey(matchId) {
-  const id = String(matchId || '').replace(/[^\w.-]/g, '').slice(0, 48);
-  return id ? `${ACTION_LOG_STORAGE_PREFIX}${id}` : '';
 }
 
 let restoredEntrySeq = 0;
@@ -72,88 +83,6 @@ export function trimSerializedLog(rows, budget = ACTION_LOG_BYTE_BUDGET) {
   return keep > 0 ? list.slice(list.length - keep) : [];
 }
 
-export function storageKeys(storage) {
-  if (!storage || typeof storage.key !== 'function') return [];
-  const keys = [];
-  const count = Number(storage.length) || 0;
-  for (let i = 0; i < count; i += 1) {
-    const key = storage.key(i);
-    if (key) keys.push(key);
-  }
-  return keys;
-}
-
-export function forgetActionLog(storage, matchId) {
-  const key = actionLogStorageKey(matchId);
-  if (!key || !storage?.removeItem) return;
-  try { storage.removeItem(key); } catch { /* private mode */ }
-}
-
-// Online games mint a new localMatchId on every reload. The log key is the
-// stable game id, on this device only. It is not written to the synced doc.
-export function onlineActionLogMatchId(gameId) {
-  const id = String(gameId || '').replace(/[^\w.-]/g, '').slice(0, 32);
-  return id ? `online.${id}` : '';
-}
-
-export function resolveActionLogMatchId(gameState) {
-  if (gameState?.isMultiplayer) {
-    const gameId = gameState.syncManager?.gameId || gameState.onlineGameId || '';
-    const derived = onlineActionLogMatchId(gameId);
-    if (derived) return derived;
-  }
-  return String(gameState?.localMatchId || '');
-}
-
-// Keys still needed by a game the player can resume: this match, the
-// desktop autosave, and a remembered online game.
-export function resumableActionLogMatchIds(storage, gameState) {
-  const ids = new Set();
-  const current = resolveActionLogMatchId(gameState);
-  if (current) ids.add(current);
-  try {
-    const raw = storage?.getItem?.('tacticalRisk_autoSave');
-    const save = raw ? JSON.parse(raw) : null;
-    if (save && !save.isMultiplayer && save.localMatchId) ids.add(String(save.localMatchId));
-  } catch { /* a broken autosave is not a resume target */ }
-  try {
-    const raw = storage?.getItem?.('tacticalRisk_lastMatch');
-    const last = raw ? JSON.parse(raw) : null;
-    const online = onlineActionLogMatchId(last?.gameId);
-    if (online) ids.add(online);
-  } catch { /* ignore */ }
-  return ids;
-}
-
-// Drop live logs whose match is not open and not resumable.
-export function sweepStaleActionLogs(storage, keepMatchIds) {
-  const keep = new Set();
-  const list = keepMatchIds instanceof Set ? [...keepMatchIds] : [].concat(keepMatchIds || []);
-  for (const id of list) {
-    const key = actionLogStorageKey(id);
-    if (key) keep.add(key);
-  }
-  for (const key of storageKeys(storage)) {
-    if (!key.startsWith(ACTION_LOG_STORAGE_PREFIX) || keep.has(key)) continue;
-    try { storage.removeItem(key); } catch { /* private mode */ }
-  }
-}
-
-export function isQuotaError(err) {
-  const name = String(err?.name || '');
-  if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') return true;
-  return /quota/i.test(String(err?.message || ''));
-}
-
-// Free the origin quota for the autosave. Only action-log keys are removed.
-export function releaseActionLogStorage(storage) {
-  if (!storage?.removeItem) return;
-  for (const key of storageKeys(storage)) {
-    if (!key.startsWith(ACTION_LOG_STORAGE_PREFIX)) continue;
-    try { storage.removeItem(key); } catch { /* keep going so the save can retry */ }
-  }
-}
-
 function warnActionLog(message, err) {
   try { console.warn(message, err); } catch { /* console can be sealed */ }
 }
@@ -168,9 +97,11 @@ export function writeActionLog(storage, matchId, rows) {
     return true;
   } catch (err) {
     warnActionLog('Action log could not be saved. The game save is unchanged.', err);
-    try { storage.removeItem?.(key); } catch { /* still try a shorter log */ }
     const shorter = trimSerializedLog(rows, Math.floor(ACTION_LOG_BYTE_BUDGET / 8));
-    if (!shorter.length) return false;
+    if (!shorter.length) {
+      try { storage.removeItem?.(key); } catch { /* the autosave key is untouched */ }
+      return false;
+    }
     try {
       storage.setItem(key, JSON.stringify(shorter));
       return true;
@@ -321,6 +252,11 @@ export class ActionLog {
       || this.sessionId
       || `g${Date.now().toString(36)}`;
     const storage = actionLogStorage();
+    const onlineGameId = gameState?.syncManager?.gameId || gameState?.onlineGameId || '';
+    if (gameState?.isMultiplayer && onlineGameId) {
+      rememberResumableOnlineGame(storage, { id: onlineGameId, status: 'active' });
+    }
+    this._archived = false;
     sweepStaleActionLogs(storage, resumableActionLogMatchIds(storage, gameState));
     this.entries = readPersistedActionLog(storage, this.matchId);
     this._bindUnloadFlush();
@@ -383,6 +319,7 @@ export class ActionLog {
   }
 
   _schedulePersist() {
+    if (this._archived) return;
     if (this._persistTimer) return;
     if (typeof setTimeout !== 'function') {
       this.flush();
@@ -394,7 +331,17 @@ export class ActionLog {
     }, ACTION_LOG_PERSIST_MS);
   }
 
+  releaseAfterArchive() {
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer);
+      this._persistTimer = null;
+    }
+    this.entries = [];
+    this._archived = true;
+  }
+
   flush() {
+    if (this._archived) return;
     if (this._persistTimer) {
       clearTimeout(this._persistTimer);
       this._persistTimer = null;

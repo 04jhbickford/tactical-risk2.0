@@ -3,6 +3,7 @@
 // and escaped when drawn.
 
 import { forgetActionLog, syncedActionLines } from './actionLog.js';
+import { forgetResumableOnlineGame, gameIdFromOnlineLogMatchId } from '../state/actionLogStorage.js';
 
 export const GAME_LOG_STORAGE_KEY = 'tacticalRisk_gameLogs';
 export const GAME_LOG_LIMIT = 5;
@@ -77,7 +78,10 @@ export function archiveMatchLog(storage, actionLog, gameState) {
   try { actionLog?.flush?.(); } catch { /* archive the lines already in memory */ }
   const snap = snapshotActionLog(actionLog, gameState);
   const logs = snap ? rememberGameLog(storage, snap) : loadGameLogs(storage);
-  forgetActionLog(storage, actionLog?.matchId || gameState?.localMatchId);
+  const matchId = actionLog?.matchId || gameState?.localMatchId;
+  forgetActionLog(storage, matchId);
+  forgetResumableOnlineGame(storage, gameIdFromOnlineLogMatchId(matchId));
+  try { actionLog?.releaseAfterArchive?.(); } catch { /* the key is already gone */ }
   return logs;
 }
 
