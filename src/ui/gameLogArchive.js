@@ -2,9 +2,12 @@
 // synced game doc. Newest first. Player-entered text is stored as text
 // and escaped when drawn.
 
+import { forgetActionLog, syncedActionLines } from './actionLog.js';
+import { forgetResumableOnlineGame, gameIdFromOnlineLogMatchId } from '../state/actionLogStorage.js';
+
 export const GAME_LOG_STORAGE_KEY = 'tacticalRisk_gameLogs';
 export const GAME_LOG_LIMIT = 5;
-export const GAME_LOG_LINE_LIMIT = 200;
+// The finished game keeps every line. The menu still lists the last five logs.
 
 export function escapeGameLogText(value) {
   return String(value ?? '')
@@ -16,11 +19,14 @@ export function escapeGameLogText(value) {
 
 export function linesFromActionLog(actionLog) {
   const entries = Array.isArray(actionLog?.entries) ? actionLog.entries : [];
-  return entries.slice(-GAME_LOG_LINE_LIMIT).map((entry) => {
+  const local = entries.map((entry) => {
     const data = entry?.data || {};
     const message = data.message || entry?.type || '';
     return String(message).replace(/\s+/g, ' ').trim();
   }).filter(Boolean);
+  const seen = new Set(local);
+  const synced = syncedActionLines(actionLog?.gameState).filter((line) => line && !seen.has(line));
+  return [...local, ...synced];
 }
 
 export function loadGameLogs(storage) {
@@ -34,16 +40,48 @@ export function loadGameLogs(storage) {
   }
 }
 
+// Keep every line already archived. A later snapshot may be shorter
+// (a resume that only restored "turn begins") and must not replace them.
+export function mergeGameLogLines(previous, incoming) {
+  const prev = (Array.isArray(previous) ? previous : []).map((line) => String(line || '').trim()).filter(Boolean);
+  const next = (Array.isArray(incoming) ? incoming : []).map((line) => String(line || '').trim()).filter(Boolean);
+  if (!prev.length) return next;
+  if (next.length >= prev.length && prev.every((line, index) => next[index] === line)) return next;
+  const seen = new Set(prev);
+  return prev.concat(next.filter((line) => !seen.has(line)));
+}
+
 export function rememberGameLog(storage, entry) {
   const next = normalizeLog(entry);
-  if (!next.id || !next.lines.length) return loadGameLogs(storage);
-  const kept = loadGameLogs(storage).filter((row) => row.id !== next.id);
+  if (!next.id) return loadGameLogs(storage);
+  const existing = loadGameLogs(storage);
+  const prior = existing.find((row) => row.id === next.id);
+  if (prior) {
+    next.lines = mergeGameLogLines(prior.lines, next.lines);
+    if (!next.players.length) next.players = prior.players;
+    next.round = Math.max(prior.round, next.round);
+  }
+  if (!next.lines.length) return existing;
+  const kept = existing.filter((row) => row.id !== next.id);
   const logs = [next, ...kept].slice(0, GAME_LOG_LIMIT);
   try {
     storage?.setItem?.(GAME_LOG_STORAGE_KEY, JSON.stringify(logs));
   } catch {
     /* quota or private mode */
   }
+  return logs;
+}
+
+// Finished games only. Save & Exit keeps the live key so a resume still
+// has every line. The archive merges with any earlier copy of this match.
+export function archiveMatchLog(storage, actionLog, gameState) {
+  try { actionLog?.flush?.(); } catch { /* archive the lines already in memory */ }
+  const snap = snapshotActionLog(actionLog, gameState);
+  const logs = snap ? rememberGameLog(storage, snap) : loadGameLogs(storage);
+  const matchId = actionLog?.matchId || gameState?.localMatchId;
+  forgetActionLog(storage, matchId);
+  forgetResumableOnlineGame(storage, gameIdFromOnlineLogMatchId(matchId));
+  try { actionLog?.releaseAfterArchive?.(); } catch { /* the key is already gone */ }
   return logs;
 }
 
@@ -64,7 +102,7 @@ export function snapshotActionLog(actionLog, gameState, savedAt = Date.now()) {
 
 function normalizeLog(entry) {
   const lines = Array.isArray(entry?.lines)
-    ? entry.lines.map((line) => String(line || '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, GAME_LOG_LINE_LIMIT)
+    ? entry.lines.map((line) => String(line || '').replace(/\s+/g, ' ').trim()).filter(Boolean)
     : [];
   const players = Array.isArray(entry?.players)
     ? entry.players.map((name) => String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean).slice(0, 8)

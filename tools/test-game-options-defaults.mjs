@@ -99,6 +99,7 @@ function play(options) {
 function strip(json) {
   const copy = JSON.parse(JSON.stringify(json));
   delete copy.gameOptions;
+  delete copy.localMatchId;
   return copy;
 }
 

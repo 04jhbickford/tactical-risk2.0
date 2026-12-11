@@ -140,7 +140,7 @@ check('buy mode pays 20 and unlocks the technology', buyer.buyTech(seat, 'jets')
 check('IPCs dropped by 20', buyer.getIPCs(seat) === before - 20);
 check('jets are owned', buyer.hasTech(seat, 'jets') === true);
 check('the same technology cannot be bought twice', buyer.buyTech(seat, 'jets') === false);
-check('a second technology is another 20', buyer.buyTech(seat, 'rockets') === true
+check('a second technology is another 20', buyer.buyTech(seat, 'radar') === true
   && buyer.getIPCs(seat) === before - 40);
 check('buy mode did not roll dice', (buyer.playerTechs[seat].techTokens || 0) === 0);
 

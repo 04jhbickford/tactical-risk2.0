@@ -170,7 +170,7 @@ console.log('=== 1 breakthrough must be picked before Develop Tech ends ===');
   multi.nextPhase();
   check('each 6 still needs its own pick',
     multi.pendingTechPick?.picks === 1 && multi.turnPhase === TURN_PHASES.DEVELOP_TECH);
-  multi.unlockTech('British', 'rockets');
+  multi.unlockTech('British', 'radar');
   multi.nextPhase();
   check('the phase ends after the last pick', multi.turnPhase === TURN_PHASES.PURCHASE);
 }

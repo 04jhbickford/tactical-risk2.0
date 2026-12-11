@@ -3,12 +3,219 @@
 
 import { possessivePhrase } from '../utils/possessive.js';
 import { emitGameEvent, mapActionLogTypeToKind, shouldFanOutActionLogType } from '../multiplayer/gameEventLog.js';
+import {
+  ACTION_LOG_STORAGE_PREFIX,
+  actionLogStorageKey,
+  forgetActionLog,
+  onlineActionLogMatchId,
+  rememberResumableOnlineGame,
+  resolveActionLogMatchId,
+  resumableActionLogMatchIds,
+  sweepStaleActionLogs,
+} from '../state/actionLogStorage.js';
+
+export {
+  ACTION_LOG_STORAGE_PREFIX,
+  actionLogStorageKey,
+  forgetActionLog,
+  onlineActionLogMatchId,
+  sweepStaleActionLogs,
+};
+
+// One combat or non-combat move. Player, counts, origin, and destination
+// stay on the line. Separate moves are not folded into "Moved to X".
+export function formatCombatMoveMessage(playerName, units, from, to) {
+  const name = String(playerName || 'Player').replace(/\s+/g, ' ').trim() || 'Player';
+  const unitStr = (Array.isArray(units) ? units : [])
+    .filter((unit) => unit && (Number(unit.quantity) || 0) > 0 && unit.type)
+    .map((unit) => `${Number(unit.quantity) || 0} ${unit.type}`)
+    .join(', ');
+  const body = unitStr || 'units';
+  const origin = String(from || '').replace(/\s+/g, ' ').trim();
+  const dest = String(to || '').replace(/\s+/g, ' ').trim();
+  return `${name} moved ${body} from ${origin} to ${dest}`;
+}
+
+export function entriesForLogTab(entries) {
+  return Array.isArray(entries) ? entries.slice() : [];
+}
+
+function actionLogStorage() {
+  return typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
+}
+
+let restoredEntrySeq = 0;
+
+export function serializeActionLog(entries) {
+  return (Array.isArray(entries) ? entries : []).map((entry) => ({
+    type: entry?.type || '',
+    data: entry?.data || {},
+    timestamp: entry?.timestamp instanceof Date
+      ? entry.timestamp.toISOString()
+      : (entry?.timestamp || null),
+    round: entry?.round || 1,
+    playerName: String(entry?.player?.name || entry?.playerName || ''),
+  }));
+}
+
+// One live log. 768 KB keeps a long game (a few thousand lines) and leaves
+// the rest of the origin quota for the autosave and the Game Logs archive.
+export const ACTION_LOG_BYTE_BUDGET = 768 * 1024;
+export const ACTION_LOG_PERSIST_MS = 400;
+
+export function trimSerializedLog(rows, budget = ACTION_LOG_BYTE_BUDGET) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return [];
+  const size = (slice) => JSON.stringify(slice).length;
+  if (size(list) <= budget) return list.slice();
+  let keep = 0;
+  let low = 1;
+  let high = list.length;
+  while (low <= high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (size(list.slice(list.length - mid)) <= budget) {
+      keep = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return keep > 0 ? list.slice(list.length - keep) : [];
+}
+
+function warnActionLog(message, err) {
+  try { console.warn(message, err); } catch { /* console can be sealed */ }
+}
+
+// The game autosave uses a different key. A quota error drops this log only.
+export function writeActionLog(storage, matchId, rows) {
+  const key = actionLogStorageKey(matchId);
+  if (!key || !storage?.setItem) return false;
+  const body = JSON.stringify(trimSerializedLog(rows));
+  try {
+    storage.setItem(key, body);
+    return true;
+  } catch (err) {
+    warnActionLog('Action log could not be saved. The game save is unchanged.', err);
+    const shorter = trimSerializedLog(rows, Math.floor(ACTION_LOG_BYTE_BUDGET / 8));
+    if (!shorter.length) {
+      try { storage.removeItem?.(key); } catch { /* the autosave key is untouched */ }
+      return false;
+    }
+    try {
+      storage.setItem(key, JSON.stringify(shorter));
+      return true;
+    } catch (again) {
+      warnActionLog('Action log dropped after a quota error.', again);
+      try { storage.removeItem?.(key); } catch { /* the autosave key is untouched */ }
+      return false;
+    }
+  }
+}
+
+export function persistActionLog(storage, matchId, entries) {
+  return writeActionLog(storage, matchId, serializeActionLog(entries));
+}
+
+function hydrateStoredRows(rows) {
+  return (Array.isArray(rows) ? rows : []).map((entry) => {
+    restoredEntrySeq += 1;
+    const playerName = String(entry?.playerName || '');
+    return {
+      id: `restored-${restoredEntrySeq}`,
+      type: entry?.type || '',
+      data: entry?.data || {},
+      timestamp: new Date(entry?.timestamp || Date.now()),
+      round: entry?.round || 1,
+      player: playerName ? { name: playerName } : null,
+      playerName,
+    };
+  });
+}
+
+// Same storage key as GAME_LOG_STORAGE_KEY in gameLogArchive.js.
+const ARCHIVED_GAME_LOGS_KEY = 'tacticalRisk_gameLogs';
+
+function rowsFromArchivedMatch(storage, matchId) {
+  if (!matchId || !storage?.getItem) return [];
+  try {
+    const parsed = JSON.parse(storage.getItem(ARCHIVED_GAME_LOGS_KEY) || 'null');
+    if (!Array.isArray(parsed)) return [];
+    const row = parsed.find((item) => String(item?.id || '') === String(matchId));
+    const lines = Array.isArray(row?.lines) ? row.lines : [];
+    return lines.map((line) => ({
+      type: 'phase',
+      data: { message: String(line || '').replace(/\s+/g, ' ').trim() },
+      timestamp: null,
+      round: Number(row?.round) || 1,
+      playerName: '',
+    })).filter((entry) => entry.data.message);
+  } catch {
+    return [];
+  }
+}
+
+export function readPersistedActionLog(storage, matchId) {
+  const key = actionLogStorageKey(matchId);
+  if (!key || !storage?.getItem) return [];
+  try {
+    const raw = storage.getItem(key);
+    if (raw == null || raw === '') return hydrateStoredRows(rowsFromArchivedMatch(storage, matchId));
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return hydrateStoredRows(parsed);
+  } catch {
+    return [];
+  }
+}
+
+// Lines already on the synced doc. Purchases, phase changes, and the
+// individual from/to move lines are not in turnEvents or matchLog.
+export function syncedActionLines(gameState) {
+  const sections = Array.isArray(gameState?.matchLog) ? gameState.matchLog : [];
+  const lines = [];
+  for (const section of sections) {
+    for (const line of section?.lines || []) {
+      const text = String(line || '').replace(/\s+/g, ' ').trim();
+      if (!text || text === '-No units lost' || text === '-No territories lost') continue;
+      lines.push(text);
+    }
+  }
+  return lines;
+}
+
+export function panelLogView(entries, gameState) {
+  const local = entriesForLogTab(entries);
+  const seen = new Set(local.map((entry) => String(entry?.data?.message || '').replace(/\s+/g, ' ').trim()));
+  const synced = syncedActionLines(gameState).filter((line) => line && !seen.has(line));
+  return { local, synced };
+}
+
+export function summarizeLogEntry(entry) {
+  const data = entry?.data || {};
+  if (data.ai && data.message) return String(data.message);
+  if (entry?.type === 'move' || entry?.type === 'attack' || entry?.type === 'ncm') {
+    if (data.from && data.to) {
+      const who = entry?.player?.name || '';
+      if (Array.isArray(data.units) && data.units.length) {
+        return formatCombatMoveMessage(who, data.units, data.from, data.to);
+      }
+      if (data.message && String(data.message).includes(String(data.from)) && String(data.message).includes(String(data.to))) {
+        return String(data.message);
+      }
+      return formatCombatMoveMessage(who, data.units, data.from, data.to);
+    }
+    return String(data.message || '');
+  }
+  return null;
+}
 
 export class ActionLog {
   constructor() {
     this.gameState = null;
     this.entries = [];
-    this.maxEntries = 200; // Keep last 200 entries
+    // The right-panel log and the main-menu Game Logs keep the whole game.
+    this.maxEntries = Infinity;
     this._unsubscribe = null;
     this.onHighlightTerritory = null; // Callback for territory highlighting
     this.onHighlightMovement = null; // Callback for movement arrow highlighting
@@ -40,10 +247,19 @@ export class ActionLog {
     }
 
     this.gameState = gameState;
-    this.entries = [];
-    this.sessionId = gameState
-      ? `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
-      : this.sessionId;
+    this.matchId = resolveActionLogMatchId(gameState);
+    this.sessionId = this.matchId
+      || this.sessionId
+      || `g${Date.now().toString(36)}`;
+    const storage = actionLogStorage();
+    const onlineGameId = gameState?.syncManager?.gameId || gameState?.onlineGameId || '';
+    if (gameState?.isMultiplayer && onlineGameId) {
+      rememberResumableOnlineGame(storage, { id: onlineGameId, status: 'active' });
+    }
+    this._archived = false;
+    sweepStaleActionLogs(storage, resumableActionLogMatchIds(storage, gameState));
+    this.entries = readPersistedActionLog(storage, this.matchId);
+    this._bindUnloadFlush();
     if (gameState) {
       gameState.onNcmAirDestroyed = (rows, copy) => this.logAirDestroyed(rows, copy);
     }
@@ -94,29 +310,71 @@ export class ActionLog {
 
     this.entries.push(entry);
 
-    // Trim old entries
-    if (this.entries.length > this.maxEntries) {
+    if (Number.isFinite(this.maxEntries) && this.entries.length > this.maxEntries) {
       this.entries = this.entries.slice(-this.maxEntries);
     }
 
     try { this.onAppend?.(); } catch { /* panel may be unmounted */ }
+    this._schedulePersist();
+  }
+
+  _schedulePersist() {
+    if (this._archived) return;
+    if (this._persistTimer) return;
+    if (typeof setTimeout !== 'function') {
+      this.flush();
+      return;
+    }
+    this._persistTimer = setTimeout(() => {
+      this._persistTimer = null;
+      this.flush();
+    }, ACTION_LOG_PERSIST_MS);
+  }
+
+  releaseAfterArchive() {
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer);
+      this._persistTimer = null;
+    }
+    this.entries = [];
+    this._archived = true;
+  }
+
+  flush() {
+    if (this._archived) return;
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer);
+      this._persistTimer = null;
+    }
+    const storage = actionLogStorage();
+    const rows = trimSerializedLog(serializeActionLog(this.entries));
+    if (rows.length < this.entries.length) this.entries = this.entries.slice(-rows.length);
+    writeActionLog(storage, this.matchId, rows);
+  }
+
+  _bindUnloadFlush() {
+    if (this._flushBound || typeof globalThis.addEventListener !== 'function') return;
+    this._flushBound = true;
+    const flush = () => this.flush();
+    globalThis.addEventListener('pagehide', flush);
+    globalThis.addEventListener('beforeunload', flush);
   }
 
   // Convenience methods for common actions
   logMove(from, to, units, player) {
-    const unitStr = units.map(u => `${u.quantity} ${u.type}`).join(', ');
     this.log('move', {
-      message: `${player.name} moved ${unitStr} from ${from} to ${to}`,
+      message: formatCombatMoveMessage(player?.name, units, from, to),
       from, to, units,
       color: player.color
     });
   }
 
-  logAttack(from, to, attacker, defender) {
+  logAttack(from, to, attacker, defender, units) {
+    void defender;
     this.log('attack', {
-      message: `${attacker.name} attacks ${to} from ${from}`,
-      from, to,
-      color: attacker.color
+      message: formatCombatMoveMessage(attacker?.name, units, from, to),
+      from, to, units: units || [],
+      color: attacker?.color
     });
   }
 
@@ -187,8 +445,11 @@ export class ActionLog {
   }
 
   logTurnStart(player, round) {
+    const message = `Round ${round} - ${possessivePhrase(player.name, 'turn')} begins`;
+    const already = this.entries.some((entry) => String(entry?.data?.message || '') === message);
+    if (already) return;
     this.log('turn', {
-      message: `Round ${round} - ${possessivePhrase(player.name, 'turn')} begins`,
+      message,
       round,
       color: player.color
     });
@@ -243,9 +504,8 @@ export class ActionLog {
   }
 
   logNonCombatMove(from, to, units, player) {
-    const unitStr = units.map(u => `${u.quantity} ${u.type}`).join(', ');
     this.log('ncm', {
-      message: `${player.name} moved ${unitStr} from ${from} to ${to}`,
+      message: formatCombatMoveMessage(player?.name, units, from, to),
       from, to, units,
       color: player.color
     });

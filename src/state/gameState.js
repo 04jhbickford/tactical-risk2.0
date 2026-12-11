@@ -47,6 +47,8 @@ import {
   ipcMapFromState,
 } from './unitLedger.js';
 import { omitUndefinedDeep, persistableUnit } from './persistState.js';
+import { newLocalMatchId, shouldAcceptDesktopAutosave } from './localDesktopResume.js';
+import { forgetActionLog, freeActionLogSpaceForAutosave, isQuotaError } from './actionLogStorage.js';
 import { flushDiceBuffer, observeRolledDie } from '../stats/diceTracker.js';
 import {
   DIRECT_TECH_IPC_COST,
@@ -262,7 +264,7 @@ export function shouldShowInitialDeployment(phase) {
 // Available technologies (A&A style)
 export const TECHNOLOGIES = {
   jets: { name: 'Jets', description: 'Fighters +1 attack/defense' },
-  rockets: { name: 'Rockets', description: 'AA guns can bombard adjacent territories' },
+  radar: { name: 'Radar', description: 'AA guns and strategic-bombing AA hit on 1 or 2' },
   superSubs: { name: 'Super Submarines', description: 'Submarines +1 attack' },
   longRangeAircraft: { name: 'Long Range Aircraft', description: 'Fighters, bombers, and tactical bombers move 2 farther' },
   heavyBombers: { name: 'Heavy Bombers', description: 'Bombers roll 2 dice in combat' },
@@ -270,6 +272,27 @@ export const TECHNOLOGIES = {
 };
 
 export { RADIO_DECEPTION };
+
+export const RETIRED_TECH_IDS = Object.freeze(['rockets']);
+
+// A save that still says rockets loads. The id is dropped. It does not
+// bombard, and it does not become Radar.
+export function stripRetiredTechIds(playerTechs) {
+  const out = {};
+  if (!playerTechs || typeof playerTechs !== 'object') return out;
+  for (const [playerId, row] of Object.entries(playerTechs)) {
+    if (!row || typeof row !== 'object') {
+      out[playerId] = row;
+      continue;
+    }
+    const copy = { ...row };
+    if (Array.isArray(copy.unlockedTechs)) {
+      copy.unlockedTechs = copy.unlockedTechs.filter((id) => !RETIRED_TECH_IDS.includes(id));
+    }
+    out[playerId] = copy;
+  }
+  return out;
+}
 
 // RISK card trade values (escalating)
 export const RISK_CARD_VALUES = [12, 18, 24, 30, 36, 45, 60, 75];
@@ -618,6 +641,9 @@ export class GameState {
 
     // Multiplayer state
     this.isMultiplayer = false;
+    // Local autosave identity. A stale write of an earlier phase in this
+    // match is refused. Additive. Old saves omit it.
+    this.localMatchId = newLocalMatchId();
     this.syncManager = null; // Reference to SyncManager for pushing state changes
 
     // Turn events for turn summary modal (multiplayer)
@@ -842,6 +868,7 @@ export class GameState {
 
   // Initialize game based on mode
   initGame(mode, selectedPlayers, options = {}) {
+    this.localMatchId = newLocalMatchId();
     const map = loadMapDecision(options.mapId);
     if (!map.ok) {
       const err = new Error(map.message || UNKNOWN_MAP_MESSAGE);
@@ -3217,10 +3244,14 @@ export class GameState {
     if (!player) return { resolved: false, error: 'No current player' };
     this._diceBattle = { territory, battleRound: 1 };
     const queue = Array.isArray(rolls) ? rolls.slice() : null;
+    const factoryOwner = this.getOwner(territory);
+    const aaNeed = aaGunDefendValue(this, factoryOwner);
     const take = (kind) => {
       if (queue) return Number(queue.shift()) || 0;
       if (kind === 'aa') {
-        return this._rollDie({ context: 'aa', unit: 'factory', side: 'defender', need: 1 });
+        return this._rollDie({
+          context: 'aa', unit: 'factory', side: 'defender', need: aaNeed, playerSeat: factoryOwner,
+        });
       }
       return this._rollDie({ context: 'raid', unit: 'bomber', side: 'attacker', need: null });
     };
@@ -3234,7 +3265,7 @@ export class GameState {
     const bomberCount = stacks.reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0);
     const aaRolls = [];
     for (let i = 0; i < bomberCount; i += 1) aaRolls.push(take('aa'));
-    let toRemove = countAaHits(aaRolls);
+    let toRemove = countAaHits(aaRolls, aaNeed);
     const hits = toRemove;
     for (const stack of stacks) {
       if (toRemove <= 0) break;
@@ -3555,6 +3586,8 @@ export class GameState {
     }
     this._clearMovedFlags();
     // IPCs for the turn that is starting, before Develop Tech.
+    this.uiGesture = null;
+    this.uiGestureActive = false;
     this.beginTurnIncome();
     this._notify();
     this.autoSave(); // Auto-save after each turn
@@ -8571,96 +8604,12 @@ export class GameState {
     return targets;
   }
 
-  // Execute a rocket attack
-  // Returns: { success, damage, targetIPCs, message }
+  // Rockets left the main technology group. A saved id is stripped on load.
+  // This stays so an old client call does not throw.
   launchRocket(fromTerritory, targetTerritory) {
-    const player = this.currentPlayer;
-    if (!player) return { success: false, error: 'No current player' };
-
-    // Verify rockets tech
-    if (!this.hasTech(player.id, 'rockets')) {
-      return { success: false, error: 'Rockets technology not researched' };
-    }
-
-    // Verify phase
-    if (this.turnPhase !== TURN_PHASES.COMBAT_MOVE) {
-      return { success: false, error: 'Rockets can only be launched during combat move phase' };
-    }
-
-    // Verify AA gun availability
-    const from = this.territoryByName[fromTerritory];
-    if (!from || from.isWater) {
-      return { success: false, error: 'Invalid source territory' };
-    }
-    if (this.getOwner(fromTerritory) !== player.id) {
-      return { success: false, error: 'You do not control the source territory' };
-    }
-
-    const aaUnits = (this.units[fromTerritory] || []).filter(u => u.type === 'aaGun' && u.owner === player.id);
-    const totalAA = aaUnits.reduce((sum, u) => sum + (u.quantity || 1), 0);
-    const usedCount = this.rocketsUsedThisTurn[fromTerritory] || 0;
-    if (usedCount >= totalAA) {
-      return { success: false, error: 'All AA guns at this territory have already fired rockets' };
-    }
-
-    // Verify target
-    const target = this.territoryByName[targetTerritory];
-    if (!target || target.isWater) {
-      return { success: false, error: 'Invalid target territory' };
-    }
-    if (!from.connections?.includes(targetTerritory)) {
-      return { success: false, error: 'Target not adjacent' };
-    }
-
-    const targetOwner = this.getOwner(targetTerritory);
-    if (!targetOwner || targetOwner === player.id || this.areAllies(player.id, targetOwner)) {
-      return { success: false, error: 'Target must be enemy territory' };
-    }
-
-    const targetUnits = this.units[targetTerritory] || [];
-    const hasFactory = targetUnits.some(u => u.type === 'factory' && u.owner === targetOwner);
-    if (!hasFactory) {
-      return { success: false, error: 'Target must have a factory' };
-    }
-
-    // Roll for damage (1d6). Same formula as every other die; recorded after.
-    const damage = this._rollDie({
-      context: 'rocket',
-      side: 'attacker',
-      unit: 'aaGun',
-      need: null,
-      playerSeat: player.id,
-    });
-    const targetIPCs = this.getIPCs(targetOwner);
-    const actualDamage = Math.min(damage, targetIPCs);
-
-    // Apply damage
-    const ipcBefore = ipcMapFromState(this);
-    this.playerState[targetOwner].ipcs -= actualDamage;
-
-    // Mark AA gun as used
-    this.rocketsUsedThisTurn[fromTerritory] = usedCount + 1;
-
-    const targetPlayer = this.getPlayer(targetOwner);
-    const message = `Rocket attack on ${targetTerritory}! Rolled ${damage}, ${targetPlayer?.name || targetOwner} loses ${actualDamage} IPCs.`;
-
-    this._notify();
-    flushDiceBuffer(this);
-    this._emitLedger('ui', {
-      territory: targetTerritory,
-      playerId: player.id,
-      ipcBefore,
-      payload: { action: 'rocket', target: targetTerritory, ipcDelta: -actualDamage },
-    });
-
-    return {
-      success: true,
-      damage,
-      actualDamage,
-      targetIPCs,
-      targetOwner,
-      message
-    };
+    void fromTerritory;
+    void targetTerritory;
+    return { success: false, error: 'Rockets are not available' };
   }
 
   // NCM end only. Combat exit still rescues or crashes via the two
@@ -9094,6 +9043,7 @@ export class GameState {
       alliancesEnabled: this.alliancesEnabled,
       teamsEnabled: this.teamsEnabled,
       isMultiplayer: this.isMultiplayer,
+      localMatchId: this.localMatchId || undefined,
       players: this.players, // Players now include oderId for multiplayer
       currentPlayerIndex: this.currentPlayerIndex,
       round: this.round,
@@ -9274,7 +9224,8 @@ export class GameState {
     this.gameOver = data.gameOver || false;
     this.winner = data.winner || null;
     this.winCondition = data.winCondition || null;
-    this.playerTechs = data.playerTechs || {};
+    this.playerTechs = stripRetiredTechIds(data.playerTechs || {});
+    this.localMatchId = data.localMatchId || this.localMatchId || newLocalMatchId();
     this._lockReloadedAirFlights();
     const pendingPick = data.pendingTechPick;
     this.pendingTechPick = pendingPick && pendingPick.playerId && Number(pendingPick.picks) > 0
@@ -9453,6 +9404,7 @@ export class GameState {
         reader.onload = (ev) => {
           try {
             this.loadFromJSON(JSON.parse(ev.target.result));
+            this._acceptOlderAutosave = true;
             resolve();
           } catch (err) {
             reject(err);
@@ -9498,9 +9450,38 @@ export class GameState {
     // "My Games" as a broken 'local' game with no sync manager
     if (this.isMultiplayer) return false;
     try {
-      const data = JSON.stringify(this.toJSON());
-      localStorage.setItem('tacticalRisk_autoSave', data);
-      localStorage.setItem('tacticalRisk_autoSave_time', new Date().toISOString());
+      const next = this.toJSON();
+      let previous = null;
+      try {
+        const raw = localStorage.getItem('tacticalRisk_autoSave');
+        previous = raw ? JSON.parse(raw) : null;
+      } catch {
+        previous = null;
+      }
+      if (!this._acceptOlderAutosave && !shouldAcceptDesktopAutosave(previous, next)) {
+        return false;
+      }
+      this._acceptOlderAutosave = false;
+      const data = JSON.stringify(next);
+      try {
+        localStorage.setItem('tacticalRisk_autoSave', data);
+        localStorage.setItem('tacticalRisk_autoSave_time', new Date().toISOString());
+      } catch (err) {
+        if (!isQuotaError(err)) throw err;
+        console.warn('Auto-save needs room. Dropping the action log and retrying.', err);
+        const wrote = freeActionLogSpaceForAutosave(localStorage, {
+          currentMatchId: next.localMatchId,
+          write: () => {
+            localStorage.setItem('tacticalRisk_autoSave', data);
+            localStorage.setItem('tacticalRisk_autoSave_time', new Date().toISOString());
+            return true;
+          },
+        });
+        if (!wrote) throw err;
+      }
+      const prevId = String(previous?.localMatchId || '');
+      const nextId = String(next.localMatchId || '');
+      if (prevId && nextId && prevId !== nextId) forgetActionLog(localStorage, prevId);
       return true;
     } catch (err) {
       console.warn('Auto-save failed:', err);

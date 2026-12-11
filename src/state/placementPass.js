@@ -227,8 +227,11 @@ export function shouldApplyRemoteGameState({
   }
   if (force) return true;
   if (Number(remoteVersion) > Number(localVersion)) return true;
+  // A different seat at the same version is the guest catching the turn.
+  // An older snapshot of the previous seat must not put a finished turn
+  // back on non-combat after the page reloads.
   if (remoteCurrentPlayerId && remoteCurrentPlayerId !== localCurrentPlayerId) {
-    return true;
+    return Number(remoteVersion) >= Number(localVersion);
   }
   return false;
 }

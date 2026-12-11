@@ -88,7 +88,7 @@ function paintGameStamp() {
 paintGameStamp();
 import { ContinentPanel } from './ui/continentPanel.js';
 import { GameState, GAME_PHASES, TURN_PHASES, shouldShowPurchase } from './state/gameState.js';
-import { shouldResumeLocalDesktopSave } from './state/localDesktopResume.js';
+import { clickEndsHumanTurn, shouldResumeLocalDesktopSave } from './state/localDesktopResume.js';
 import { ncmAirWarningCopy, shouldPromptNcmAirWarning } from './state/ncmAirCheck.js';
 import { confirmNcmAirWarning } from './ui/ncmAirWarning.js';
 import { moveUnitsWithRaidPrompt, presentStrategicRaid } from './ui/raidPrompt.js';
@@ -99,7 +99,7 @@ import { AIController } from './ai/aiController.js';
 import { normalizeAiDifficulty } from './ai/difficulty.js';
 import { normalizeAiSpecialization } from './ai/specialization.js';
 import { ActionLog } from './ui/actionLog.js';
-import { rememberGameLog, snapshotActionLog } from './ui/gameLogArchive.js';
+import { archiveMatchLog } from './ui/gameLogArchive.js';
 import { MatchLogPanel } from './ui/matchLogPanel.js';
 import { BugTracker } from './ui/bugTracker.js';
 import { AirLandingUI } from './ui/airLandingUI.js';
@@ -1126,7 +1126,7 @@ async function init() {
         const prevRound = gameState.round;
         const endingHumanTurn = gameState.isMultiplayer
           && !!syncManager
-          && gameState.turnPhase === TURN_PHASES.COLLECT_INCOME;
+          && clickEndsHumanTurn(gameState);
 
         if (endingHumanTurn) {
           if (turnHandoffBusy) break;
@@ -1280,10 +1280,7 @@ async function init() {
   initializeFirebase();
   const authManager = getAuthManager();
   const archiveCurrentLog = (gs = gameState) => {
-    try {
-      const snap = snapshotActionLog(actionLog, gs);
-      if (snap) rememberGameLog(localStorage, snap);
-    } catch { /* private mode */ }
+    try { archiveMatchLog(localStorage, actionLog, gs); } catch { /* private mode */ }
   };
   victoryScreen.setOnGameOver((gs) => {
     if (!gs?.gameOver) return;
@@ -2151,7 +2148,7 @@ async function init() {
     dismissStartupLoader();
 
     const leaveToLobby = () => {
-      archiveCurrentLog(gameState);
+      try { actionLog.flush?.(); } catch { /* private mode */ }
       document.title = 'Tactical Risk';
       forgetLastMatch();
       if (presenceManager) {
@@ -2201,6 +2198,7 @@ async function init() {
             alert('Game is finished but could not be removed. Refresh My Games — it is not playable.');
           }
         }
+        archiveCurrentLog(gameState);
         forgetLastMatch();
         leaveToLobby();
         return;
@@ -2217,6 +2215,7 @@ async function init() {
             humansRemain: !!result.humansRemain,
             surrenderEndedGame: !!result.gameOver,
           })) {
+            archiveCurrentLog(gameState);
             leaveToLobby();
             return;
           }
@@ -2224,6 +2223,7 @@ async function init() {
           return;
         }
       }
+      archiveCurrentLog(gameState);
       leaveToLobby();
     });
 
@@ -2295,7 +2295,7 @@ async function init() {
       if (moveInfo) {
         const player = gameState.currentPlayer;
         if (moveInfo.isAttack) {
-          actionLog.logAttack(moveInfo.from, moveInfo.to, player, null);
+          actionLog.logAttack(moveInfo.from, moveInfo.to, player, null, moveInfo.units);
         } else if (moveInfo.captured) {
           actionLog.logCapture(moveInfo.to, player);
           // Log Risk card earned (one per turn for conquering)

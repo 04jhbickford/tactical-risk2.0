@@ -172,12 +172,17 @@ check('Bastion losses accumulate across UK and USA turns', bastion === [
   '-1x Infantry lost Caucasus - British Easy AI',
   '-4x Infantry lost Caucasus - Bastion Russia',
   '-3x Infantry lost Ukraine - American Easy AI',
+  '-1x Infantry lost France - Robfox007 Germany',
+  '-2x Infantry lost France - British Easy AI',
+  '-1x Tank lost Poland - Japanese Easy AI',
   '-Caucasus Lost - British Easy AI',
   '-Ukraine Lost - American Easy AI',
+  '-France Lost - British Easy AI',
+  '-Poland Lost - Japanese Easy AI',
   'https://tactical-risk20.vercel.app/?code=TXVKJB',
 ].join('\n'));
-check('Bastion summary omits fights he was not in',
-  !bastion.includes('France') && !bastion.includes('Poland'));
+check('Bastion summary includes AI land losses he was not in',
+  bastion.includes('France') && bastion.includes('Poland'));
 
 gs.phase = 'playing';
 seat(players[0], 0, 2);
@@ -192,11 +197,17 @@ check('Rob losses accumulate across UK and Japan', rob === [
   '-2x Infantry lost France - British Easy AI',
   '-1x Infantry lost France - Robfox007 Germany',
   '-1x Tank lost Poland - Japanese Easy AI',
+  '-4x Infantry lost Caucasus - Bastion Russia',
+  '-1x Infantry lost Caucasus - British Easy AI',
+  '-3x Infantry lost Ukraine - American Easy AI',
   '-France Lost - British Easy AI',
   '-Poland Lost - Japanese Easy AI',
+  '-Caucasus Lost - British Easy AI',
+  '-Ukraine Lost - American Easy AI',
   'https://tactical-risk20.vercel.app/?code=TXVKJB',
 ].join('\n'));
-check('Rob summary omits Russian losses', !rob.includes('Ukraine') && !rob.includes('Caucasus'));
+check('Rob summary includes AI land losses on the Russian front',
+  rob.includes('Ukraine') && rob.includes('Caucasus'));
 check('no ping header is an AI seat',
   posts.every((content) => !(content.split('\n')[1] || '').includes('Easy AI')));
 
@@ -250,12 +261,16 @@ check('a fight the recipient attacked lists both sides',
   formatRecipientLossSummary(bothSides, { recipientId: 'Germans', players }) === [
     '-2x Infantry lost Poland - Bastion Russia',
     '-3x Tanks lost Poland - Robfox007 Germany',
+    '-1x Infantry lost France - American Easy AI',
+    '-1x Infantry lost France - British Easy AI',
     '-No territories lost',
   ].join('\n'));
 check('a fight the recipient defended lists both sides',
   formatRecipientLossSummary(bothSides, { recipientId: 'Russians', players }) === [
     '-3x Tanks lost Poland - Robfox007 Germany',
     '-2x Infantry lost Poland - Bastion Russia',
+    '-1x Infantry lost France - American Easy AI',
+    '-1x Infantry lost France - British Easy AI',
     '-Poland Lost - Robfox007 Germany',
   ].join('\n'));
 

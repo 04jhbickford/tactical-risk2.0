@@ -23,6 +23,15 @@ export function omitUndefinedDeep(value) {
   return out;
 }
 
+// localMatchId is the desktop autosave identity. It must not ride on the
+// Firestore game doc, or every client would share one local log key.
+export function onlineSyncState(state) {
+  if (!state || typeof state !== 'object') return state;
+  const copy = { ...state };
+  delete copy.localMatchId;
+  return copy;
+}
+
 export function findUndefinedPaths(value, prefix = '') {
   const paths = [];
   if (value === undefined) {

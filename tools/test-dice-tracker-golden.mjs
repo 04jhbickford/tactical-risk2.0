@@ -321,14 +321,14 @@ check('recorded land/naval combat', contexts.has('combat'));
 check('recorded bombard', contexts.has('bombard'));
 check('recorded AA', contexts.has('aa'));
 check('recorded sub first strike', contexts.has('sub'));
-check('recorded rocket', contexts.has('rocket'));
+check('rocket attacks are not recorded', !contexts.has('rocket'));
 check('recorded tech', contexts.has('tech'));
 
 const allDice = payloads.flatMap((p) => p.groups.flatMap((g) => g.dice));
 check('every recorded face is 1-6', allDice.every((d) => d.face >= 1 && d.face <= 6));
 check('AA need is 1', payloads.some((p) => p.groups.some((g) => g.context === 'aa' && g.dice.every((d) => d.need === 1))));
 check('tech need is 6', payloads.some((p) => p.groups.some((g) => g.context === 'tech' && g.dice.every((d) => d.need === 6))));
-check('rocket need is empty', payloads.some((p) => p.groups.some((g) => g.context === 'rocket' && g.dice.every((d) => d.need == null))));
+check('rocket attacks leave no rocket dice', payloads.every((p) => p.groups.every((g) => g.context !== 'rocket')));
 check('AI seat is marked on defender batches', payloads.some((p) => p.groups.some((g) => g.isAI && g.playerSeat === 'p2')));
 check('batch ids are game_round_nonce_seq_uid', payloads.length > 0
   && payloads.every((p) => p.nonce && p.nonce === payloads[0].nonce)
@@ -441,7 +441,7 @@ console.log('=== old saves and menu ===');
   check('sub first strike rolls through _rollD6', subFn.includes("context: 'sub'") && !subFn.includes('Math.random'));
   const rocketSrc = readFileSync(join(root, 'src/state/gameState.js'), 'utf8');
   const rocketFn = between(rocketSrc, 'launchRocket(fromTerritory, targetTerritory) {', 'relocateAirFromCapturedLand(unitDefs');
-  check('rocket damage rolls through _rollDie', rocketFn.includes("context: 'rocket'") && !rocketFn.includes('Math.floor(Math.random()'));
+  check('launchRocket refuses and does not roll', rocketFn.includes('Rockets are not available') && !rocketFn.includes("context: 'rocket'") && !rocketFn.includes('Math.floor(Math.random()'));
   const emptyHtml = renderDiceStatsFromModel({ status: 'disabled', signedIn: false, tab: 'players' });
   check('panel empty state', emptyHtml.includes(DICE_STATS_SIGN_IN));
   check('Players tab is hidden until signed in', !emptyHtml.includes('data-dice-tab="players"'));

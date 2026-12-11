@@ -2388,6 +2388,9 @@ button.game-log-row:disabled {
   display: flex;
   flex-direction: column;
   gap: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 
 .game-log-lines li {
@@ -8001,6 +8004,8 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
 }
 
 .pp-log-entry {

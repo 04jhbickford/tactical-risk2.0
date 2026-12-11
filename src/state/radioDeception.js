@@ -8,6 +8,7 @@
 
 export const RADIO_DECEPTION = 'radioDeception';
 export const WASSERFALL = 'wasserfall';
+export const RADAR = 'radar';
 export const AA_GUN_DEFEND = 1;
 export const WASSERFALL_DEFEND = 2;
 export const TECH_SET_CLASSIC = 'classic';
@@ -66,11 +67,15 @@ export function resolveTechInfo(techId, classicTable, gameOptions) {
   return null;
 }
 
-// AA guns hit on 1. Wasserfall, researched under Expanded tech, hits on 2.
-// Classic, and Expanded without the tech, stay at 1. Attack is untouched.
+// AA guns hit on 1. Radar, in the main technology group, hits on 1 or 2.
+// Wasserfall, researched under Expanded tech, also hits on 2.
+// Classic without Radar, and Expanded without either tech, stay at 1.
+// Attack is untouched.
 export function aaGunDefendValue(state, ownerId) {
-  if (!ownerId || !expandedTechEnabled(state?.gameOptions)) return AA_GUN_DEFEND;
+  if (!ownerId) return AA_GUN_DEFEND;
   const unlocked = state?.playerTechs?.[ownerId]?.unlockedTechs || [];
+  if (unlocked.includes(RADAR)) return WASSERFALL_DEFEND;
+  if (!expandedTechEnabled(state?.gameOptions)) return AA_GUN_DEFEND;
   return unlocked.includes(WASSERFALL) ? WASSERFALL_DEFEND : AA_GUN_DEFEND;
 }
 

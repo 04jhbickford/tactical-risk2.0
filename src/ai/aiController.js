@@ -975,11 +975,11 @@ export class AIController {
           if (moveResult && moveResult.success !== false) {
             attacksMade++;
             if (denial && target.territory === denial.territory) parkedDenial = true;
-            const unitStr = unitsToMove.map(u => `${u.quantity} ${u.type}`).join(', ');
             this._logAction('attack', {
-              message: `${player.name} attacks ${target.territory} with ${unitStr}`,
+              message: `${player.name} moved ${this._unitPhrase(unitsToMove)} from ${target.source} to ${target.territory}`,
               from: target.source,
-              to: target.territory
+              to: target.territory,
+              units: unitsToMove,
             }, player);
 
             await this._delay(this.skipMode ? 100 : 300);
@@ -1553,12 +1553,20 @@ export class AIController {
         emptyLand,
       });
       if (assault) {
+        const hulls = (this.gameState.units[assault.sea] || []).filter((unit) => (
+          unit.type === 'transport' && unit.owner === player.id
+        ));
+        const cargo = (hulls[assault.transportIndex]?.cargo || []).map((unit) => ({
+          type: unit.type,
+          quantity: unit.quantity || 1,
+        }));
         const dropped = this.gameState.unloadTransport(assault.sea, assault.transportIndex, assault.coast);
         if (dropped?.success !== false) {
           this._logAction('attack', {
-            message: `${player.name} lands at ${assault.coast}`,
+            message: `${player.name} moved ${this._unitPhrase(cargo) || 'units'} from ${assault.sea} to ${assault.coast}`,
             from: assault.sea,
             to: assault.coast,
+            units: cargo,
           }, player);
           return;
         }

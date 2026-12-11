@@ -446,7 +446,107 @@ export function formatRecipientLossSummary(events, { recipientId = '', players =
       filtered.push({ ...ev, attackerId, defenderId });
     }
   }
-  return formatTurnPingSummary(filtered, { actorId: id, players });
+  const extra = aiPlayerLossEvents(rows, { recipientId: id, players });
+  return mergeLossSummaries(
+    formatTurnPingSummary(filtered, { actorId: id, players }),
+    extra.length ? formatTurnPingSummary(extra, { actorId: '', players }) : '',
+  );
+}
+
+function playerIsAi(players, ownerId) {
+  return !!findPlayer(players, ownerId)?.isAI;
+}
+
+function resolvedCombatSides(ev, captureByTerritory) {
+  const place = cleanBit(ev.territory);
+  const capture = place ? captureByTerritory.get(place) : null;
+  return {
+    place,
+    attackerId: cleanBit(ev.attackerId) || cleanBit(ev.playerId) || capture?.takerId || '',
+    defenderId: cleanBit(ev.defenderId) || capture?.fromId || '',
+  };
+}
+
+// Fights the next human was not in still list an in-game AI's unit losses
+// (land and naval, with the sea zone on a naval line) and territories that
+// AI lost or captured. The recipient's own captures stay out.
+function aiPlayerLossEvents(rows, { recipientId = '', players = [] } = {}) {
+  const id = cleanBit(recipientId);
+  const captureByTerritory = new Map();
+  for (const ev of rows) {
+    if (ev?.type !== 'territory_captured') continue;
+    const territory = cleanBit(ev.territory);
+    if (!territory) continue;
+    captureByTerritory.set(territory, {
+      takerId: cleanBit(ev.toPlayer) || cleanBit(ev.playerId),
+      fromId: cleanBit(ev.fromPlayer),
+    });
+  }
+  const fought = new Set();
+  for (const ev of rows) {
+    if (ev?.type !== 'combat') continue;
+    const sides = resolvedCombatSides(ev, captureByTerritory);
+    if (id && (sides.attackerId === id || sides.defenderId === id) && sides.place) {
+      fought.add(sides.place);
+    }
+  }
+  const extra = [];
+  for (const ev of rows) {
+    if (ev?.type === 'combat') {
+      const sides = resolvedCombatSides(ev, captureByTerritory);
+      if (id && (sides.attackerId === id || sides.defenderId === id)) continue;
+      // A co-defender's or ally's row in a battle this seat already fought
+      // stays on that owner's own ping. An allied fighter is not the
+      // carrier owner's loss.
+      if (sides.place && fought.has(sides.place)) continue;
+      const aiFight = playerIsAi(players, sides.attackerId) || playerIsAi(players, sides.defenderId);
+      if (!aiFight) continue;
+      extra.push({
+        ...ev,
+        territory: sides.place,
+        attackerId: sides.attackerId,
+        defenderId: sides.defenderId,
+      });
+      continue;
+    }
+    if (ev?.type !== 'territory_captured') continue;
+    const fromId = cleanBit(ev.fromPlayer);
+    const toId = cleanBit(ev.toPlayer) || cleanBit(ev.playerId);
+    const place = cleanBit(ev.territory);
+    if (id && (fromId === id || toId === id)) continue;
+    if (place && fought.has(place)) continue;
+    if (!playerIsAi(players, fromId) && !playerIsAi(players, toId)) continue;
+    extra.push(ev);
+  }
+  return extra;
+}
+
+function summaryParts(text) {
+  const units = [];
+  const territories = [];
+  for (const line of String(text || '').split('\n')) {
+    if (!line) continue;
+    if (line === NO_TERRITORIES_LINE || / Lost( |$)/.test(line)) territories.push(line);
+    else units.push(line);
+  }
+  return { units, territories };
+}
+
+function mergeLossSummaries(base, extra) {
+  const left = summaryParts(base);
+  const right = summaryParts(extra);
+  const extraUnits = right.units.filter((line) => line !== NO_UNITS_LINE);
+  const extraTerritories = right.territories.filter((line) => line !== NO_TERRITORIES_LINE);
+  if (!extraUnits.length && !extraTerritories.length) return base;
+  const units = [...left.units.filter((line) => line !== NO_UNITS_LINE), ...extraUnits];
+  const territories = [
+    ...left.territories.filter((line) => line !== NO_TERRITORIES_LINE),
+    ...extraTerritories,
+  ];
+  return [
+    ...(units.length ? units : [NO_UNITS_LINE]),
+    ...(territories.length ? territories : [NO_TERRITORIES_LINE]),
+  ].join('\n');
 }
 
 export function formatTurnPingSummary(events, { actorId = '', players = [] } = {}) {

@@ -661,8 +661,7 @@ console.log('=== 6 retreat losses, air crashes, and AI lines ===');
     ? mainSrc.slice(archiveStart, archiveEnd)
     : '';
   check('a finished or abandoned game archives its log',
-    /snapshotActionLog\(actionLog,\s*gs\)/.test(archiveBody)
-      && /rememberGameLog\(localStorage,\s*snap\)/.test(archiveBody)
+    /archiveMatchLog\(localStorage,\s*actionLog,\s*gs\)/.test(archiveBody)
       && /archiveCurrentLog\(gs\)/.test(mainSrc)
       && /archiveCurrentLog\(gameState\)/.test(mainSrc));
   check('the pressed back button is only the Game Logs one',

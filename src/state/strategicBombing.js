@@ -77,8 +77,12 @@ export function repairCost(points) {
   return n * REPAIR_IPC_PER_POINT;
 }
 
-export function countAaHits(rolls) {
-  return (rolls || []).reduce((sum, face) => sum + (Number(face) === 1 ? 1 : 0), 0);
+export function countAaHits(rolls, need = 1) {
+  const hitOn = Math.max(1, Math.floor(Number(need) || 1));
+  return (rolls || []).reduce((sum, face) => {
+    const n = Number(face);
+    return sum + (n >= 1 && n <= hitOn ? 1 : 0);
+  }, 0);
 }
 
 export function sumDice(rolls) {
