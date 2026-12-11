@@ -27,6 +27,7 @@ import { formatUnitName } from '../utils/unitNames.js';
 import { aiLevelLabel } from '../ai/difficulty.js';
 import { aiSpecializationLabel, normalizeAiSpecialization } from '../ai/specialization.js';
 import { possessivePhrase } from '../utils/possessive.js';
+import { entriesForLogTab, summarizeLogEntry } from './actionLog.js';
 import {
   DESKTOP_MIN_WIDTH,
   isMobileShell,
@@ -3102,7 +3103,7 @@ export class PlayerPanel {
     }
 
     if (this.actionLog && this.actionLog.entries) {
-      const entries = this.actionLog.entries.slice(-50); // Last 50 entries
+      const entries = entriesForLogTab(this.actionLog.entries);
 
       // Collapse consecutive placement entries into summaries
       const collapsedEntries = this._collapseLogEntries(entries);
@@ -3280,11 +3281,12 @@ export class PlayerPanel {
   }
 
   _getLogSummary(entry) {
+    const detailed = summarizeLogEntry(entry);
+    if (detailed) return detailed;
     const data = entry.data || {};
-    if (data.ai && data.message) return String(data.message);
     switch (entry.type) {
       case 'move': return `Moved to ${data.to}`;
-      case 'attack': return `⚔️ Attacking ${data.to}`;
+      case 'attack': return `Attacking ${data.to}`;
       case 'combat-summary': return `⚔️ ${data.territory}: ${data.winner} wins`;
       case 'capture': return `🏴 Captured ${data.territory}`;
       case 'purchase': return `🛒 Purchased units`;
@@ -3733,51 +3735,9 @@ export class PlayerPanel {
     }));
   }
 
-  // Rockets UI for launching rocket attacks during combat move
-  _renderRocketsUI(player) {
-    // Check if player has rockets tech
-    if (!this.gameState.hasTech(player.id, 'rockets')) return '';
-
-    const availableAA = this.gameState.getAvailableRocketAAguns(player.id);
-    if (availableAA.length === 0) return '';
-
-    // Check if any AA guns have valid targets
-    const aaWithTargets = [];
-    for (const aa of availableAA) {
-      const targets = this.gameState.getRocketTargets(aa.territory);
-      if (targets.length > 0) {
-        aaWithTargets.push({ ...aa, targets });
-      }
-    }
-
-    if (aaWithTargets.length === 0) return '';
-
-    let html = `
-      <div class="pp-rockets-section">
-        <div class="pp-rockets-header">
-          <span class="pp-rockets-icon">🚀</span>
-          <span>Rocket Attacks</span>
-        </div>
-        <div class="pp-rockets-hint">AA guns can bombard enemy factories</div>
-        <div class="pp-rockets-list">`;
-
-    for (const aa of aaWithTargets) {
-      html += `
-        <div class="pp-rocket-aa">
-          <div class="pp-rocket-source">${aa.territory} (${aa.availableCount} AA available)</div>
-          <div class="pp-rocket-targets">`;
-
-      for (const target of aa.targets) {
-        html += `
-          <button class="pp-rocket-btn" data-action="launch-rocket" data-from="${aa.territory}" data-target="${target.territory}">
-            🎯 ${target.territory} (${target.ownerName}: ${target.ownerIPCs} IPCs)
-          </button>`;
-      }
-      html += `</div></div>`;
-    }
-
-    html += `</div></div>`;
-    return html;
+  // Rockets left the main technology group. Radar does not open a bombard list.
+  _renderRocketsUI() {
+    return '';
   }
 
   // Shared inputs for the initial-deploy Done button and naval-remainder hint.

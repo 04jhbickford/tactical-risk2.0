@@ -4,11 +4,49 @@
 import { possessivePhrase } from '../utils/possessive.js';
 import { emitGameEvent, mapActionLogTypeToKind, shouldFanOutActionLogType } from '../multiplayer/gameEventLog.js';
 
+// One combat or non-combat move. Player, counts, origin, and destination
+// stay on the line. Separate moves are not folded into "Moved to X".
+export function formatCombatMoveMessage(playerName, units, from, to) {
+  const name = String(playerName || 'Player').replace(/\s+/g, ' ').trim() || 'Player';
+  const unitStr = (Array.isArray(units) ? units : [])
+    .filter((unit) => unit && (Number(unit.quantity) || 0) > 0 && unit.type)
+    .map((unit) => `${Number(unit.quantity) || 0} ${unit.type}`)
+    .join(', ');
+  const body = unitStr || 'units';
+  const origin = String(from || '').replace(/\s+/g, ' ').trim();
+  const dest = String(to || '').replace(/\s+/g, ' ').trim();
+  return `${name} moved ${body} from ${origin} to ${dest}`;
+}
+
+export function entriesForLogTab(entries) {
+  return Array.isArray(entries) ? entries.slice() : [];
+}
+
+export function summarizeLogEntry(entry) {
+  const data = entry?.data || {};
+  if (data.ai && data.message) return String(data.message);
+  if (entry?.type === 'move' || entry?.type === 'attack' || entry?.type === 'ncm') {
+    if (data.from && data.to) {
+      const who = entry?.player?.name || '';
+      if (Array.isArray(data.units) && data.units.length) {
+        return formatCombatMoveMessage(who, data.units, data.from, data.to);
+      }
+      if (data.message && String(data.message).includes(String(data.from)) && String(data.message).includes(String(data.to))) {
+        return String(data.message);
+      }
+      return formatCombatMoveMessage(who, data.units, data.from, data.to);
+    }
+    return String(data.message || '');
+  }
+  return null;
+}
+
 export class ActionLog {
   constructor() {
     this.gameState = null;
     this.entries = [];
-    this.maxEntries = 200; // Keep last 200 entries
+    // The right-panel log and the main-menu Game Logs keep the whole game.
+    this.maxEntries = Infinity;
     this._unsubscribe = null;
     this.onHighlightTerritory = null; // Callback for territory highlighting
     this.onHighlightMovement = null; // Callback for movement arrow highlighting
@@ -94,8 +132,7 @@ export class ActionLog {
 
     this.entries.push(entry);
 
-    // Trim old entries
-    if (this.entries.length > this.maxEntries) {
+    if (Number.isFinite(this.maxEntries) && this.entries.length > this.maxEntries) {
       this.entries = this.entries.slice(-this.maxEntries);
     }
 
@@ -104,19 +141,19 @@ export class ActionLog {
 
   // Convenience methods for common actions
   logMove(from, to, units, player) {
-    const unitStr = units.map(u => `${u.quantity} ${u.type}`).join(', ');
     this.log('move', {
-      message: `${player.name} moved ${unitStr} from ${from} to ${to}`,
+      message: formatCombatMoveMessage(player?.name, units, from, to),
       from, to, units,
       color: player.color
     });
   }
 
-  logAttack(from, to, attacker, defender) {
+  logAttack(from, to, attacker, defender, units) {
+    void defender;
     this.log('attack', {
-      message: `${attacker.name} attacks ${to} from ${from}`,
-      from, to,
-      color: attacker.color
+      message: formatCombatMoveMessage(attacker?.name, units, from, to),
+      from, to, units: units || [],
+      color: attacker?.color
     });
   }
 
@@ -243,9 +280,8 @@ export class ActionLog {
   }
 
   logNonCombatMove(from, to, units, player) {
-    const unitStr = units.map(u => `${u.quantity} ${u.type}`).join(', ');
     this.log('ncm', {
-      message: `${player.name} moved ${unitStr} from ${from} to ${to}`,
+      message: formatCombatMoveMessage(player?.name, units, from, to),
       from, to, units,
       color: player.color
     });

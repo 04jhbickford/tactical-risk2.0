@@ -15,6 +15,7 @@ globalThis.Image ??= class Image {
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
 const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, 'src/version.js')));
+const { stampAtLeast } = await import(pathToFileURL(join(root, 'tools/stamp-at-least.mjs')));
 const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(root, 'src/state/gameState.js')));
 const { UnitRenderer } = await import(pathToFileURL(join(root, 'src/map/unitRenderer.js')));
 const { bindDiscordTurnPing } = await import(pathToFileURL(join(root, 'src/multiplayer/discordTurnPing.js')));
@@ -96,14 +97,14 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const stamp = 'V2.81.57-unified.81';
-  check('display stamp is V2.81.57-unified.81', GAME_VERSION === stamp);
+  check('display stamp is V2.81.57-unified.81 or later', stampAtLeast(GAME_VERSION, stamp));
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins the stamp five times', [
-    `name="tr-game-version" content="${stamp}"`,
-    `window.__TR_GAME_VERSION = '${stamp}'`,
-    `var LOCKED = '${stamp}'`,
-    `style.css?v=${stamp}`,
-    `src/main.js?v=${stamp}`,
+  check('index.html pins the current stamp five times', [
+    `name="tr-game-version" content="${GAME_VERSION}"`,
+    `window.__TR_GAME_VERSION = '${GAME_VERSION}'`,
+    `var LOCKED = '${GAME_VERSION}'`,
+    `style.css?v=${GAME_VERSION}`,
+    `src/main.js?v=${GAME_VERSION}`,
   ].every((pin) => html.includes(pin)));
 }
 

@@ -88,7 +88,7 @@ function paintGameStamp() {
 paintGameStamp();
 import { ContinentPanel } from './ui/continentPanel.js';
 import { GameState, GAME_PHASES, TURN_PHASES, shouldShowPurchase } from './state/gameState.js';
-import { shouldResumeLocalDesktopSave } from './state/localDesktopResume.js';
+import { clickEndsHumanTurn, shouldResumeLocalDesktopSave } from './state/localDesktopResume.js';
 import { ncmAirWarningCopy, shouldPromptNcmAirWarning } from './state/ncmAirCheck.js';
 import { confirmNcmAirWarning } from './ui/ncmAirWarning.js';
 import { moveUnitsWithRaidPrompt, presentStrategicRaid } from './ui/raidPrompt.js';
@@ -1126,7 +1126,7 @@ async function init() {
         const prevRound = gameState.round;
         const endingHumanTurn = gameState.isMultiplayer
           && !!syncManager
-          && gameState.turnPhase === TURN_PHASES.COLLECT_INCOME;
+          && clickEndsHumanTurn(gameState);
 
         if (endingHumanTurn) {
           if (turnHandoffBusy) break;
@@ -2295,7 +2295,7 @@ async function init() {
       if (moveInfo) {
         const player = gameState.currentPlayer;
         if (moveInfo.isAttack) {
-          actionLog.logAttack(moveInfo.from, moveInfo.to, player, null);
+          actionLog.logAttack(moveInfo.from, moveInfo.to, player, null, moveInfo.units);
         } else if (moveInfo.captured) {
           actionLog.logCapture(moveInfo.to, player);
           // Log Risk card earned (one per turn for conquering)

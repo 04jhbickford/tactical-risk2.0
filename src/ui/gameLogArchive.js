@@ -4,7 +4,7 @@
 
 export const GAME_LOG_STORAGE_KEY = 'tacticalRisk_gameLogs';
 export const GAME_LOG_LIMIT = 5;
-export const GAME_LOG_LINE_LIMIT = 200;
+// The finished game keeps every line. The menu still lists the last five logs.
 
 export function escapeGameLogText(value) {
   return String(value ?? '')
@@ -16,7 +16,7 @@ export function escapeGameLogText(value) {
 
 export function linesFromActionLog(actionLog) {
   const entries = Array.isArray(actionLog?.entries) ? actionLog.entries : [];
-  return entries.slice(-GAME_LOG_LINE_LIMIT).map((entry) => {
+  return entries.map((entry) => {
     const data = entry?.data || {};
     const message = data.message || entry?.type || '';
     return String(message).replace(/\s+/g, ' ').trim();
@@ -64,7 +64,7 @@ export function snapshotActionLog(actionLog, gameState, savedAt = Date.now()) {
 
 function normalizeLog(entry) {
   const lines = Array.isArray(entry?.lines)
-    ? entry.lines.map((line) => String(line || '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, GAME_LOG_LINE_LIMIT)
+    ? entry.lines.map((line) => String(line || '').replace(/\s+/g, ' ').trim()).filter(Boolean)
     : [];
   const players = Array.isArray(entry?.players)
     ? entry.players.map((name) => String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean).slice(0, 8)

@@ -77,6 +77,15 @@ function nationTable() {
 const NO_UNITS_LINE = '-No units lost';
 const NO_TERRITORIES_LINE = '-No territories lost';
 
+const NAVAL_UNIT_TYPES = new Set([
+  'carrier',
+  'battleship',
+  'cruiser',
+  'destroyer',
+  'submarine',
+  'transport',
+]);
+
 function normAlias(raw) {
   return String(raw ?? '')
     .trim()
@@ -446,7 +455,76 @@ export function formatRecipientLossSummary(events, { recipientId = '', players =
       filtered.push({ ...ev, attackerId, defenderId });
     }
   }
-  return formatTurnPingSummary(filtered, { actorId: id, players });
+  const extra = aiNavalLossEvents(rows, { recipientId: id, players });
+  return mergeRecipientNavalLosses(
+    formatTurnPingSummary(filtered, { actorId: id, players }),
+    extra.length ? formatTurnPingSummary(extra, { actorId: '', players }) : '',
+  );
+}
+
+function navalLossMap(raw) {
+  const parsed = parseLossMap(raw);
+  if (!parsed?.types) return null;
+  const types = {};
+  for (const [type, n] of Object.entries(parsed.types)) {
+    if (NAVAL_UNIT_TYPES.has(type) && n > 0) types[type] = n;
+  }
+  return Object.keys(types).length ? types : null;
+}
+
+function playerIsAi(players, ownerId) {
+  return !!findPlayer(players, ownerId)?.isAI;
+}
+
+// Fights the recipient was not in still name an AI player's sunk ships
+// and the sea zone. Land fights stay on the recipient filter.
+function aiNavalLossEvents(rows, { recipientId = '', players = [] } = {}) {
+  const id = cleanBit(recipientId);
+  const extra = [];
+  for (const ev of rows) {
+    if (ev?.type !== 'combat') continue;
+    const place = cleanBit(ev.territory);
+    const attackerId = cleanBit(ev.attackerId) || cleanBit(ev.playerId) || '';
+    const defenderId = cleanBit(ev.defenderId) || '';
+    if (id && (attackerId === id || defenderId === id)) continue;
+    const sides = [
+      [attackerId, ev.attackerLosses, defenderId],
+      [defenderId, ev.defenderLosses, attackerId],
+    ];
+    for (const [ownerId, losses, opponentId] of sides) {
+      if (!playerIsAi(players, ownerId)) continue;
+      const naval = navalLossMap(losses);
+      if (!naval) continue;
+      extra.push({
+        type: 'combat',
+        territory: place,
+        attackerId: ownerId,
+        defenderId: opponentId,
+        attackerLosses: naval,
+        defenderLosses: {},
+      });
+    }
+  }
+  return extra;
+}
+
+function mergeRecipientNavalLosses(base, extra) {
+  const extraLines = String(extra || '').split('\n').filter((line) => (
+    line && line !== NO_UNITS_LINE && line !== NO_TERRITORIES_LINE && !/ Lost( |$)/.test(line)
+  ));
+  if (!extraLines.length) return base;
+  const units = [];
+  const territories = [];
+  for (const line of String(base || '').split('\n')) {
+    if (!line) continue;
+    if (line === NO_TERRITORIES_LINE || / Lost( |$)/.test(line)) territories.push(line);
+    else units.push(line);
+  }
+  const realUnits = units.filter((line) => line !== NO_UNITS_LINE);
+  return [
+    ...(realUnits.length || extraLines.length ? [...realUnits, ...extraLines] : [NO_UNITS_LINE]),
+    ...(territories.length ? territories : [NO_TERRITORIES_LINE]),
+  ].join('\n');
 }
 
 export function formatTurnPingSummary(events, { actorId = '', players = [] } = {}) {
