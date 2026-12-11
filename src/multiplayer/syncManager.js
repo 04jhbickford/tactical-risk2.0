@@ -33,7 +33,7 @@ import {
   shouldResumeSnapshots,
 } from './presencePolicy.js';
 import { applyLiveHostHandoff } from './hostHandoff.js';
-import { omitUndefinedDeep } from '../state/persistState.js';
+import { omitUndefinedDeep, onlineSyncState } from '../state/persistState.js';
 
 export class SyncManager {
   constructor(gameId, gameState) {
@@ -742,7 +742,7 @@ export class SyncManager {
     const gameRef = doc(this.db, 'games', this.gameId);
     // Belt-and-suspenders: Firestore throws on undefined. A failed combat
     // push rolls the capture back (hiccup → exhaust).
-    const state = omitUndefinedDeep(this.gameState.toJSON());
+    const state = onlineSyncState(omitUndefinedDeep(this.gameState.toJSON()));
     const currentPlayer = this.gameState.currentPlayer;
     const currentPlayerId = currentPlayer?.oderId || null;
 
@@ -863,7 +863,7 @@ export class SyncManager {
 
     try {
       const gameRef = doc(this.db, 'games', this.gameId);
-      const state = this.gameState.toJSON();
+      const state = onlineSyncState(omitUndefinedDeep(this.gameState.toJSON()));
 
       // Get current player's userId for turn tracking
       const currentPlayer = this.gameState.currentPlayer;

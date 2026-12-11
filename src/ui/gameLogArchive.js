@@ -2,6 +2,8 @@
 // synced game doc. Newest first. Player-entered text is stored as text
 // and escaped when drawn.
 
+import { syncedActionLines } from './actionLog.js';
+
 export const GAME_LOG_STORAGE_KEY = 'tacticalRisk_gameLogs';
 export const GAME_LOG_LIMIT = 5;
 // The finished game keeps every line. The menu still lists the last five logs.
@@ -16,11 +18,14 @@ export function escapeGameLogText(value) {
 
 export function linesFromActionLog(actionLog) {
   const entries = Array.isArray(actionLog?.entries) ? actionLog.entries : [];
-  return entries.map((entry) => {
+  const local = entries.map((entry) => {
     const data = entry?.data || {};
     const message = data.message || entry?.type || '';
     return String(message).replace(/\s+/g, ' ').trim();
   }).filter(Boolean);
+  const seen = new Set(local);
+  const synced = syncedActionLines(actionLog?.gameState).filter((line) => line && !seen.has(line));
+  return [...local, ...synced];
 }
 
 export function loadGameLogs(storage) {

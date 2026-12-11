@@ -22,6 +22,84 @@ export function entriesForLogTab(entries) {
   return Array.isArray(entries) ? entries.slice() : [];
 }
 
+export const ACTION_LOG_STORAGE_PREFIX = 'tacticalRisk_actionLog_';
+
+export function actionLogStorageKey(matchId) {
+  const id = String(matchId || '').replace(/[^\w.-]/g, '').slice(0, 48);
+  return id ? `${ACTION_LOG_STORAGE_PREFIX}${id}` : '';
+}
+
+let restoredEntrySeq = 0;
+
+export function serializeActionLog(entries) {
+  return (Array.isArray(entries) ? entries : []).map((entry) => ({
+    type: entry?.type || '',
+    data: entry?.data || {},
+    timestamp: entry?.timestamp instanceof Date
+      ? entry.timestamp.toISOString()
+      : (entry?.timestamp || null),
+    round: entry?.round || 1,
+    playerName: String(entry?.player?.name || entry?.playerName || ''),
+  }));
+}
+
+export function persistActionLog(storage, matchId, entries) {
+  const key = actionLogStorageKey(matchId);
+  if (!key || !storage?.setItem) return false;
+  try {
+    storage.setItem(key, JSON.stringify(serializeActionLog(entries)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function readPersistedActionLog(storage, matchId) {
+  const key = actionLogStorageKey(matchId);
+  if (!key || !storage?.getItem) return [];
+  try {
+    const parsed = JSON.parse(storage.getItem(key) || 'null');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((entry) => {
+      restoredEntrySeq += 1;
+      const playerName = String(entry?.playerName || '');
+      return {
+        id: `restored-${restoredEntrySeq}`,
+        type: entry?.type || '',
+        data: entry?.data || {},
+        timestamp: new Date(entry?.timestamp || Date.now()),
+        round: entry?.round || 1,
+        player: playerName ? { name: playerName } : null,
+        playerName,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+// Lines already on the synced doc. Purchases, phase changes, and the
+// individual from/to move lines are not in turnEvents or matchLog.
+export function syncedActionLines(gameState) {
+  const sections = Array.isArray(gameState?.matchLog) ? gameState.matchLog : [];
+  const lines = [];
+  for (const section of sections) {
+    for (const line of section?.lines || []) {
+      const text = String(line || '').replace(/\s+/g, ' ').trim();
+      if (!text || text === '-No units lost' || text === '-No territories lost') continue;
+      lines.push(text);
+    }
+  }
+  return lines;
+}
+
+export function panelLogView(entries, gameState) {
+  const local = entriesForLogTab(entries);
+  const seen = new Set(local.map((entry) => String(entry?.data?.message || '').replace(/\s+/g, ' ').trim()));
+  const synced = syncedActionLines(gameState).filter((line) => line && !seen.has(line));
+  return { local, synced };
+}
+
 export function summarizeLogEntry(entry) {
   const data = entry?.data || {};
   if (data.ai && data.message) return String(data.message);
@@ -78,10 +156,14 @@ export class ActionLog {
     }
 
     this.gameState = gameState;
-    this.entries = [];
-    this.sessionId = gameState
-      ? `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
-      : this.sessionId;
+    this.matchId = gameState?.localMatchId || '';
+    this.sessionId = this.matchId
+      || this.sessionId
+      || `g${Date.now().toString(36)}`;
+    this.entries = readPersistedActionLog(
+      typeof globalThis !== 'undefined' ? globalThis.localStorage : null,
+      this.matchId,
+    );
     if (gameState) {
       gameState.onNcmAirDestroyed = (rows, copy) => this.logAirDestroyed(rows, copy);
     }
@@ -137,6 +219,11 @@ export class ActionLog {
     }
 
     try { this.onAppend?.(); } catch { /* panel may be unmounted */ }
+    persistActionLog(
+      typeof globalThis !== 'undefined' ? globalThis.localStorage : null,
+      this.matchId,
+      this.entries,
+    );
   }
 
   // Convenience methods for common actions

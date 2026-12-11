@@ -22,8 +22,9 @@ const {
   TECHNOLOGIES,
   stripRetiredTechIds,
 } = await import(pathToFileURL(join(root, 'src/state/gameState.js')));
-const { ActionLog, entriesForLogTab, formatCombatMoveMessage, summarizeLogEntry } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')));
-const { linesFromActionLog, rememberGameLog, snapshotActionLog } = await import(pathToFileURL(join(root, 'src/ui/gameLogArchive.js')));
+const { ActionLog, entriesForLogTab, formatCombatMoveMessage, panelLogView, summarizeLogEntry } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')));
+const { linesFromActionLog, loadGameLogs, rememberGameLog, snapshotActionLog } = await import(pathToFileURL(join(root, 'src/ui/gameLogArchive.js')));
+const { onlineSyncState } = await import(pathToFileURL(join(root, 'src/state/persistState.js')));
 const {
   bindDiscordTurnPing,
   formatRecipientLossSummary,
@@ -135,7 +136,7 @@ console.log('=== B. individual combat moves ===');
   check('the formatter does not hide the origin',
     formatCombatMoveMessage('Robert', ground, 'Home', 'Far').includes('from Home to Far'));
   const panel = readFileSync(join(root, 'src/ui/playerPanel.js'), 'utf8');
-  check('the log tab does not keep only the last 50', !panel.includes('slice(-50)') && panel.includes('entriesForLogTab'));
+  check('the log tab does not keep only the last 50', !panel.includes('slice(-50)') && panel.includes('panelLogView'));
 }
 
 console.log('=== C. turn ping naval and AI losses, no single-player ping ===');
@@ -155,6 +156,13 @@ console.log('=== C. turn ping naval and AI losses, no single-player ping ===');
       defenderLosses: { infantry: 1 },
     },
     {
+      type: 'territory_captured',
+      territory: 'France',
+      fromPlayer: 'Japanese',
+      toPlayer: 'British',
+      playerId: 'British',
+    },
+    {
       type: 'combat',
       territory: 'Baltic Sea',
       attackerId: 'British',
@@ -167,7 +175,10 @@ console.log('=== C. turn ping naval and AI losses, no single-player ping ===');
     summary.includes('-1x Destroyer lost Baltic Sea - Japanese Easy AI'), summary);
   check('an AI submarine loss names the sea zone',
     summary.includes('-1x Submarine lost Baltic Sea - British Easy AI'), summary);
-  check('a land fight the recipient was not in stays off the ping', !summary.includes('France'), summary);
+  check('an AI land fight names the infantry and the territory',
+    summary.includes('-2x Infantry lost France - Japanese Easy AI')
+    && summary.includes('-1x Infantry lost France - British Easy AI')
+    && summary.includes('-France Lost - British Easy AI'), summary);
   check('AI seat start is still not a ping', shouldPingHumanSeat({
     player: players[1], gameId: 'DAEWJH', turnIndex: 1, seatId: 'uk',
   }).reason === 'skip-ai');
@@ -252,6 +263,89 @@ console.log('=== E. Radar replaces Rockets ===');
   gs.playerTechs.usa.unlockedTechs = ['rockets'];
   const fired = gs.launchRocket('Home', 'Far');
   check('rockets no longer bombard', fired.success === false);
+
+  const defs = { bomber: { isAir: true, cost: 12 }, factory: { isBuilding: true } };
+  const raidOf = (withRadar) => {
+    const seat = board();
+    seat.turnPhase = TURN_PHASES.COMBAT;
+    if (withRadar) seat.playerTechs.uk.unlockedTechs = ['radar'];
+    seat.units.Far = [
+      { type: 'factory', quantity: 1, owner: 'uk' },
+      { type: 'bomber', quantity: 1, owner: 'usa', raid: true },
+    ];
+    return seat.resolveStrategicRaid('Far', defs, { rolls: [2, 4] });
+  };
+  const missed = raidOf(false);
+  const hit = raidOf(true);
+  check('a strategic-bombing 2 misses without Radar', missed.hits === 0 && missed.survivors === 1, missed);
+  check('a strategic-bombing 2 hits when the factory owner has Radar', hit.hits === 1 && hit.survivors === 0, hit);
+}
+
+console.log('=== A. the log survives a reload and still archives ===');
+{
+  mem.clear();
+  const gs = board();
+  const log = new ActionLog();
+  log.setGameState(gs);
+  log.logMove('Home', 'Far', [{ type: 'infantry', quantity: 3 }], gs.players[0]);
+  log.logMove('Sea', 'Far', [{ type: 'destroyer', quantity: 1 }], gs.players[0]);
+  const saved = gs.toJSON();
+  const resumed = new GameState({ risk: { factions: [] } }, territories, []);
+  resumed.loadFromJSON(saved);
+  const restored = new ActionLog();
+  restored.setGameState(resumed);
+  const messages = restored.entries.map((entry) => entry.data.message);
+  check('a desktop resume reloads every earlier log line',
+    messages.length === 2
+    && messages[0].includes('3 infantry from Home to Far')
+    && messages[1].includes('1 destroyer from Sea to Far'), messages);
+  resumed.gameOver = true;
+  const snap = snapshotActionLog(restored, resumed);
+  const archived = rememberGameLog(localStorage, snap);
+  check('a game that ends after the reload archives the full log',
+    archived[0]?.lines?.length === 2
+    && archived[0].lines[0].includes('Home to Far')
+    && loadGameLogs(localStorage)[0].lines.length === 2);
+}
+
+console.log('=== A. online lines come from the synced log ===');
+{
+  const gs = board();
+  gs.isMultiplayer = true;
+  gs.logCombat({
+    territory: 'Far',
+    attacker: 'Robert',
+    defender: 'UK',
+    attackerId: 'usa',
+    defenderId: 'uk',
+    winner: 'attacker',
+    attackerLosses: { infantry: 1 },
+    defenderLosses: { infantry: 2 },
+  });
+  gs.logTerritoryCapture('Far', 'uk', 'usa');
+  const remote = new ActionLog();
+  remote.setGameState(gs);
+  remote.entries = [];
+  const view = panelLogView(remote.entries, gs);
+  check('another player sees the battle from matchLog',
+    view.synced.some((line) => line.includes('Infantry') && line.includes('Far'))
+    && view.synced.some((line) => line.includes('Far Lost')), view.synced);
+  const archived = linesFromActionLog(remote);
+  check('the archived online log includes those synced lines',
+    archived.some((line) => line.includes('Far Lost')));
+}
+
+console.log('=== localMatchId stays off the online payload ===');
+{
+  const gs = board();
+  gs.localMatchId = 'm-desktop-only';
+  const local = gs.toJSON();
+  const online = onlineSyncState(local);
+  check('the desktop save keeps the match id', local.localMatchId === 'm-desktop-only');
+  check('the online payload omits localMatchId', !Object.prototype.hasOwnProperty.call(online, 'localMatchId'));
+  const syncSrc = readFileSync(join(root, 'src/multiplayer/syncManager.js'), 'utf8');
+  const pushes = syncSrc.match(/onlineSyncState\(omitUndefinedDeep\(this\.gameState\.toJSON\(\)\)\)/g) || [];
+  check('both online writes strip localMatchId', pushes.length === 2, pushes.length);
 }
 
 if (failures) {

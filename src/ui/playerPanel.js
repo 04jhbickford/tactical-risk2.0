@@ -27,7 +27,7 @@ import { formatUnitName } from '../utils/unitNames.js';
 import { aiLevelLabel } from '../ai/difficulty.js';
 import { aiSpecializationLabel, normalizeAiSpecialization } from '../ai/specialization.js';
 import { possessivePhrase } from '../utils/possessive.js';
-import { entriesForLogTab, summarizeLogEntry } from './actionLog.js';
+import { panelLogView, summarizeLogEntry } from './actionLog.js';
 import {
   DESKTOP_MIN_WIDTH,
   isMobileShell,
@@ -3103,7 +3103,8 @@ export class PlayerPanel {
     }
 
     if (this.actionLog && this.actionLog.entries) {
-      const entries = entriesForLogTab(this.actionLog.entries);
+      const view = panelLogView(this.actionLog.entries, this.gameState);
+      const entries = view.local;
 
       // Collapse consecutive placement entries into summaries
       const collapsedEntries = this._collapseLogEntries(entries);
@@ -3111,10 +3112,20 @@ export class PlayerPanel {
       // Reverse so newest entries appear at top
       collapsedEntries.reverse();
 
-      if (collapsedEntries.length === 0) {
+      const synced = view.synced.map((line) => String(line)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;'));
+      if (collapsedEntries.length === 0 && synced.length === 0) {
         html += `<div class="pp-log-empty">No actions yet</div>`;
       } else {
         html += `<div class="pp-log-entries">`;
+        for (const line of synced) {
+          html += `
+            <div class="pp-log-entry">
+              <span class="pp-log-msg">${line}</span>
+            </div>`;
+        }
         for (const entry of collapsedEntries) {
           const time = entry.timestamp.toLocaleTimeString('en-US', {
             hour: '2-digit',
