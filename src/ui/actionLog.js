@@ -89,12 +89,68 @@ export function forgetActionLog(storage, matchId) {
   try { storage.removeItem(key); } catch { /* private mode */ }
 }
 
-// Drop every other match's live log. The current desktop match stays.
-export function sweepStaleActionLogs(storage, keepMatchId) {
-  const keep = actionLogStorageKey(keepMatchId);
+// Online games mint a new localMatchId on every reload. The log key is the
+// stable game id, on this device only. It is not written to the synced doc.
+export function onlineActionLogMatchId(gameId) {
+  const id = String(gameId || '').replace(/[^\w.-]/g, '').slice(0, 32);
+  return id ? `online.${id}` : '';
+}
+
+export function resolveActionLogMatchId(gameState) {
+  if (gameState?.isMultiplayer) {
+    const gameId = gameState.syncManager?.gameId || gameState.onlineGameId || '';
+    const derived = onlineActionLogMatchId(gameId);
+    if (derived) return derived;
+  }
+  return String(gameState?.localMatchId || '');
+}
+
+// Keys still needed by a game the player can resume: this match, the
+// desktop autosave, and a remembered online game.
+export function resumableActionLogMatchIds(storage, gameState) {
+  const ids = new Set();
+  const current = resolveActionLogMatchId(gameState);
+  if (current) ids.add(current);
+  try {
+    const raw = storage?.getItem?.('tacticalRisk_autoSave');
+    const save = raw ? JSON.parse(raw) : null;
+    if (save && !save.isMultiplayer && save.localMatchId) ids.add(String(save.localMatchId));
+  } catch { /* a broken autosave is not a resume target */ }
+  try {
+    const raw = storage?.getItem?.('tacticalRisk_lastMatch');
+    const last = raw ? JSON.parse(raw) : null;
+    const online = onlineActionLogMatchId(last?.gameId);
+    if (online) ids.add(online);
+  } catch { /* ignore */ }
+  return ids;
+}
+
+// Drop live logs whose match is not open and not resumable.
+export function sweepStaleActionLogs(storage, keepMatchIds) {
+  const keep = new Set();
+  const list = keepMatchIds instanceof Set ? [...keepMatchIds] : [].concat(keepMatchIds || []);
+  for (const id of list) {
+    const key = actionLogStorageKey(id);
+    if (key) keep.add(key);
+  }
   for (const key of storageKeys(storage)) {
-    if (!key.startsWith(ACTION_LOG_STORAGE_PREFIX) || key === keep) continue;
+    if (!key.startsWith(ACTION_LOG_STORAGE_PREFIX) || keep.has(key)) continue;
     try { storage.removeItem(key); } catch { /* private mode */ }
+  }
+}
+
+export function isQuotaError(err) {
+  const name = String(err?.name || '');
+  if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') return true;
+  return /quota/i.test(String(err?.message || ''));
+}
+
+// Free the origin quota for the autosave. Only action-log keys are removed.
+export function releaseActionLogStorage(storage) {
+  if (!storage?.removeItem) return;
+  for (const key of storageKeys(storage)) {
+    if (!key.startsWith(ACTION_LOG_STORAGE_PREFIX)) continue;
+    try { storage.removeItem(key); } catch { /* keep going so the save can retry */ }
   }
 }
 
@@ -130,25 +186,53 @@ export function persistActionLog(storage, matchId, entries) {
   return writeActionLog(storage, matchId, serializeActionLog(entries));
 }
 
+function hydrateStoredRows(rows) {
+  return (Array.isArray(rows) ? rows : []).map((entry) => {
+    restoredEntrySeq += 1;
+    const playerName = String(entry?.playerName || '');
+    return {
+      id: `restored-${restoredEntrySeq}`,
+      type: entry?.type || '',
+      data: entry?.data || {},
+      timestamp: new Date(entry?.timestamp || Date.now()),
+      round: entry?.round || 1,
+      player: playerName ? { name: playerName } : null,
+      playerName,
+    };
+  });
+}
+
+// Same storage key as GAME_LOG_STORAGE_KEY in gameLogArchive.js.
+const ARCHIVED_GAME_LOGS_KEY = 'tacticalRisk_gameLogs';
+
+function rowsFromArchivedMatch(storage, matchId) {
+  if (!matchId || !storage?.getItem) return [];
+  try {
+    const parsed = JSON.parse(storage.getItem(ARCHIVED_GAME_LOGS_KEY) || 'null');
+    if (!Array.isArray(parsed)) return [];
+    const row = parsed.find((item) => String(item?.id || '') === String(matchId));
+    const lines = Array.isArray(row?.lines) ? row.lines : [];
+    return lines.map((line) => ({
+      type: 'phase',
+      data: { message: String(line || '').replace(/\s+/g, ' ').trim() },
+      timestamp: null,
+      round: Number(row?.round) || 1,
+      playerName: '',
+    })).filter((entry) => entry.data.message);
+  } catch {
+    return [];
+  }
+}
+
 export function readPersistedActionLog(storage, matchId) {
   const key = actionLogStorageKey(matchId);
   if (!key || !storage?.getItem) return [];
   try {
-    const parsed = JSON.parse(storage.getItem(key) || 'null');
+    const raw = storage.getItem(key);
+    if (raw == null || raw === '') return hydrateStoredRows(rowsFromArchivedMatch(storage, matchId));
+    const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map((entry) => {
-      restoredEntrySeq += 1;
-      const playerName = String(entry?.playerName || '');
-      return {
-        id: `restored-${restoredEntrySeq}`,
-        type: entry?.type || '',
-        data: entry?.data || {},
-        timestamp: new Date(entry?.timestamp || Date.now()),
-        round: entry?.round || 1,
-        player: playerName ? { name: playerName } : null,
-        playerName,
-      };
-    });
+    return hydrateStoredRows(parsed);
   } catch {
     return [];
   }
@@ -232,12 +316,12 @@ export class ActionLog {
     }
 
     this.gameState = gameState;
-    this.matchId = gameState?.localMatchId || '';
+    this.matchId = resolveActionLogMatchId(gameState);
     this.sessionId = this.matchId
       || this.sessionId
       || `g${Date.now().toString(36)}`;
     const storage = actionLogStorage();
-    sweepStaleActionLogs(storage, this.matchId);
+    sweepStaleActionLogs(storage, resumableActionLogMatchIds(storage, gameState));
     this.entries = readPersistedActionLog(storage, this.matchId);
     this._bindUnloadFlush();
     if (gameState) {
@@ -415,8 +499,8 @@ export class ActionLog {
 
   logTurnStart(player, round) {
     const message = `Round ${round} - ${possessivePhrase(player.name, 'turn')} begins`;
-    const last = this.entries[this.entries.length - 1];
-    if (last?.type === 'turn' && String(last.data?.message || '') === message) return;
+    const already = this.entries.some((entry) => String(entry?.data?.message || '') === message);
+    if (already) return;
     this.log('turn', {
       message,
       round,

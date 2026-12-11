@@ -99,8 +99,7 @@ import { AIController } from './ai/aiController.js';
 import { normalizeAiDifficulty } from './ai/difficulty.js';
 import { normalizeAiSpecialization } from './ai/specialization.js';
 import { ActionLog } from './ui/actionLog.js';
-import { rememberGameLog, snapshotActionLog } from './ui/gameLogArchive.js';
-import { forgetActionLog } from './ui/actionLog.js';
+import { archiveMatchLog } from './ui/gameLogArchive.js';
 import { MatchLogPanel } from './ui/matchLogPanel.js';
 import { BugTracker } from './ui/bugTracker.js';
 import { AirLandingUI } from './ui/airLandingUI.js';
@@ -1281,12 +1280,7 @@ async function init() {
   initializeFirebase();
   const authManager = getAuthManager();
   const archiveCurrentLog = (gs = gameState) => {
-    try {
-      actionLog.flush?.();
-      const snap = snapshotActionLog(actionLog, gs);
-      if (snap) rememberGameLog(localStorage, snap);
-      forgetActionLog(localStorage, gs?.localMatchId || actionLog.matchId);
-    } catch { /* private mode */ }
+    try { archiveMatchLog(localStorage, actionLog, gs); } catch { /* private mode */ }
   };
   victoryScreen.setOnGameOver((gs) => {
     if (!gs?.gameOver) return;
@@ -2154,7 +2148,7 @@ async function init() {
     dismissStartupLoader();
 
     const leaveToLobby = () => {
-      archiveCurrentLog(gameState);
+      try { actionLog.flush?.(); } catch { /* private mode */ }
       document.title = 'Tactical Risk';
       forgetLastMatch();
       if (presenceManager) {
@@ -2204,6 +2198,7 @@ async function init() {
             alert('Game is finished but could not be removed. Refresh My Games — it is not playable.');
           }
         }
+        archiveCurrentLog(gameState);
         forgetLastMatch();
         leaveToLobby();
         return;
@@ -2220,6 +2215,7 @@ async function init() {
             humansRemain: !!result.humansRemain,
             surrenderEndedGame: !!result.gameOver,
           })) {
+            archiveCurrentLog(gameState);
             leaveToLobby();
             return;
           }
@@ -2227,6 +2223,7 @@ async function init() {
           return;
         }
       }
+      archiveCurrentLog(gameState);
       leaveToLobby();
     });
 

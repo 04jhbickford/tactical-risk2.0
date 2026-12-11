@@ -48,6 +48,7 @@ import {
 } from './unitLedger.js';
 import { omitUndefinedDeep, persistableUnit } from './persistState.js';
 import { newLocalMatchId, shouldAcceptDesktopAutosave } from './localDesktopResume.js';
+import { forgetActionLog, isQuotaError, releaseActionLogStorage } from '../ui/actionLog.js';
 import { flushDiceBuffer, observeRolledDie } from '../stats/diceTracker.js';
 import {
   DIRECT_TECH_IPC_COST,
@@ -9462,8 +9463,19 @@ export class GameState {
       }
       this._acceptOlderAutosave = false;
       const data = JSON.stringify(next);
-      localStorage.setItem('tacticalRisk_autoSave', data);
-      localStorage.setItem('tacticalRisk_autoSave_time', new Date().toISOString());
+      try {
+        localStorage.setItem('tacticalRisk_autoSave', data);
+        localStorage.setItem('tacticalRisk_autoSave_time', new Date().toISOString());
+      } catch (err) {
+        if (!isQuotaError(err)) throw err;
+        console.warn('Auto-save needs room. Dropping the action log and retrying.', err);
+        releaseActionLogStorage(localStorage);
+        localStorage.setItem('tacticalRisk_autoSave', data);
+        localStorage.setItem('tacticalRisk_autoSave_time', new Date().toISOString());
+      }
+      const prevId = String(previous?.localMatchId || '');
+      const nextId = String(next.localMatchId || '');
+      if (prevId && nextId && prevId !== nextId) forgetActionLog(localStorage, prevId);
       return true;
     } catch (err) {
       console.warn('Auto-save failed:', err);

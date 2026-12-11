@@ -39,10 +39,29 @@ export function loadGameLogs(storage) {
   }
 }
 
+// Keep every line already archived. A later snapshot may be shorter
+// (a resume that only restored "turn begins") and must not replace them.
+export function mergeGameLogLines(previous, incoming) {
+  const prev = (Array.isArray(previous) ? previous : []).map((line) => String(line || '').trim()).filter(Boolean);
+  const next = (Array.isArray(incoming) ? incoming : []).map((line) => String(line || '').trim()).filter(Boolean);
+  if (!prev.length) return next;
+  if (next.length >= prev.length && prev.every((line, index) => next[index] === line)) return next;
+  const seen = new Set(prev);
+  return prev.concat(next.filter((line) => !seen.has(line)));
+}
+
 export function rememberGameLog(storage, entry) {
   const next = normalizeLog(entry);
-  if (!next.id || !next.lines.length) return loadGameLogs(storage);
-  const kept = loadGameLogs(storage).filter((row) => row.id !== next.id);
+  if (!next.id) return loadGameLogs(storage);
+  const existing = loadGameLogs(storage);
+  const prior = existing.find((row) => row.id === next.id);
+  if (prior) {
+    next.lines = mergeGameLogLines(prior.lines, next.lines);
+    if (!next.players.length) next.players = prior.players;
+    next.round = Math.max(prior.round, next.round);
+  }
+  if (!next.lines.length) return existing;
+  const kept = existing.filter((row) => row.id !== next.id);
   const logs = [next, ...kept].slice(0, GAME_LOG_LIMIT);
   try {
     storage?.setItem?.(GAME_LOG_STORAGE_KEY, JSON.stringify(logs));
@@ -52,13 +71,13 @@ export function rememberGameLog(storage, entry) {
   return logs;
 }
 
-// Snapshot the live log into Game Logs, then drop the per-match key so
-// it cannot sit beside the archive and fill the origin quota.
+// Finished games only. Save & Exit keeps the live key so a resume still
+// has every line. The archive merges with any earlier copy of this match.
 export function archiveMatchLog(storage, actionLog, gameState) {
   try { actionLog?.flush?.(); } catch { /* archive the lines already in memory */ }
   const snap = snapshotActionLog(actionLog, gameState);
   const logs = snap ? rememberGameLog(storage, snap) : loadGameLogs(storage);
-  forgetActionLog(storage, gameState?.localMatchId || actionLog?.matchId);
+  forgetActionLog(storage, actionLog?.matchId || gameState?.localMatchId);
   return logs;
 }
 

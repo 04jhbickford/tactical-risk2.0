@@ -30,6 +30,7 @@ const {
   actionLogStorageKey,
   entriesForLogTab,
   formatCombatMoveMessage,
+  onlineActionLogMatchId,
   panelLogView,
   summarizeLogEntry,
 } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')));
@@ -383,17 +384,19 @@ console.log('=== action log storage stays out of the autosave\'s way ===');
   localStorage.setItem = originalSet;
 
   log.logTurnStart(gs.currentPlayer, gs.round);
+  log.log('phase', { message: 'moved after the turn line' });
   log.flush();
   const saved = gs.toJSON();
   const resumed = new GameState({ risk: { factions: [] } }, territories, []);
   resumed.loadFromJSON(saved);
   const restored = new ActionLog();
   restored.setGameState(resumed);
-  const turnsBefore = restored.entries.filter((entry) => entry.type === 'turn').length;
+  const turnsBefore = restored.entries.filter((entry) => String(entry.data?.message || '').includes('turn begins')).length;
   restored.logTurnStart(resumed.currentPlayer, resumed.round);
   check('resume does not repeat the turn-begins line',
     turnsBefore === 1
-    && restored.entries.filter((entry) => entry.type === 'turn').length === 1);
+    && restored.entries.filter((entry) => String(entry.data?.message || '').includes('turn begins')).length === 1
+    && restored.entries.some((entry) => String(entry.data?.message || '').includes('moved after the turn line')));
 
   const archived = archiveMatchLog(localStorage, restored, resumed);
   check('archiving removes the live action-log key',
@@ -409,10 +412,13 @@ console.log('=== action log storage stays out of the autosave\'s way ===');
   const kept = raw ? JSON.parse(raw) : [];
   check('the live log stays inside the byte budget', raw.length <= ACTION_LOG_BYTE_BUDGET && raw.length > 0, raw.length);
   check('the bound keeps the newest lines', kept.length < 20 && kept[kept.length - 1]?.data?.n === 19, kept.length);
+  check('flush drops the trimmed lines from memory', heavy.entries.length === kept.length && heavy.entries[0]?.data?.n === kept[0]?.data?.n);
 
   const tight = board();
   const tightLog = new ActionLog();
   tightLog.setGameState(tight);
+  const sentinelKey = actionLogStorageKey(tight.localMatchId);
+  localStorage.setItem(sentinelKey, '{"stale":1}');
   const warned = [];
   const previousWarn = console.warn;
   console.warn = (...args) => { warned.push(args.map(String).join(' ')); };
@@ -434,8 +440,214 @@ console.log('=== action log storage stays out of the autosave\'s way ===');
   check('a full log does not block the autosave',
     savedGame === true
     && autosave?.localMatchId === tight.localMatchId
-    && localStorage.getItem(actionLogStorageKey(tight.localMatchId)) == null
-    && warned.some((line) => line.includes('Action log')), { savedGame, warned });
+    && localStorage.getItem(sentinelKey) == null
+    && warned.some((line) => line.includes('Action log could not be saved')), { savedGame, warned });
+}
+
+console.log('=== Save & Exit keeps the log; resign archives every line ===');
+{
+  mem.clear();
+  const gs = board();
+  const log = new ActionLog();
+  log.setGameState(gs);
+  log.logMove('Home', 'Far', [{ type: 'infantry', quantity: 1 }], gs.players[0]);
+  log.logMove('Home', 'Far', [{ type: 'tank', quantity: 2 }], gs.players[0]);
+  log.logMove('Sea', 'Far', [{ type: 'destroyer', quantity: 1 }], gs.players[0]);
+  log.flush();
+  const liveKey = actionLogStorageKey(gs.localMatchId);
+  check('Save & Exit keeps the live log', localStorage.getItem(liveKey) != null);
+  check('an unfinished game stays out of Game Logs', loadGameLogs(localStorage).length === 0);
+  const saved = gs.toJSON();
+  const resumed = new GameState({ risk: { factions: [] } }, territories, []);
+  resumed.loadFromJSON(saved);
+  const restored = new ActionLog();
+  restored.setGameState(resumed);
+  restored.logTurnStart(resumed.currentPlayer, resumed.round);
+  const shown = panelLogView(restored.entries, resumed).local.map((entry) => String(entry.data?.message || ''));
+  check('resume after Save & Exit shows all 3 moves',
+    shown.some((line) => line.includes('1 infantry') && line.includes('Home to Far'))
+    && shown.some((line) => line.includes('2 tank') && line.includes('Home to Far'))
+    && shown.some((line) => line.includes('1 destroyer') && line.includes('Sea to Far')), shown);
+  resumed.gameOver = true;
+  const archived = archiveMatchLog(localStorage, restored, resumed);
+  const lines = archived[0]?.lines || [];
+  check('resign archives every line and removes the live key',
+    localStorage.getItem(liveKey) == null
+    && lines.some((line) => line.includes('1 infantry'))
+    && lines.some((line) => line.includes('2 tank'))
+    && lines.some((line) => line.includes('1 destroyer')));
+  rememberGameLog(localStorage, {
+    id: archived[0].id,
+    savedAt: Date.now(),
+    round: 2,
+    players: ['Robert'],
+    lines: ['Round 2 - Robert\'s turn begins'],
+  });
+  const merged = loadGameLogs(localStorage)[0];
+  check('a shorter archive does not replace the longer log',
+    merged.lines.length >= 3
+    && merged.lines.some((line) => line.includes('1 destroyer')));
+
+  mem.clear();
+  const orphan = board();
+  rememberGameLog(localStorage, {
+    id: orphan.localMatchId,
+    savedAt: 1,
+    round: 2,
+    players: ['Robert'],
+    lines: [
+      'Round 2 - Robert\'s turn begins',
+      'Robert moved 1 infantry from Home to Far',
+    ],
+  });
+  const fromArchive = new ActionLog();
+  fromArchive.setGameState(orphan);
+  fromArchive.logTurnStart(orphan.currentPlayer, orphan.round);
+  const restoredLines = fromArchive.entries.map((entry) => String(entry.data?.message || ''));
+  check('a missing live key restores the archived match',
+    restoredLines.filter((line) => line.includes('turn begins')).length === 1
+    && restoredLines.some((line) => line.includes('1 infantry')));
+}
+
+console.log('=== resumable logs survive a sweep; online logs use the game id ===');
+{
+  mem.clear();
+  localStorage.setItem('tacticalRisk_autoSave', JSON.stringify({
+    localMatchId: 'hotseat',
+    isMultiplayer: false,
+    phase: 'playing',
+  }));
+  localStorage.setItem(actionLogStorageKey('hotseat'), JSON.stringify([
+    { type: 'phase', data: { message: 'hotseat move' }, playerName: 'Robert', round: 1 },
+  ]));
+  localStorage.setItem(actionLogStorageKey('not-resumable'), '["gone"]');
+  const online = board();
+  online.isMultiplayer = true;
+  online.localMatchId = 'brand-new';
+  online.syncManager = { gameId: 'live-online' };
+  const onlineLog = new ActionLog();
+  onlineLog.setGameState(online);
+  onlineLog.logMove('Home', 'Far', [{ type: 'infantry', quantity: 4 }], online.players[0]);
+  onlineLog.flush();
+  check('opening an online game keeps the hotseat log',
+    localStorage.getItem(actionLogStorageKey('hotseat')) != null
+    && localStorage.getItem(actionLogStorageKey('not-resumable')) == null);
+  const reloaded = board();
+  reloaded.isMultiplayer = true;
+  reloaded.localMatchId = 'another-random';
+  reloaded.syncManager = { gameId: 'live-online' };
+  const reloadedLog = new ActionLog();
+  reloadedLog.setGameState(reloaded);
+  const onlineKey = actionLogStorageKey(onlineActionLogMatchId('live-online'));
+  check('an online reload uses the game id, not a new localMatchId',
+    onlineLog.matchId === onlineActionLogMatchId('live-online')
+    && reloadedLog.matchId === onlineLog.matchId
+    && localStorage.getItem(onlineKey) != null
+    && localStorage.getItem(actionLogStorageKey(reloaded.localMatchId)) == null
+    && reloadedLog.entries.some((entry) => String(entry.data?.message || '').includes('4 infantry')));
+  const payload = onlineSyncState(reloaded.toJSON());
+  check('the online log key stays off the synced doc',
+    !Object.prototype.hasOwnProperty.call(payload, 'localMatchId')
+    && !JSON.stringify(payload).includes('live-online'));
+
+  const replaced = board();
+  replaced.localMatchId = 'new-local';
+  replaced.phase = GAME_PHASES.PLAYING;
+  replaced.turnPhase = TURN_PHASES.PURCHASE;
+  localStorage.setItem('tacticalRisk_lastMatch', JSON.stringify({ gameId: 'live-online' }));
+  const wrote = replaced.autoSave();
+  check('a new local game drops only the autosave it replaced',
+    wrote === true
+    && localStorage.getItem(actionLogStorageKey('hotseat')) == null
+    && localStorage.getItem(onlineKey) != null);
+}
+
+console.log('=== unload flush, archive wiring, quota retry, panel dedupe ===');
+{
+  mem.clear();
+  const events = new Map();
+  const previousListen = globalThis.addEventListener;
+  globalThis.addEventListener = (type, fn) => {
+    const list = events.get(type) || [];
+    list.push(fn);
+    events.set(type, list);
+  };
+  const hiddenGame = board();
+  const hidden = new ActionLog();
+  hidden.setGameState(hiddenGame);
+  hidden.log('phase', { message: 'flush on pagehide' });
+  (events.get('pagehide') || []).at(-1)?.();
+  check('pagehide writes the pending log',
+    (localStorage.getItem(actionLogStorageKey(hiddenGame.localMatchId)) || '').includes('flush on pagehide'));
+  const unloadGame = board();
+  const unload = new ActionLog();
+  unload.setGameState(unloadGame);
+  unload.log('phase', { message: 'flush on beforeunload' });
+  (events.get('beforeunload') || []).at(-1)?.();
+  check('beforeunload writes the pending log',
+    (localStorage.getItem(actionLogStorageKey(unloadGame.localMatchId)) || '').includes('flush on beforeunload'));
+  globalThis.addEventListener = previousListen;
+
+  const mainSrc = readFileSync(join(root, 'src/main.js'), 'utf8');
+  const leaveStart = mainSrc.indexOf('const leaveToLobby = () => {');
+  const leaveEnd = mainSrc.indexOf('hud.setOnExitToLobby');
+  const leaveBody = leaveStart >= 0 && leaveEnd > leaveStart ? mainSrc.slice(leaveStart, leaveEnd) : '';
+  const resignStart = mainSrc.indexOf('hud.setOnResign');
+  const resignEnd = mainSrc.indexOf('// Bug tracker');
+  const resignBody = resignStart >= 0 && resignEnd > resignStart ? mainSrc.slice(resignStart, resignEnd) : '';
+  check('Save & Exit flushes and does not archive',
+    leaveBody.includes('actionLog.flush')
+    && !leaveBody.includes('archiveMatchLog')
+    && !leaveBody.includes('archiveCurrentLog')
+    && !leaveBody.includes('forgetActionLog'));
+  check('game over and resign archive through archiveMatchLog',
+    /archiveMatchLog\(localStorage,\s*actionLog,\s*gs\)/.test(mainSrc)
+    && /archiveCurrentLog\(gs\)/.test(mainSrc)
+    && resignBody.includes('archiveCurrentLog(gameState)'));
+
+  const crowded = board();
+  const otherKey = actionLogStorageKey('other-log');
+  localStorage.setItem(actionLogStorageKey(crowded.localMatchId), 'x'.repeat(1000));
+  localStorage.setItem(otherKey, 'y'.repeat(1000));
+  let saveAttempts = 0;
+  const allowSave = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (key, value) => {
+    if (key === 'tacticalRisk_autoSave') {
+      saveAttempts += 1;
+      if (saveAttempts === 1) {
+        const err = new Error('quota');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+    }
+    allowSave(key, value);
+  };
+  const previousWarn = console.warn;
+  const quotaWarnings = [];
+  console.warn = (...args) => { quotaWarnings.push(args.map(String).join(' ')); };
+  const savedAnyway = crowded.autoSave();
+  console.warn = previousWarn;
+  localStorage.setItem = allowSave;
+  const savedDoc = JSON.parse(localStorage.getItem('tacticalRisk_autoSave') || 'null');
+  check('a quota error drops the log and the autosave retries once',
+    savedAnyway === true
+    && saveAttempts === 2
+    && savedDoc?.localMatchId === crowded.localMatchId
+    && localStorage.getItem(actionLogStorageKey(crowded.localMatchId)) == null
+    && localStorage.getItem(otherKey) == null
+    && quotaWarnings.some((line) => line.includes('Dropping the action log')), { saveAttempts, quotaWarnings });
+
+  const dedupeGame = board();
+  dedupeGame.matchLog = [{
+    lines: ['1x Infantry lost Far - Robert', 'Far Lost - Robert'],
+  }];
+  const view = panelLogView([
+    { type: 'combat', data: { message: '1x Infantry lost Far - Robert' } },
+  ], dedupeGame);
+  check('the panel does not repeat a line the local log already has',
+    view.local.length === 1
+    && view.synced.length === 1
+    && view.synced[0] === 'Far Lost - Robert');
 }
 
 if (failures) {
