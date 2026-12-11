@@ -2,7 +2,7 @@
 // synced game doc. Newest first. Player-entered text is stored as text
 // and escaped when drawn.
 
-import { syncedActionLines } from './actionLog.js';
+import { forgetActionLog, syncedActionLines } from './actionLog.js';
 
 export const GAME_LOG_STORAGE_KEY = 'tacticalRisk_gameLogs';
 export const GAME_LOG_LIMIT = 5;
@@ -49,6 +49,16 @@ export function rememberGameLog(storage, entry) {
   } catch {
     /* quota or private mode */
   }
+  return logs;
+}
+
+// Snapshot the live log into Game Logs, then drop the per-match key so
+// it cannot sit beside the archive and fill the origin quota.
+export function archiveMatchLog(storage, actionLog, gameState) {
+  try { actionLog?.flush?.(); } catch { /* archive the lines already in memory */ }
+  const snap = snapshotActionLog(actionLog, gameState);
+  const logs = snap ? rememberGameLog(storage, snap) : loadGameLogs(storage);
+  forgetActionLog(storage, gameState?.localMatchId || actionLog?.matchId);
   return logs;
 }
 

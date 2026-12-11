@@ -24,6 +24,10 @@ export function entriesForLogTab(entries) {
 
 export const ACTION_LOG_STORAGE_PREFIX = 'tacticalRisk_actionLog_';
 
+function actionLogStorage() {
+  return typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
+}
+
 export function actionLogStorageKey(matchId) {
   const id = String(matchId || '').replace(/[^\w.-]/g, '').slice(0, 48);
   return id ? `${ACTION_LOG_STORAGE_PREFIX}${id}` : '';
@@ -43,15 +47,87 @@ export function serializeActionLog(entries) {
   }));
 }
 
-export function persistActionLog(storage, matchId, entries) {
+// One live log. 768 KB keeps a long game (a few thousand lines) and leaves
+// the rest of the origin quota for the autosave and the Game Logs archive.
+export const ACTION_LOG_BYTE_BUDGET = 768 * 1024;
+export const ACTION_LOG_PERSIST_MS = 400;
+
+export function trimSerializedLog(rows, budget = ACTION_LOG_BYTE_BUDGET) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return [];
+  const size = (slice) => JSON.stringify(slice).length;
+  if (size(list) <= budget) return list.slice();
+  let keep = 0;
+  let low = 1;
+  let high = list.length;
+  while (low <= high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (size(list.slice(list.length - mid)) <= budget) {
+      keep = mid;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return keep > 0 ? list.slice(list.length - keep) : [];
+}
+
+export function storageKeys(storage) {
+  if (!storage || typeof storage.key !== 'function') return [];
+  const keys = [];
+  const count = Number(storage.length) || 0;
+  for (let i = 0; i < count; i += 1) {
+    const key = storage.key(i);
+    if (key) keys.push(key);
+  }
+  return keys;
+}
+
+export function forgetActionLog(storage, matchId) {
+  const key = actionLogStorageKey(matchId);
+  if (!key || !storage?.removeItem) return;
+  try { storage.removeItem(key); } catch { /* private mode */ }
+}
+
+// Drop every other match's live log. The current desktop match stays.
+export function sweepStaleActionLogs(storage, keepMatchId) {
+  const keep = actionLogStorageKey(keepMatchId);
+  for (const key of storageKeys(storage)) {
+    if (!key.startsWith(ACTION_LOG_STORAGE_PREFIX) || key === keep) continue;
+    try { storage.removeItem(key); } catch { /* private mode */ }
+  }
+}
+
+function warnActionLog(message, err) {
+  try { console.warn(message, err); } catch { /* console can be sealed */ }
+}
+
+// The game autosave uses a different key. A quota error drops this log only.
+export function writeActionLog(storage, matchId, rows) {
   const key = actionLogStorageKey(matchId);
   if (!key || !storage?.setItem) return false;
+  const body = JSON.stringify(trimSerializedLog(rows));
   try {
-    storage.setItem(key, JSON.stringify(serializeActionLog(entries)));
+    storage.setItem(key, body);
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    warnActionLog('Action log could not be saved. The game save is unchanged.', err);
+    try { storage.removeItem?.(key); } catch { /* still try a shorter log */ }
+    const shorter = trimSerializedLog(rows, Math.floor(ACTION_LOG_BYTE_BUDGET / 8));
+    if (!shorter.length) return false;
+    try {
+      storage.setItem(key, JSON.stringify(shorter));
+      return true;
+    } catch (again) {
+      warnActionLog('Action log dropped after a quota error.', again);
+      try { storage.removeItem?.(key); } catch { /* the autosave key is untouched */ }
+      return false;
+    }
   }
+}
+
+export function persistActionLog(storage, matchId, entries) {
+  return writeActionLog(storage, matchId, serializeActionLog(entries));
 }
 
 export function readPersistedActionLog(storage, matchId) {
@@ -160,10 +236,10 @@ export class ActionLog {
     this.sessionId = this.matchId
       || this.sessionId
       || `g${Date.now().toString(36)}`;
-    this.entries = readPersistedActionLog(
-      typeof globalThis !== 'undefined' ? globalThis.localStorage : null,
-      this.matchId,
-    );
+    const storage = actionLogStorage();
+    sweepStaleActionLogs(storage, this.matchId);
+    this.entries = readPersistedActionLog(storage, this.matchId);
+    this._bindUnloadFlush();
     if (gameState) {
       gameState.onNcmAirDestroyed = (rows, copy) => this.logAirDestroyed(rows, copy);
     }
@@ -219,11 +295,38 @@ export class ActionLog {
     }
 
     try { this.onAppend?.(); } catch { /* panel may be unmounted */ }
-    persistActionLog(
-      typeof globalThis !== 'undefined' ? globalThis.localStorage : null,
-      this.matchId,
-      this.entries,
-    );
+    this._schedulePersist();
+  }
+
+  _schedulePersist() {
+    if (this._persistTimer) return;
+    if (typeof setTimeout !== 'function') {
+      this.flush();
+      return;
+    }
+    this._persistTimer = setTimeout(() => {
+      this._persistTimer = null;
+      this.flush();
+    }, ACTION_LOG_PERSIST_MS);
+  }
+
+  flush() {
+    if (this._persistTimer) {
+      clearTimeout(this._persistTimer);
+      this._persistTimer = null;
+    }
+    const storage = actionLogStorage();
+    const rows = trimSerializedLog(serializeActionLog(this.entries));
+    if (rows.length < this.entries.length) this.entries = this.entries.slice(-rows.length);
+    writeActionLog(storage, this.matchId, rows);
+  }
+
+  _bindUnloadFlush() {
+    if (this._flushBound || typeof globalThis.addEventListener !== 'function') return;
+    this._flushBound = true;
+    const flush = () => this.flush();
+    globalThis.addEventListener('pagehide', flush);
+    globalThis.addEventListener('beforeunload', flush);
   }
 
   // Convenience methods for common actions
@@ -311,8 +414,11 @@ export class ActionLog {
   }
 
   logTurnStart(player, round) {
+    const message = `Round ${round} - ${possessivePhrase(player.name, 'turn')} begins`;
+    const last = this.entries[this.entries.length - 1];
+    if (last?.type === 'turn' && String(last.data?.message || '') === message) return;
     this.log('turn', {
-      message: `Round ${round} - ${possessivePhrase(player.name, 'turn')} begins`,
+      message,
       round,
       color: player.color
     });

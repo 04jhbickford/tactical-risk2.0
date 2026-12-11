@@ -8,6 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const mem = new Map();
 globalThis.localStorage = {
+  get length() { return mem.size; },
+  key(index) { return [...mem.keys()][index] ?? null; },
   getItem(key) { return mem.has(key) ? mem.get(key) : null; },
   setItem(key, value) { mem.set(key, String(value)); },
   removeItem(key) { mem.delete(key); },
@@ -22,8 +24,16 @@ const {
   TECHNOLOGIES,
   stripRetiredTechIds,
 } = await import(pathToFileURL(join(root, 'src/state/gameState.js')));
-const { ActionLog, entriesForLogTab, formatCombatMoveMessage, panelLogView, summarizeLogEntry } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')));
-const { linesFromActionLog, loadGameLogs, rememberGameLog, snapshotActionLog } = await import(pathToFileURL(join(root, 'src/ui/gameLogArchive.js')));
+const {
+  ACTION_LOG_BYTE_BUDGET,
+  ActionLog,
+  actionLogStorageKey,
+  entriesForLogTab,
+  formatCombatMoveMessage,
+  panelLogView,
+  summarizeLogEntry,
+} = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')));
+const { archiveMatchLog, linesFromActionLog, loadGameLogs, rememberGameLog, snapshotActionLog } = await import(pathToFileURL(join(root, 'src/ui/gameLogArchive.js')));
 const { onlineSyncState } = await import(pathToFileURL(join(root, 'src/state/persistState.js')));
 const {
   bindDiscordTurnPing,
@@ -289,6 +299,7 @@ console.log('=== A. the log survives a reload and still archives ===');
   log.setGameState(gs);
   log.logMove('Home', 'Far', [{ type: 'infantry', quantity: 3 }], gs.players[0]);
   log.logMove('Sea', 'Far', [{ type: 'destroyer', quantity: 1 }], gs.players[0]);
+  log.flush();
   const saved = gs.toJSON();
   const resumed = new GameState({ risk: { factions: [] } }, territories, []);
   resumed.loadFromJSON(saved);
@@ -346,6 +357,85 @@ console.log('=== localMatchId stays off the online payload ===');
   const syncSrc = readFileSync(join(root, 'src/multiplayer/syncManager.js'), 'utf8');
   const pushes = syncSrc.match(/onlineSyncState\(omitUndefinedDeep\(this\.gameState\.toJSON\(\)\)\)/g) || [];
   check('both online writes strip localMatchId', pushes.length === 2, pushes.length);
+}
+
+console.log('=== action log storage stays out of the autosave\'s way ===');
+{
+  mem.clear();
+  const gs = board();
+  localStorage.setItem('tacticalRisk_actionLog_staleMatch', '["old"]');
+  const log = new ActionLog();
+  log.setGameState(gs);
+  check('a new game drops stale action-log keys', localStorage.getItem('tacticalRisk_actionLog_staleMatch') == null);
+
+  let logWrites = 0;
+  const originalSet = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (key, value) => {
+    if (String(key).startsWith('tacticalRisk_actionLog_')) logWrites += 1;
+    originalSet(key, value);
+  };
+  log.log('phase', { message: 'one' });
+  log.log('phase', { message: 'two' });
+  log.log('phase', { message: 'three' });
+  check('appends do not rewrite the log immediately', logWrites === 0, logWrites);
+  log.flush();
+  check('one flush writes the batched log', logWrites === 1, logWrites);
+  localStorage.setItem = originalSet;
+
+  log.logTurnStart(gs.currentPlayer, gs.round);
+  log.flush();
+  const saved = gs.toJSON();
+  const resumed = new GameState({ risk: { factions: [] } }, territories, []);
+  resumed.loadFromJSON(saved);
+  const restored = new ActionLog();
+  restored.setGameState(resumed);
+  const turnsBefore = restored.entries.filter((entry) => entry.type === 'turn').length;
+  restored.logTurnStart(resumed.currentPlayer, resumed.round);
+  check('resume does not repeat the turn-begins line',
+    turnsBefore === 1
+    && restored.entries.filter((entry) => entry.type === 'turn').length === 1);
+
+  const archived = archiveMatchLog(localStorage, restored, resumed);
+  check('archiving removes the live action-log key',
+    localStorage.getItem(actionLogStorageKey(resumed.localMatchId)) == null
+    && archived.some((row) => row.lines.some((line) => line.includes('one'))));
+
+  const heavy = new ActionLog();
+  const heavyGame = board();
+  heavy.setGameState(heavyGame);
+  for (let i = 0; i < 20; i += 1) heavy.log('phase', { message: 'm'.repeat(50000), n: i });
+  heavy.flush();
+  const raw = localStorage.getItem(actionLogStorageKey(heavyGame.localMatchId)) || '';
+  const kept = raw ? JSON.parse(raw) : [];
+  check('the live log stays inside the byte budget', raw.length <= ACTION_LOG_BYTE_BUDGET && raw.length > 0, raw.length);
+  check('the bound keeps the newest lines', kept.length < 20 && kept[kept.length - 1]?.data?.n === 19, kept.length);
+
+  const tight = board();
+  const tightLog = new ActionLog();
+  tightLog.setGameState(tight);
+  const warned = [];
+  const previousWarn = console.warn;
+  console.warn = (...args) => { warned.push(args.map(String).join(' ')); };
+  const allow = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (key, value) => {
+    if (String(key).startsWith('tacticalRisk_actionLog_')) {
+      const err = new Error('quota');
+      err.name = 'QuotaExceededError';
+      throw err;
+    }
+    allow(key, value);
+  };
+  tightLog.log('phase', { message: 'will not fit' });
+  tightLog.flush();
+  const savedGame = tight.autoSave();
+  console.warn = previousWarn;
+  localStorage.setItem = allow;
+  const autosave = JSON.parse(localStorage.getItem('tacticalRisk_autoSave') || 'null');
+  check('a full log does not block the autosave',
+    savedGame === true
+    && autosave?.localMatchId === tight.localMatchId
+    && localStorage.getItem(actionLogStorageKey(tight.localMatchId)) == null
+    && warned.some((line) => line.includes('Action log')), { savedGame, warned });
 }
 
 if (failures) {

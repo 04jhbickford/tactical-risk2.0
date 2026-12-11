@@ -100,6 +100,7 @@ import { normalizeAiDifficulty } from './ai/difficulty.js';
 import { normalizeAiSpecialization } from './ai/specialization.js';
 import { ActionLog } from './ui/actionLog.js';
 import { rememberGameLog, snapshotActionLog } from './ui/gameLogArchive.js';
+import { forgetActionLog } from './ui/actionLog.js';
 import { MatchLogPanel } from './ui/matchLogPanel.js';
 import { BugTracker } from './ui/bugTracker.js';
 import { AirLandingUI } from './ui/airLandingUI.js';
@@ -1281,8 +1282,10 @@ async function init() {
   const authManager = getAuthManager();
   const archiveCurrentLog = (gs = gameState) => {
     try {
+      actionLog.flush?.();
       const snap = snapshotActionLog(actionLog, gs);
       if (snap) rememberGameLog(localStorage, snap);
+      forgetActionLog(localStorage, gs?.localMatchId || actionLog.matchId);
     } catch { /* private mode */ }
   };
   victoryScreen.setOnGameOver((gs) => {
