@@ -756,6 +756,34 @@ export class PlayerPanel {
     this.contentEl.addEventListener('pointerleave', () => this._clearHeldChrome());
     this.contentEl.addEventListener('click', (e) => this._onPanelClick(e));
     this.contentEl.addEventListener('change', (e) => this._onPanelChange(e));
+    this._bindLogDisclosureEvents();
+  }
+
+  // The phone Log is mounted in the HUD menu, not in this.contentEl.
+  // Capture on document so a tap there uses the same open set, and so the
+  // tap does not close the menu or reach the map.
+  _bindLogDisclosureEvents() {
+    if (this._logDisclosureBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    this._logDisclosureBound = true;
+    document.addEventListener('pointerdown', (e) => {
+      if (!e.target?.closest?.('.pp-log-disclosure')) return;
+      e.stopPropagation();
+    }, true);
+    document.addEventListener('click', (e) => {
+      const disclosure = e.target?.closest?.('.pp-log-disclosure');
+      if (!disclosure) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this._toggleLogDisclosure(disclosure);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const disclosure = e.target?.closest?.('.pp-log-disclosure');
+      if (!disclosure) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this._toggleLogDisclosure(disclosure);
+    }, true);
   }
 
   _readPointerLock(e) {
@@ -960,7 +988,7 @@ export class PlayerPanel {
 
   _onPanelClick(e) {
     const disclosure = e.target?.closest?.('.pp-log-disclosure');
-    if (disclosure && this.contentEl?.contains(disclosure)) {
+    if (disclosure) {
       e.preventDefault();
       e.stopPropagation();
       this._toggleLogDisclosure(disclosure);

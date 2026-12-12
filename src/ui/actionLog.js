@@ -47,15 +47,22 @@ function actionLogStorage() {
 let restoredEntrySeq = 0;
 
 export function serializeActionLog(entries) {
-  return (Array.isArray(entries) ? entries : []).map((entry) => ({
-    type: entry?.type || '',
-    data: entry?.data || {},
-    timestamp: entry?.timestamp instanceof Date
-      ? entry.timestamp.toISOString()
-      : (entry?.timestamp || null),
-    round: entry?.round || 1,
-    playerName: String(entry?.player?.name || entry?.playerName || ''),
-  }));
+  return (Array.isArray(entries) ? entries : []).map((entry) => {
+    const playerId = String(entry?.player?.id || entry?.playerId || '');
+    const row = {
+      type: entry?.type || '',
+      data: entry?.data || {},
+      timestamp: entry?.timestamp instanceof Date
+        ? entry.timestamp.toISOString()
+        : (entry?.timestamp || null),
+      round: entry?.round || 1,
+      playerName: String(entry?.player?.name || entry?.playerName || ''),
+    };
+    // Old rows omit this. A custom name is not the faction id, so a reload
+    // must keep the id or the same turn splits into two rows.
+    if (playerId) row.playerId = playerId;
+    return row;
+  });
 }
 
 // One live log. 768 KB keeps a long game (a few thousand lines) and leaves
@@ -121,14 +128,22 @@ function hydrateStoredRows(rows) {
   return (Array.isArray(rows) ? rows : []).map((entry) => {
     restoredEntrySeq += 1;
     const playerName = String(entry?.playerName || '');
+    const playerId = String(entry?.playerId || '');
+    const player = (playerName || playerId)
+      ? {
+        ...(playerName ? { name: playerName } : {}),
+        ...(playerId ? { id: playerId } : {}),
+      }
+      : null;
     return {
       id: `restored-${restoredEntrySeq}`,
       type: entry?.type || '',
       data: entry?.data || {},
       timestamp: new Date(entry?.timestamp || Date.now()),
       round: entry?.round || 1,
-      player: playerName ? { name: playerName } : null,
+      player,
       playerName,
+      ...(playerId ? { playerId } : {}),
     };
   });
 }
@@ -144,7 +159,9 @@ function rowsFromArchivedMatch(storage, matchId) {
     const row = parsed.find((item) => String(item?.id || '') === String(matchId));
     const lines = Array.isArray(row?.lines) ? row.lines : [];
     return lines.map((line) => ({
-      type: 'phase',
+      // A phase header has data.phase. These are finished-game lines.
+      // Marking them as phase headers dropped every line from the Log tab.
+      type: 'archived',
       data: { message: String(line || '').replace(/\s+/g, ' ').trim() },
       timestamp: null,
       round: Number(row?.round) || 1,
@@ -202,7 +219,27 @@ function logPlayerName(entry) {
 }
 
 function logPlayerId(entry) {
-  return logText(entry?.player?.id || entry?.playerName || logPlayerName(entry)) || 'Player';
+  return logText(entry?.player?.id || entry?.playerId || '') ;
+}
+
+// "Round 2 - Robert's turn begins", "Round 2 - British turn begins",
+// "Round 2 - Germans' turn begins".
+function turnBegan(message) {
+  const match = /^Round (\d+) - (.+) turn begins$/.exec(logText(message));
+  if (!match) return null;
+  let playerName = match[2].trim();
+  if (playerName.endsWith("'s")) playerName = playerName.slice(0, -2).trim();
+  else if (playerName.endsWith("'")) playerName = playerName.slice(0, -1).trim();
+  if (!playerName) return null;
+  return { round: Math.max(1, Number(match[1]) || 1), playerName };
+}
+
+function isPhaseHeader(entry) {
+  return entry?.type === 'phase' && !!logText(entry?.data?.phase);
+}
+
+function isArchivedLine(entry) {
+  return entry?.type === 'archived' || (entry?.type === 'phase' && !logText(entry?.data?.phase));
 }
 
 // Loss lines already stored on the synced doc, minus anything this device
@@ -231,34 +268,79 @@ export function buildLogDisclosure(entries, lossSections = []) {
   const turns = [];
   const byKey = new Map();
   let phase = null;
+  let carriedTurn = null;
 
   const ensureTurn = (entry, fallback = {}) => {
     const round = Math.max(1, Number(entry?.round || entry?.data?.round || fallback.round) || 1);
-    const playerName = logPlayerName(entry) !== 'Player'
-      ? logPlayerName(entry)
+    const named = logPlayerName(entry);
+    const playerName = named !== 'Player'
+      ? named
       : (logText(fallback.playerName) || 'Player');
-    const playerId = logText(entry?.player?.id || fallback.playerId || entry?.playerName || playerName) || playerName;
-    const key = `${round}:${playerId}`;
-    let turn = byKey.get(key);
+    const explicitId = logPlayerId(entry) || logText(fallback.playerId);
+    let turn = explicitId ? byKey.get(`${round}:${explicitId}`) : null;
+    if (!turn && playerName && playerName !== 'Player') {
+      turn = turns.find((item) => item.round === round && item.playerName === playerName) || null;
+    }
+    if (!turn && !explicitId) turn = byKey.get(`${round}:${playerName}`) || null;
     if (!turn) {
-      turn = { key, round, playerId, playerName, title: `Round ${round} — ${playerName}`, phases: [] };
+      const playerId = explicitId || playerName || 'Player';
+      const key = `${round}:${playerId}`;
+      turn = {
+        key,
+        round,
+        playerId,
+        playerName: playerName || 'Player',
+        title: `Round ${round} — ${playerName || 'Player'}`,
+        phases: [],
+      };
       byKey.set(key, turn);
       turns.push(turn);
     } else if (playerName && playerName !== 'Player') {
       turn.playerName = playerName;
       turn.title = `Round ${round} — ${playerName}`;
     }
+    if (explicitId) {
+      turn.playerId = explicitId;
+      byKey.set(`${round}:${explicitId}`, turn);
+    }
     return turn;
+  };
+
+  const pushLine = (turn, entry) => {
+    if (!phase || !String(phase.key).startsWith(`${turn.key}:`)) {
+      phase = {
+        key: `${turn.key}:${turn.phases.length}:Moves`,
+        title: 'Moves',
+        entries: [],
+      };
+      turn.phases.push(phase);
+    }
+    phase.entries.push(entry);
   };
 
   for (const entry of Array.isArray(entries) ? entries : []) {
     if (!entry || typeof entry !== 'object') continue;
+    if (isArchivedLine(entry)) {
+      const began = turnBegan(entry?.data?.message);
+      if (began) {
+        carriedTurn = ensureTurn({
+          round: began.round,
+          player: { name: began.playerName },
+          playerName: began.playerName,
+        });
+        phase = null;
+      }
+      const turn = began ? carriedTurn : (carriedTurn || ensureTurn(entry));
+      pushLine(turn, entry);
+      continue;
+    }
+    carriedTurn = null;
     if (entry.type === 'turn') {
       ensureTurn(entry);
       phase = null;
       continue;
     }
-    if (entry.type === 'phase') {
+    if (isPhaseHeader(entry)) {
       const turn = ensureTurn(entry);
       const title = logText(entry?.data?.phase) || 'Phase';
       phase = {
@@ -270,15 +352,7 @@ export function buildLogDisclosure(entries, lossSections = []) {
       continue;
     }
     const turn = ensureTurn(entry);
-    if (!phase || phase.key.slice(0, turn.key.length + 1) !== `${turn.key}:`) {
-      phase = {
-        key: `${turn.key}:${turn.phases.length}:Moves`,
-        title: 'Moves',
-        entries: [],
-      };
-      turn.phases.push(phase);
-    }
-    phase.entries.push(entry);
+    pushLine(turn, entry);
   }
 
   for (const section of lossSections || []) {

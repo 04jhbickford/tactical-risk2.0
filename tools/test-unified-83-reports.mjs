@@ -33,12 +33,17 @@ function makeEl() {
     contains() { return false; },
   };
 }
+const docListeners = [];
 globalThis.document ??= {
   getElementById() { return makeEl(); },
   createElement() { return makeEl(); },
   documentElement: { classList: { add() {}, remove() {} } },
   body: makeEl(),
+  addEventListener(type, fn, capture) { docListeners.push({ type, fn, capture }); },
 };
+if (typeof document.addEventListener !== 'function') {
+  document.addEventListener = (type, fn, capture) => { docListeners.push({ type, fn, capture }); };
+}
 
 const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, 'src/version.js')));
 const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(root, 'src/state/gameState.js')));
@@ -46,9 +51,11 @@ const { legalMoveForDestination } = await import(pathToFileURL(join(root, 'src/s
 const { normalizeGameOptions } = await import(pathToFileURL(join(root, 'src/gameOptions.js')));
 const {
   ActionLog,
+  actionLogStorageKey,
   buildLogDisclosure,
   lossSectionsForLog,
 } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')));
+const { rememberGameLog } = await import(pathToFileURL(join(root, 'src/ui/gameLogArchive.js')));
 const { CANALS_RULES_TEXT, CANALS_RULES_TITLE, RulesPanel } = await import(pathToFileURL(join(root, 'src/ui/rulesPanel.js')));
 const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')));
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
@@ -315,14 +322,29 @@ console.log('=== C. Suez naval passage ===');
   gs.territoryState[SYRIA].owner = 'germans';
   check('the canal retreat is offered once the mover\'s team holds both sides',
     gs.getRetreatDestinations(EAST).includes(RED));
+
+  const step = board(territories, [UK, DE]);
+  const oneStepDefs = { ...unitDefs, destroyer: { ...unitDefs.destroyer, movement: 1 } };
+  step.territoryState[EGYPT].owner = 'germans';
+  step.territoryState[SYRIA].owner = 'germans';
+  step.units[RED] = [{ type: 'destroyer', quantity: 1, owner: 'british' }];
+  const closedStep = legalMoveForDestination(step, RED, EAST, { destroyer: 1 }, oneStepDefs);
+  check('a single-step ship is not offered through a closed Suez', closedStep.units.length === 0, closedStep);
+  step.territoryState[EGYPT].owner = 'british';
+  step.territoryState[SYRIA].owner = 'british';
+  const openStep = legalMoveForDestination(step, RED, EAST, { destroyer: 1 }, oneStepDefs);
+  check('a single-step ship is offered through an open Suez',
+    openStep.units.some((unit) => unit.type === 'destroyer'), openStep);
 }
 
 console.log('=== D. canals text and Panama team ===');
 {
   const html = RulesPanel.prototype._getContent.call({});
+  const robCanals = 'There are two canals on the classic map with special naval blocking rules. The Panama Canal and the Suez Canal. A player (or team) must control both land sides of a canal for their (or their team\'s) naval units to pass through. Land units can cross the canals with no issues. The Panama Canal is contained entirely within the Panama Territory. The Suez Canal is in between Syria Jordan and Anglo Sudan Egypt, and these two territories count as adjacent.';
   check('the Canals section title and text are in the rules',
     html.includes(`<h3>${CANALS_RULES_TITLE}</h3>`)
-    && html.includes(CANALS_RULES_TEXT)
+    && CANALS_RULES_TEXT === robCanals
+    && html.includes(robCanals)
     && html.includes('value="canals"')
     && html.includes('id="rules-canals"'));
   check('the Canals paragraph is text', !html.includes(`<p>${CANALS_RULES_TEXT}<script`));
@@ -403,12 +425,17 @@ console.log('=== F. collapsible log ===');
     withLoss[0].phases.map((phase) => phase.title));
 
   const closed = panel._renderLogTab();
+  const panelCount = closed.split('pp-log-disclosure-panel').length - 1;
+  const hiddenPanels = (closed.match(/pp-log-disclosure-panel" hidden/g) || []).length;
   check('turns and phases start collapsed',
     closed.includes('Round 2 — Germany')
     && closed.includes('aria-expanded="false"')
     && !closed.includes('aria-expanded="true"')
     && closed.includes('type="button"')
-    && closed.includes('Germany moved 2 infantry from Alaska to Soviet Far East'));
+    && closed.includes('Germany moved 2 infantry from Alaska to Soviet Far East')
+    && panelCount >= 2
+    && hiddenPanels === panelCount,
+    { panelCount, hiddenPanels });
   panel._logOpenTurns.add(tree[0].key);
   panel._logOpenPhases.add(tree[0].phases[0].key);
   log.logPhaseChange('Non-Combat Movement', DE);
@@ -442,6 +469,104 @@ console.log('=== F. collapsible log ===');
     archive.includes('function renderGameLogDetail')
     && archive.includes('game-log-lines')
     && !archive.includes('buildLogDisclosure'));
+
+  const hudButton = {
+    attrs: { 'data-log-key': 'menu-turn', 'data-log-toggle': 'turn', 'aria-expanded': 'false' },
+    getAttribute(name) { return this.attrs[name]; },
+    setAttribute(name, value) { this.attrs[name] = value; },
+    closest(sel) { return sel === '.pp-log-disclosure' ? this : null; },
+    nextElementSibling: { hidden: true },
+  };
+  const clickListener = docListeners.filter((item) => item.type === 'click').pop();
+  const keyListener = docListeners.filter((item) => item.type === 'keydown').pop();
+  const hudEvent = {
+    target: hudButton,
+    preventDefault() { this.prevented = true; },
+    stopPropagation() { this.stopped = true; },
+  };
+  clickListener.fn(hudEvent);
+  check('a disclosure in the phone menu toggles without the sidebar',
+    clickListener.capture === true
+    && hudEvent.stopped === true
+    && hudButton.attrs['aria-expanded'] === 'true'
+    && hudButton.nextElementSibling.hidden === false);
+  const spaceEvent = {
+    key: ' ',
+    target: hudButton,
+    preventDefault() { this.prevented = true; },
+    stopPropagation() { this.stopped = true; },
+  };
+  keyListener.fn(spaceEvent);
+  check('space on a disclosure toggles it',
+    spaceEvent.prevented === true && hudButton.attrs['aria-expanded'] === 'false');
+  const enterEvent = {
+    key: 'Enter',
+    target: hudButton,
+    preventDefault() { this.prevented = true; },
+    stopPropagation() { this.stopped = true; },
+  };
+  keyListener.fn(enterEvent);
+  check('enter on a disclosure toggles it',
+    enterEvent.prevented === true && hudButton.attrs['aria-expanded'] === 'true');
+
+  mem.clear();
+  const resume = new GameState({ risk: { factions: [] } }, [], []);
+  resume.players = [{ id: 'british', name: 'Rob' }];
+  resume.currentPlayerIndex = 0;
+  resume.phase = GAME_PHASES.PLAYING;
+  resume.round = 2;
+  quiet(resume);
+  const live = new ActionLog();
+  live.setGameState(resume);
+  live.logTurnStart(resume.currentPlayer, 2);
+  live.logPhaseChange('Purchase Units', resume.currentPlayer);
+  live.log('purchase', { message: 'Rob purchased 1 infantry' });
+  live.flush();
+  const stored = JSON.parse(localStorage.getItem(actionLogStorageKey(live.matchId)) || 'null');
+  check('the saved log keeps the player id', stored?.[0]?.playerId === 'british', stored?.[0]);
+  const resumed = new ActionLog();
+  resumed.setGameState(resume);
+  resumed.logPhaseChange('Combat Movement', resume.currentPlayer);
+  resumed.logAttack('Home', 'Far', resume.currentPlayer, { name: 'UK' }, [{ type: 'infantry', quantity: 1 }]);
+  const oneTurn = buildLogDisclosure(resumed.entries);
+  const oneTurnText = JSON.stringify(oneTurn);
+  check('a reload keeps one row for that round and player',
+    oneTurn.length === 1
+    && oneTurn[0].title === 'Round 2 — Rob'
+    && oneTurnText.includes('Rob purchased 1 infantry')
+    && oneTurnText.includes('from Home to Far'),
+    oneTurn.map((turn) => turn.key));
+  const nameOnly = buildLogDisclosure([
+    { type: 'move', round: 2, player: { name: 'Rob' }, data: { message: 'old line', from: 'A', to: 'B', units: [{ type: 'infantry', quantity: 1 }] } },
+    { type: 'move', round: 2, player: { id: 'british', name: 'Rob' }, data: { message: 'new line', from: 'B', to: 'C', units: [{ type: 'infantry', quantity: 1 }] } },
+  ]);
+  check('a restored name and a live id in the same round merge', nameOnly.length === 1, nameOnly.map((turn) => turn.key));
+
+  mem.clear();
+  const archivedGame = new GameState({ risk: { factions: [] } }, [], []);
+  quiet(archivedGame);
+  rememberGameLog(localStorage, {
+    id: archivedGame.localMatchId,
+    savedAt: 1,
+    round: 2,
+    players: ['Rob'],
+    lines: [
+      'Round 2 - Rob\'s turn begins',
+      'Rob moved 1 infantry from Home to Far',
+      'Rob moved 1 artillery from Far to Home',
+    ],
+  });
+  const fromArchive = new ActionLog();
+  fromArchive.setGameState(archivedGame);
+  const archiveTree = buildLogDisclosure(fromArchive.entries);
+  const archiveText = JSON.stringify(archiveTree);
+  check('an archive-only restore shows every line in one turn',
+    archiveTree.length === 1
+    && archiveTree[0].title === 'Round 2 — Rob'
+    && archiveText.includes('Round 2 - Rob\'s turn begins')
+    && archiveText.includes('Rob moved 1 infantry from Home to Far')
+    && archiveText.includes('Rob moved 1 artillery from Far to Home'),
+    archiveTree);
 }
 
 console.log(failures === 0 ? '\nall unified.83 checks passed' : `\n${failures} FAILURES`);
