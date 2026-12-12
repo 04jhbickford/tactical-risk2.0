@@ -306,6 +306,10 @@ function landCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isC
 function seaCanEnter(gameState, fromName, toName, range, playerId, isCombatMove) {
   const toT = gameState.territoryByName?.[toName];
   if (!toT?.isWater) return false;
+  if (typeof gameState.canalTransitAllowed === 'function'
+    && !gameState.canalTransitAllowed(fromName, toName, playerId)) {
+    return false;
+  }
   const adjacent = (gameState.getConnections?.(fromName) || []).includes(toName);
   const steps = Math.max(1, Number(range) || 1);
   if (steps <= 1) return adjacent;

@@ -27,7 +27,7 @@ import { formatUnitName } from '../utils/unitNames.js';
 import { aiLevelLabel } from '../ai/difficulty.js';
 import { aiSpecializationLabel, normalizeAiSpecialization } from '../ai/specialization.js';
 import { possessivePhrase } from '../utils/possessive.js';
-import { panelLogView, summarizeLogEntry } from './actionLog.js';
+import { buildLogDisclosure, lossSectionsForLog, panelLogView, summarizeLogEntry } from './actionLog.js';
 import {
   DESKTOP_MIN_WIDTH,
   isMobileShell,
@@ -673,6 +673,9 @@ export class PlayerPanel {
     this.territories = null;
     this.onAction = null;
     this.actionLog = null;
+    this._logOpenTurns = new Set();
+    this._logOpenPhases = new Set();
+    this._logScrollTop = null;
     this.selectedTerritory = null;
     this.selectedUnitType = null;
     this.activeTab = 'actions';
@@ -753,6 +756,34 @@ export class PlayerPanel {
     this.contentEl.addEventListener('pointerleave', () => this._clearHeldChrome());
     this.contentEl.addEventListener('click', (e) => this._onPanelClick(e));
     this.contentEl.addEventListener('change', (e) => this._onPanelChange(e));
+    this._bindLogDisclosureEvents();
+  }
+
+  // The phone Log is mounted in the HUD menu, not in this.contentEl.
+  // Capture on document so a tap there uses the same open set, and so the
+  // tap does not close the menu or reach the map.
+  _bindLogDisclosureEvents() {
+    if (this._logDisclosureBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+    this._logDisclosureBound = true;
+    document.addEventListener('pointerdown', (e) => {
+      if (!e.target?.closest?.('.pp-log-disclosure')) return;
+      e.stopPropagation();
+    }, true);
+    document.addEventListener('click', (e) => {
+      const disclosure = e.target?.closest?.('.pp-log-disclosure');
+      if (!disclosure) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this._toggleLogDisclosure(disclosure);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const disclosure = e.target?.closest?.('.pp-log-disclosure');
+      if (!disclosure) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this._toggleLogDisclosure(disclosure);
+    }, true);
   }
 
   _readPointerLock(e) {
@@ -956,6 +987,13 @@ export class PlayerPanel {
   }
 
   _onPanelClick(e) {
+    const disclosure = e.target?.closest?.('.pp-log-disclosure');
+    if (disclosure) {
+      e.preventDefault();
+      e.stopPropagation();
+      this._toggleLogDisclosure(disclosure);
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     const clickTab = e.target.closest?.('.pp-tab');
@@ -2090,6 +2128,8 @@ export class PlayerPanel {
 
     const list = this.contentEl.querySelector('.pp-unit-list');
     if (list) this._unitListScrollTop = list.scrollTop;
+    const logScroller = this.contentEl.querySelector('.pp-log-entries');
+    if (logScroller) this._logScrollTop = logScroller.scrollTop;
 
     this.contentEl.innerHTML = html;
     this._bindEvents();
@@ -3096,6 +3136,55 @@ export class PlayerPanel {
     return html;
   }
 
+  _escapeLog(text) {
+    return String(text ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  _logEntryHtml(entry) {
+    const summary = this._escapeLog(this._getLogSummary(entry));
+    const when = entry?.timestamp instanceof Date && !Number.isNaN(entry.timestamp.getTime())
+      ? entry.timestamp.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+      : '';
+    const color = /^#[0-9a-fA-F]{3,8}$/.test(entry?.data?.color || '') ? entry.data.color : '';
+    const colorStyle = color ? `border-left-color: ${color}` : '';
+    const territoryData = this._getLogTerritoryData(entry);
+    const dataAttrs = this._buildLogDataAttrs(territoryData);
+    const time = when ? `<span class="pp-log-time">${this._escapeLog(when)}</span>` : '';
+    return `
+            <div class="pp-log-entry" style="${colorStyle}" ${dataAttrs}>
+              ${time}
+              <span class="pp-log-msg">${summary}</span>
+            </div>`;
+  }
+
+  _logDisclosureHtml(kind, key, title, open) {
+    const expanded = open ? 'true' : 'false';
+    const hidden = open ? '' : ' hidden';
+    return {
+      button: `<button type="button" class="pp-log-disclosure${kind === 'phase' ? ' pp-log-disclosure-phase' : ''}" data-log-toggle="${kind}" data-log-key="${this._escapeLog(key)}" aria-expanded="${expanded}"><span class="pp-log-caret" aria-hidden="true"></span><span class="pp-log-disclosure-title">${this._escapeLog(title)}</span></button>`,
+      hidden,
+    };
+  }
+
+  // Remember which turn and phase the player opened. A later log line
+  // re-renders this tab and must leave those open.
+  _toggleLogDisclosure(button) {
+    const key = button.getAttribute('data-log-key');
+    const kind = button.getAttribute('data-log-toggle');
+    const set = kind === 'phase' ? this._logOpenPhases : this._logOpenTurns;
+    if (!key || !set) return;
+    const open = !set.has(key);
+    if (open) set.add(key);
+    else set.delete(key);
+    button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    const panel = button.nextElementSibling;
+    if (panel) panel.hidden = !open;
+  }
+
   _renderLogTab() {
     let html = '<div class="pp-log-tab">';
     if (this.gameState?.playTurnOrderLine) {
@@ -3104,49 +3193,27 @@ export class PlayerPanel {
 
     if (this.actionLog && this.actionLog.entries) {
       const view = panelLogView(this.actionLog.entries, this.gameState);
-      const entries = view.local;
-
-      // Collapse consecutive placement entries into summaries
-      const collapsedEntries = this._collapseLogEntries(entries);
-
-      // Reverse so newest entries appear at top
-      collapsedEntries.reverse();
-
-      const synced = view.synced.map((line) => String(line)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;'));
-      if (collapsedEntries.length === 0 && synced.length === 0) {
+      const collapsedEntries = this._collapseLogEntries(view.local);
+      const turns = buildLogDisclosure(
+        collapsedEntries,
+        lossSectionsForLog(view.local, this.gameState),
+      );
+      if (turns.length === 0) {
         html += `<div class="pp-log-empty">No actions yet</div>`;
       } else {
         html += `<div class="pp-log-entries">`;
-        for (const line of synced) {
-          html += `
-            <div class="pp-log-entry">
-              <span class="pp-log-msg">${line}</span>
-            </div>`;
-        }
-        for (const entry of collapsedEntries) {
-          const time = entry.timestamp.toLocaleTimeString('en-US', {
-            hour: '2-digit',
-            minute: '2-digit'
-          });
-          const color = /^#[0-9a-fA-F]{3,8}$/.test(entry.data?.color || '') ? entry.data.color : '';
-          const colorStyle = color ? `border-left-color: ${color}` : '';
-
-          // Extract territory and movement data for hover highlighting
-          const territoryData = this._getLogTerritoryData(entry);
-          const dataAttrs = this._buildLogDataAttrs(territoryData);
-          const summary = String(this._getLogSummary(entry))
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
-
-          html += `
-            <div class="pp-log-entry" style="${colorStyle}" ${dataAttrs}>
-              <span class="pp-log-time">${time}</span>
-              <span class="pp-log-msg">${summary}</span>
-            </div>`;
+        for (const turn of turns) {
+          const turnOpen = this._logOpenTurns.has(turn.key);
+          const turnUi = this._logDisclosureHtml('turn', turn.key, turn.title, turnOpen);
+          html += `<div class="pp-log-turn">${turnUi.button}<div class="pp-log-disclosure-panel"${turnUi.hidden}>`;
+          for (const phase of turn.phases) {
+            const phaseOpen = this._logOpenPhases.has(phase.key);
+            const phaseUi = this._logDisclosureHtml('phase', phase.key, phase.title, phaseOpen);
+            html += `<div class="pp-log-phase">${phaseUi.button}<div class="pp-log-disclosure-panel"${phaseUi.hidden}>`;
+            for (const entry of phase.entries) html += this._logEntryHtml(entry);
+            html += `</div></div>`;
+          }
+          html += `</div></div>`;
         }
         html += `</div>`;
       }
@@ -6331,10 +6398,9 @@ export class PlayerPanel {
   }
 
   _bindEvents() {
-    // Scroll log to bottom
     const logTab = this.contentEl.querySelector('.pp-log-entries');
-    if (logTab) {
-      logTab.scrollTop = logTab.scrollHeight;
+    if (logTab && Number.isFinite(this._logScrollTop)) {
+      logTab.scrollTop = this._logScrollTop;
     }
 
     // Log entry hover handlers for territory/movement highlighting

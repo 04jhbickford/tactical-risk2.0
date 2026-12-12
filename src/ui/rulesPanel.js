@@ -9,6 +9,9 @@ import { RADIO_DECEPTION_TECH } from '../state/radioDeception.js';
 export const TRANSPORT_RULES_LINE = 'Transports: Can carry 2 infantry OR 1 infantry + 1 other land unit. Transports can not be taken as casualties. Undefended transports are destroyed when an enemy unit can hit them.';
 export const UNLOAD_RULES_LINE = 'Unloading: Units can unload during combat movement for amphibious assault. Loaded units can also unload during the noncombat phase. Unloading a unit uses up all of that unit\'s movement for the round.';
 
+export const CANALS_RULES_TITLE = 'Canals';
+export const CANALS_RULES_TEXT = 'There are two canals on the classic map with special naval blocking rules. The Panama Canal and the Suez Canal. A player (or team) must control both land sides of a canal for their (or their team\'s) naval units to pass through. Land units can cross the canals with no issues. The Panama Canal is contained entirely within the Panama Territory. The Suez Canal is in between Syria Jordan and Anglo Sudan Egypt, and these two territories count as adjacent.';
+
 // Effects taken from the code that applies each technology.
 // Classic research is the default tree. Expanded research is a second tree.
 export const CLASSIC_TECH_RULES = Object.freeze([
@@ -25,11 +28,18 @@ export const EXPANDED_TECH_RULES = Object.freeze([
   { id: 'wasserfall', name: 'Wasserfall', text: 'AA guns defend at 2. Without this technology they defend at 1. Attack is unchanged.' },
 ]);
 
+function escapeRulesText(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 function labeledRule(line) {
   const split = String(line).indexOf(':');
   const label = split >= 0 ? line.slice(0, split) : line;
   const rest = split >= 0 ? line.slice(split + 1).trim() : '';
-  return `<li><strong>${label}:</strong> ${rest}</li>`;
+  return `<li><strong>${escapeRulesText(label)}:</strong> ${escapeRulesText(rest)}</li>`;
 }
 
 function techRulesHtml(id, title, note, rows) {
@@ -94,6 +104,7 @@ export class RulesPanel {
             <option value="transport">Transport &amp; Carrier</option>
             <option value="territory">Territory Control</option>
             <option value="movement">Movement Rules</option>
+            <option value="canals">Canals</option>
             <option value="tech-classic">Classic technologies</option>
             <option value="tech-expanded">Expanded technologies</option>
           </select>
@@ -187,6 +198,10 @@ export class RulesPanel {
               <li><strong>Air Movement:</strong> Air units can fly over any terrain within their movement range.</li>
               <li><strong>Land Bridges:</strong> Some territories are connected across water (e.g., straits).</li>
             </ul>
+          </section>
+          <section class="rules-section" id="rules-canals" data-rules-section="canals">
+            <h3>${escapeRulesText(CANALS_RULES_TITLE)}</h3>
+            <p>${escapeRulesText(CANALS_RULES_TEXT)}</p>
           </section>
           ${techRulesHtml('tech-classic', 'Classic technologies', '', CLASSIC_TECH_RULES)}
           ${techRulesHtml('tech-expanded', 'Expanded technologies', 'In the game only when the host picks Expanded tech.', EXPANDED_TECH_RULES)}
