@@ -191,6 +191,119 @@ export function panelLogView(entries, gameState) {
   return { local, synced };
 }
 
+const LOG_QUIET_LINES = new Set(['-No units lost', '-No territories lost']);
+
+function logText(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function logPlayerName(entry) {
+  return logText(entry?.player?.name || entry?.playerName) || 'Player';
+}
+
+function logPlayerId(entry) {
+  return logText(entry?.player?.id || entry?.playerName || logPlayerName(entry)) || 'Player';
+}
+
+// Loss lines already stored on the synced doc, minus anything this device
+// already wrote into the action log. Quiet "no losses" rows stay out.
+export function lossSectionsForLog(entries, gameState) {
+  const seen = new Set((Array.isArray(entries) ? entries : []).map((entry) => logText(entry?.data?.message)));
+  const sections = Array.isArray(gameState?.matchLog) ? gameState.matchLog : [];
+  return sections.map((section) => {
+    const lines = (section?.lines || [])
+      .map((line) => logText(line))
+      .filter((line) => line && !LOG_QUIET_LINES.has(line) && !seen.has(line));
+    return {
+      round: Math.max(1, Number(section?.round) || 1),
+      playerId: logText(section?.playerId),
+      playerName: logText(section?.playerName || section?.playerId) || 'Seat',
+      lines,
+    };
+  }).filter((section) => section.lines.length);
+}
+
+// One disclosure per player turn, then one per phase. Turn and phase
+// markers become the titles. Move lines stay in the order they were logged.
+// The newest turn is first. Both levels start closed; the caller remembers
+// what the player opened.
+export function buildLogDisclosure(entries, lossSections = []) {
+  const turns = [];
+  const byKey = new Map();
+  let phase = null;
+
+  const ensureTurn = (entry, fallback = {}) => {
+    const round = Math.max(1, Number(entry?.round || entry?.data?.round || fallback.round) || 1);
+    const playerName = logPlayerName(entry) !== 'Player'
+      ? logPlayerName(entry)
+      : (logText(fallback.playerName) || 'Player');
+    const playerId = logText(entry?.player?.id || fallback.playerId || entry?.playerName || playerName) || playerName;
+    const key = `${round}:${playerId}`;
+    let turn = byKey.get(key);
+    if (!turn) {
+      turn = { key, round, playerId, playerName, title: `Round ${round} — ${playerName}`, phases: [] };
+      byKey.set(key, turn);
+      turns.push(turn);
+    } else if (playerName && playerName !== 'Player') {
+      turn.playerName = playerName;
+      turn.title = `Round ${round} — ${playerName}`;
+    }
+    return turn;
+  };
+
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (!entry || typeof entry !== 'object') continue;
+    if (entry.type === 'turn') {
+      ensureTurn(entry);
+      phase = null;
+      continue;
+    }
+    if (entry.type === 'phase') {
+      const turn = ensureTurn(entry);
+      const title = logText(entry?.data?.phase) || 'Phase';
+      phase = {
+        key: `${turn.key}:${turn.phases.length}:${title}`,
+        title,
+        entries: [],
+      };
+      turn.phases.push(phase);
+      continue;
+    }
+    const turn = ensureTurn(entry);
+    if (!phase || phase.key.slice(0, turn.key.length + 1) !== `${turn.key}:`) {
+      phase = {
+        key: `${turn.key}:${turn.phases.length}:Moves`,
+        title: 'Moves',
+        entries: [],
+      };
+      turn.phases.push(phase);
+    }
+    phase.entries.push(entry);
+  }
+
+  for (const section of lossSections || []) {
+    if (!section?.lines?.length) continue;
+    const turn = ensureTurn({
+      round: section.round,
+      player: { id: section.playerId, name: section.playerName },
+    });
+    turn.phases.push({
+      key: `${turn.key}:${turn.phases.length}:Losses`,
+      title: 'Losses',
+      entries: section.lines.map((line) => ({
+        type: 'synced',
+        timestamp: null,
+        data: { message: line },
+      })),
+    });
+  }
+
+  return turns.slice().reverse().map((turn) => ({
+    ...turn,
+    phases: turn.phases.filter((item) => item.entries.length > 0),
+  }));
+}
+
 export function summarizeLogEntry(entry) {
   const data = entry?.data || {};
   if (data.ai && data.message) return String(data.message);

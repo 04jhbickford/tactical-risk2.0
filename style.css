@@ -8051,6 +8051,78 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
   padding: 20px;
 }
 
+.pp-log-turn {
+  display: flex;
+  flex-direction: column;
+}
+
+.pp-log-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background 180ms ease-out;
+}
+
+.pp-log-disclosure:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.pp-log-disclosure:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.pp-log-disclosure:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pp-log-disclosure-phase {
+  font-size: 11px;
+}
+
+.pp-log-phase {
+  padding-left: 12px;
+}
+
+.pp-log-caret {
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 6px solid currentColor;
+  flex: 0 0 auto;
+  transition: transform 180ms ease-out;
+}
+
+.pp-log-disclosure[aria-expanded="true"] .pp-log-caret {
+  transform: rotate(90deg);
+}
+
+.pp-log-disclosure-title {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-log-disclosure,
+  .pp-log-caret {
+    transition: none;
+  }
+}
+
 /* --- Purchase Popup Overlay --- */
 .purchase-popup {
   position: fixed;
@@ -22326,44 +22398,8 @@ html.mobile-shell .pp-peek-cta-row .pp-confirm-btn.pp-confirm-edge:not(:disabled
   }
 }
 
-/* Desktop match log. Phone keeps the map clear. */
-.match-log-panel {
+/* The black Match bar no longer covers the map. Turn history is the Log tab. */
+.match-log-panel,
+.match-log-panel.open {
   display: none;
-}
-@media (min-width: 1024px) {
-  .match-log-panel {
-    display: block;
-    position: fixed;
-    top: 64px;
-    left: 12px;
-    width: 240px;
-    max-height: 46vh;
-    z-index: 24;
-    color: #e8e4d8;
-    background: rgba(16, 18, 28, 0.94);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 8px;
-    overflow: auto;
-  }
-  .match-log-panel.hidden { display: none; }
-  .match-log-header {
-    display: flex;
-    width: 100%;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 10px;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-  }
-  .match-log-title { font-size: 13px; letter-spacing: 0.04em; }
-  .match-log-body { padding: 0 10px 8px; }
-  .match-log-empty { margin: 0 0 8px; font-size: 12px; opacity: 0.7; }
-  .match-log-turn { margin: 0 0 6px; font-size: 12px; }
-  .match-log-turn summary { cursor: pointer; }
-  .match-log-turn ul { margin: 4px 0 0; padding-left: 16px; }
-  .match-log-turn li { margin: 0; line-height: 1.35; }
 }

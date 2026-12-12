@@ -37,8 +37,9 @@ export class MatchLogPanel {
   }
 
   show() {
-    this.el.classList.remove('hidden');
-    this._render();
+    // Retired map overlay. The Log tab is the turn history. Calling show
+    // must not put the black Match bar back over the map.
+    this.el.classList.add('hidden');
   }
 
   hide() {

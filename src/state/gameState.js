@@ -349,6 +349,35 @@ function isPanamaCanalStep(from, to) {
   ));
 }
 
+// Suez. The classic map spells the northern zone "East Mediteranean"
+// (one r). The other spelling is the same gate if a caller uses it.
+// The two sea zones are already adjacent on the classic map. This gate
+// does not add a new border. Pacific has neither zone.
+const SUEZ_RED_SEA = 'Red Sea Zone';
+const SUEZ_EAST_MED = 'East Mediteranean Sea Zone';
+const SUEZ_CANAL_STEPS = Object.freeze([
+  Object.freeze([SUEZ_RED_SEA, SUEZ_EAST_MED]),
+  Object.freeze([SUEZ_RED_SEA, 'East Mediterranean Sea Zone']),
+]);
+const SUEZ_LAND_SIDES = Object.freeze(['Anglo Sudan Egypt', 'Syria Jordan']);
+const RED_SEA_ARABIA_BRIDGE = Object.freeze(['Italian East Africa', 'Saudi Arabia']);
+
+function isSamePair(from, to, a, b) {
+  return (from === a && to === b) || (from === b && to === a);
+}
+
+function isSuezCanalStep(from, to) {
+  return SUEZ_CANAL_STEPS.some(([a, b]) => isSamePair(from, to, a, b));
+}
+
+function isSuezLandPair(from, to) {
+  return isSamePair(from, to, SUEZ_LAND_SIDES[0], SUEZ_LAND_SIDES[1]);
+}
+
+function isRedSeaArabiaBridge(from, to) {
+  return isSamePair(from, to, RED_SEA_ARABIA_BRIDGE[0], RED_SEA_ARABIA_BRIDGE[1]);
+}
+
 // Armour always spends movement one hop at a time. Mechanized infantry
 // does too; blitzing through empty enemy land still requires a paired tank
 // (landBlitzOptions). Movement 1 land units stay on the moved flag.
@@ -1977,20 +2006,43 @@ export class GameState {
 
   // A blocked land bridge still exists for air. Land movement refuses a
   // hop that is not already in the territory's own connection list.
-  // An enemy warship in a sea zone that bridge crosses blocks it.
-  // Own and allied ships never block. Transports never block.
-  // A submarine still blocks unless the crossing player has a destroyer
-  // in that zone. That destroyer does not clear any other enemy warship.
+  // The optional land-bridge rule: an enemy warship in a sea zone that
+  // bridge crosses blocks it. Own and allied ships never block. Transports
+  // never block. A submarine still blocks unless the crossing player has
+  // a destroyer in that zone. That destroyer does not clear any other
+  // enemy warship.
+  // Italian East Africa–Saudi Arabia is the exception that is always on:
+  // any enemy naval unit other than a transport in the Red Sea Zone blocks
+  // that one bridge, with no destroyer exception. Ships in the Red Sea
+  // never block Syria Jordan–Anglo Sudan Egypt.
   landBridgeBlocks(t1Name, t2Name, playerId = this.currentPlayer?.id) {
-    if (this.gameOptions?.landBridgeBlocking !== true) return false;
     if (!this.hasLandBridge(t1Name, t2Name)) return false;
+    if (isRedSeaArabiaBridge(t1Name, t2Name)) return this._redSeaArabiaBlocked(playerId);
+    if (this.gameOptions?.landBridgeBlocking !== true) return false;
     const left = this.territoryByName?.[t1Name]?.connections || [];
     if (left.includes(t2Name)) return false;
     const right = this.territoryByName?.[t2Name]?.connections || [];
     if (right.includes(t1Name)) return false;
     const defs = this._unitDefs || this.unitDefs || null;
-    return this.landBridgeSeaZones(t1Name, t2Name).some((zone) => (
-      this._enemyFleetBlocksLandBridge(zone, playerId, defs)
+    return this.landBridgeSeaZones(t1Name, t2Name).some((zone) => {
+      if (isSuezLandPair(t1Name, t2Name) && zone === SUEZ_RED_SEA) return false;
+      return this._enemyFleetBlocksLandBridge(zone, playerId, defs);
+    });
+  }
+
+  // Enemy naval units in the Red Sea Zone, other than transports, close
+  // Italian East Africa–Saudi Arabia. Friendly and allied ships do not.
+  // A submarine counts. A destroyer beside it does not reopen the bridge.
+  _redSeaArabiaBlocked(playerId) {
+    const defs = this._unitDefs || this.unitDefs || null;
+    const isNaval = (type) => type !== 'transport'
+      && (defs?.[type] ? !!defs[type].isSea : BRIDGE_BLOCKING_SHIPS.has(type));
+    return (this.units?.[SUEZ_RED_SEA] || []).some((unit) => (
+      isNaval(unit?.type)
+      && (Number(unit.quantity) || 0) > 0
+      && unit.owner
+      && unit.owner !== playerId
+      && !this.areAllies(playerId, unit.owner)
     ));
   }
 
@@ -2021,9 +2073,30 @@ export class GameState {
   }
 
   // One movement. Uncontrolled transit is refused. Zones stay distinct.
+  // Panama was already the Caribbean–West Panama hop, and only while the
+  // mover owned Panama. A teammate now counts, the same test as Suez.
+  // Suez is the existing Red Sea–East Mediteranean hop. Both land sides
+  // must be held by the mover or by that mover's team.
   canalTransitAllowed(from, to, playerId = this.currentPlayer?.id) {
-    if (!isPanamaCanalStep(from, to)) return true;
-    return !!playerId && this.getOwner('Panama') === playerId;
+    if (isPanamaCanalStep(from, to)) return this._canalLandsHeld(playerId, ['Panama']);
+    if (isSuezCanalStep(from, to)) return this._canalLandsHeld(playerId, SUEZ_LAND_SIDES);
+    return true;
+  }
+
+  _canalLandsHeld(playerId, names) {
+    if (!playerId) return false;
+    return names.every((name) => {
+      const owner = this.getOwner(name);
+      if (!owner) return false;
+      return owner === playerId || this.areAllies(playerId, owner);
+    });
+  }
+
+  _canalDeniedMessage(from, to) {
+    if (isSuezCanalStep(from, to)) {
+      return 'Suez Canal requires control of Anglo Sudan Egypt and Syria Jordan';
+    }
+    return 'Panama Canal requires control of Panama';
   }
 
   _stripDisabledUnitFamilies() {
@@ -3932,7 +4005,7 @@ export class GameState {
     }
     if ((seaUnits.length > 0 || (options.shipIds && options.shipIds.length > 0))
       && !this.canalTransitAllowed(fromTerritory, toTerritory, player.id)) {
-      return { success: false, error: 'Panama Canal requires control of Panama' };
+      return { success: false, error: this._canalDeniedMessage(fromTerritory, toTerritory) };
     }
     if (seaUnits.length > 0) {
       // Get max sea movement range of units being moved
@@ -5502,6 +5575,7 @@ export class GameState {
       if (!this.territoryByName[zone]?.isWater || this.territoryByName[zone]?.impassable) continue;
       const linked = this.getConnections(combatTerritory).includes(zone) || zone === recovered;
       if (!linked) continue;
+      if (!this.canalTransitAllowed(combatTerritory, zone, player?.id)) continue;
       if (this._seaRetreatBlocked(player, zone)) continue;
       return zone;
     }
@@ -5517,18 +5591,23 @@ export class GameState {
   }
 
   // Land retreat: one adjacent friendly territory that at least one
-  // attacking unit moved from. Every land unit in the battle goes there.
+  // attacking unit moved from. A land bridge counts as adjacent when the
+  // same block test that normal land movement uses leaves it open,
+  // including the Red Sea bridge. Every land unit in the battle goes there.
   _landRetreatDestinations(player, combatTerritory, movesToRetreat) {
     const adjacent = new Set(this.territoryByName[combatTerritory]?.connections || []);
     const destinations = [];
     const seen = new Set();
     for (const move of movesToRetreat || []) {
       const from = move?.from;
-      if (!from || seen.has(from) || !adjacent.has(from)) continue;
+      if (!from || seen.has(from)) continue;
       const info = this.territoryByName[from];
       if (!info || info.isWater || info.impassable) continue;
       const owner = this.getOwner(from);
       if (owner !== player.id && !this.areAllies(player.id, owner)) continue;
+      const bridged = this.hasLandBridge(combatTerritory, from);
+      if (!adjacent.has(from) && !bridged) continue;
+      if (bridged && this.landBridgeBlocks(combatTerritory, from, player.id)) continue;
       seen.add(from);
       destinations.push(from);
     }

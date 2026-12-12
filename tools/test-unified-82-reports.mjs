@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { stampAtLeast } from './stamp-at-least.mjs';
 
 const mem = new Map();
 globalThis.localStorage = {
@@ -90,15 +91,14 @@ function board() {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  const stamp = 'V2.81.57-unified.82';
-  check('display stamp is V2.81.57-unified.82', GAME_VERSION === stamp);
+  check('display stamp is this release or later than .82', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.82'));
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins the stamp five times', [
-    `name="tr-game-version" content="${stamp}"`,
-    `window.__TR_GAME_VERSION = '${stamp}'`,
-    `var LOCKED = '${stamp}'`,
-    `style.css?v=${stamp}`,
-    `src/main.js?v=${stamp}`,
+  check('index.html pins the current stamp five times', [
+    `name="tr-game-version" content="${GAME_VERSION}"`,
+    `window.__TR_GAME_VERSION = '${GAME_VERSION}'`,
+    `var LOCKED = '${GAME_VERSION}'`,
+    `style.css?v=${GAME_VERSION}`,
+    `src/main.js?v=${GAME_VERSION}`,
   ].every((pin) => html.includes(pin)));
   check('no unified.81 pin remains in index.html', !html.includes('unified.81'));
 }
