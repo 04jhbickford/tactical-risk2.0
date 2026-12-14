@@ -3179,8 +3179,15 @@ export class GameState {
       });
     }
 
+    const undonePlacement = {
+      territory: lastPlacement.territory,
+      unitType: lastPlacement.unitType,
+      owner: lastPlacement.owner,
+      quantity: 1,
+    };
+    try { this.onMobilizationUndone?.(undonePlacement); } catch { /* the log must not block the undo */ }
     this._notify();
-    return { success: true };
+    return { success: true, undonePlacement };
   }
 
   // Get territories with factories for a player
@@ -5117,6 +5124,15 @@ export class GameState {
     const moves = order.map((i) => this.moveHistory[i]);
     for (const i of order) this.moveHistory.splice(i, 1);
     for (const move of moves) this._applyMoveUndo(move);
+    const undoneMoves = moves.map((move) => ({
+      from: move?.from,
+      to: move?.to,
+      units: (Array.isArray(move?.units) ? move.units : []).map((unit) => ({
+        type: unit?.type,
+        quantity: unit?.quantity,
+      })),
+    }));
+    try { this.onMovementUndone?.(undoneMoves); } catch { /* the log must not block the undo */ }
     this._notify();
     return { success: true, undone: moves.length, id: moves[moves.length - 1]?.id || null };
   }

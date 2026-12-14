@@ -16,7 +16,7 @@
     "image": "Mech.Inf.png"
   },
   "armour": {
-    "cost": 5,
+    "cost": 6,
     "attack": 3,
     "defense": 3,
     "movement": 2,

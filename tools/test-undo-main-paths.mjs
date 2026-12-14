@@ -281,9 +281,9 @@ console.log('=== undo a purchase ===');
   check('a purchase cannot be undone after the phase has moved on',
     again.success === true
     && blocked.success === false
-    && gs.playerState.uk.ipcs === 35
+    && gs.playerState.uk.ipcs === 34
     && same(purchaseSnap(gs), [
-      { type: 'armour', quantity: 1, owner: 'uk', cost: 5, territory: null },
+      { type: 'armour', quantity: 1, owner: 'uk', cost: 6, territory: null },
     ]),
     { again, blocked, pending: purchaseSnap(gs), ipcs: gs.playerState.uk.ipcs });
   check('purchase undo does not place or remove a unit on the map', same(unitsBefore, gs.units), gs.units);

@@ -31,19 +31,20 @@ const check = (label, cond) => {
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
 
-// Purchases and Math.random calls from main, option off. calls is empty:
-// the purchase path did not roll.
+// Purchases and Math.random calls, option off. calls is empty: the purchase
+// path did not roll. Leftover IPCs and the hard-40 count were remeasured
+// when armour cost became 6. The buy order stays an exact list.
 const MAIN_OFF = {
-  'easy-40': { bought: ['infantry', 'infantry', 'infantry', 'infantry', 'armour'], ipc: 23, calls: [] },
-  'medium-40': { bought: ['infantry', 'infantry', 'infantry', 'infantry', 'armour', 'armour', 'artillery', 'artillery'], ipc: 10, calls: [] },
-  'hard-40': { bought: ['armour', 'armour', 'armour', 'artillery', 'artillery', 'fighter', 'infantry', 'infantry'], ipc: 1, calls: [] },
-  'easy-80': { bought: ['infantry', 'infantry', 'infantry', 'infantry', 'armour'], ipc: 63, calls: [] },
-  'medium-28': { bought: ['infantry', 'infantry', 'infantry', 'infantry', 'armour', 'armour', 'artillery'], ipc: 2, calls: [] },
+  'easy-40': { bought: ['infantry', 'infantry', 'infantry', 'infantry', 'armour'], ipc: 22, calls: [] },
+  'medium-40': { bought: ['infantry', 'infantry', 'infantry', 'infantry', 'armour', 'armour', 'artillery', 'artillery'], ipc: 8, calls: [] },
+  'hard-40': { bought: ['armour', 'armour', 'armour', 'artillery', 'artillery', 'fighter', 'infantry'], ipc: 1, calls: [] },
+  'easy-80': { bought: ['infantry', 'infantry', 'infantry', 'infantry', 'armour'], ipc: 62, calls: [] },
+  'medium-28': { bought: ['infantry', 'infantry', 'infantry', 'infantry', 'armour', 'armour', 'artillery'], ipc: 0, calls: [] },
   'hard-threat': { bought: ['infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry', 'artillery', 'artillery', 'fighter'], ipc: 14, calls: [] },
-  'easy-near': { bought: ['armour', 'armour', 'armour', 'armour', 'fighter', 'fighter', 'infantry', 'infantry', 'infantry'], ipc: 11, calls: [] },
+  'easy-near': { bought: ['armour', 'armour', 'armour', 'armour', 'fighter', 'fighter', 'infantry', 'infantry', 'infantry'], ipc: 7, calls: [] },
   'medium-island-50': { bought: ['transport', 'submarine', 'transport', 'infantry', 'infantry', 'infantry', 'infantry'], ipc: 18, calls: [] },
   'easy-11': { bought: ['infantry', 'infantry', 'infantry'], ipc: 2, calls: [] },
-  'hard-80-fighter': { bought: ['armour', 'armour', 'armour', 'artillery', 'artillery', 'fighter', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry'], ipc: 32, calls: [] },
+  'hard-80-fighter': { bought: ['armour', 'armour', 'armour', 'artillery', 'artillery', 'fighter', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry'], ipc: 29, calls: [] },
 };
 
 function board({ island = false, threat = false, capitals = 1, fighter = false, cargoTank = false, ipc = 40 } = {}) {
@@ -193,7 +194,7 @@ const byName = Object.fromEntries(onRuns.map((row) => [row.name, row]));
 check('ON easy with 40 IPCs buys one tactical bomber after the tank',
   JSON.stringify(byName['easy-40'].bought) === JSON.stringify([
     'infantry', 'infantry', 'infantry', 'infantry', 'armour', 'tacticalBomber',
-  ]) && byName['easy-40'].ipc === 12);
+  ]) && byName['easy-40'].ipc === 11);
 check('ON easy with 11 IPCs and no partner does not buy one',
   byName['easy-11'].tac === 0
   && JSON.stringify(byName['easy-11'].bought) === JSON.stringify(MAIN_OFF['easy-11'].bought));

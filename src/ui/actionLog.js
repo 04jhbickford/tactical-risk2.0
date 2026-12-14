@@ -2,6 +2,7 @@
 // Now integrated into the sidebar/player panel
 
 import { possessivePhrase } from '../utils/possessive.js';
+import { formatUnitName } from '../utils/unitNames.js';
 import { emitGameEvent, mapActionLogTypeToKind, shouldFanOutActionLogType } from '../multiplayer/gameEventLog.js';
 import {
   ACTION_LOG_STORAGE_PREFIX,
@@ -24,6 +25,23 @@ export {
 
 // One combat or non-combat move. Player, counts, origin, and destination
 // stay on the line. Separate moves are not folded into "Moved to X".
+export function formatMobilizeLine(quantity, unitType, territory) {
+  const count = Number(quantity) || 0;
+  if (count <= 0 || !unitType) return '';
+  const place = String(territory ?? '').replace(/\s+/g, ' ').trim();
+  return `${count} ${formatUnitName(unitType)} → ${place || 'the board'}`;
+}
+
+export function formatUndoLine(units, from, to) {
+  const parts = (Array.isArray(units) ? units : [])
+    .filter((unit) => unit && (Number(unit.quantity) || 0) > 0 && unit.type)
+    .map((unit) => `${Number(unit.quantity) || 0} ${formatUnitName(unit.type)}`);
+  const body = parts.length ? parts.join(', ') : 'units';
+  const origin = String(from ?? '').replace(/\s+/g, ' ').trim();
+  const dest = String(to ?? '').replace(/\s+/g, ' ').trim();
+  return `Undo: ${body} ${origin} → ${dest}`;
+}
+
 export function formatCombatMoveMessage(playerName, units, from, to) {
   const name = String(playerName || 'Player').replace(/\s+/g, ' ').trim() || 'Player';
   const unitStr = (Array.isArray(units) ? units : [])
@@ -260,15 +278,74 @@ export function lossSectionsForLog(entries, gameState) {
   }).filter((section) => section.lines.length);
 }
 
-// One disclosure per player turn, then one per phase. Turn and phase
-// markers become the titles. Move lines stay in the order they were logged.
-// The newest turn is first. Both levels start closed; the caller remembers
-// what the player opened.
+function isMobilizeTitle(title) {
+  return /mobilize/i.test(String(title || ''));
+}
+
+function isNonCombatTitle(title) {
+  return /non[-\s]?combat/i.test(String(title || ''));
+}
+
+// Pull purchased placements into one Mobilize phase and put that phase
+// immediately after Non-Combat. No placements means no Mobilize row, so an
+// old save that never recorded them stays as it was.
+function withMobilize(turn) {
+  const kept = [];
+  const mobilized = [];
+  for (const phase of turn.phases) {
+    if (isMobilizeTitle(phase.title)) {
+      mobilized.push(...phase.entries);
+      continue;
+    }
+    const stay = [];
+    for (const entry of phase.entries) {
+      if (entry?.type === 'mobilize') mobilized.push(entry);
+      else stay.push(entry);
+    }
+    if (stay.length) kept.push({ ...phase, entries: stay });
+  }
+  if (!mobilized.length) return kept;
+  const phase = {
+    key: `${turn.key}:Mobilize`,
+    title: 'Mobilize',
+    entries: mobilized,
+  };
+  const ncm = kept.findIndex((item) => isNonCombatTitle(item.title));
+  if (ncm >= 0) {
+    kept.splice(ncm + 1, 0, phase);
+    return kept;
+  }
+  const later = kept.findIndex((item) => /collect income|^losses$/i.test(item.title));
+  if (later >= 0) kept.splice(later, 0, phase);
+  else kept.push(phase);
+  return kept;
+}
+
+// One disclosure per round ("Turn N", oldest first), then one per player
+// turn ("Name Turn N", in the order those turns were played), then the
+// phase rows. Move lines stay in the order they were logged. Every level
+// starts closed; the caller remembers what the player opened.
 export function buildLogDisclosure(entries, lossSections = []) {
-  const turns = [];
+  const rounds = [];
+  const roundByNumber = new Map();
   const byKey = new Map();
   let phase = null;
   let carriedTurn = null;
+
+  const ensureRound = (round) => {
+    let group = roundByNumber.get(round);
+    if (!group) {
+      group = {
+        key: `round:${round}`,
+        round,
+        title: `Turn ${round}`,
+        turns: [],
+      };
+      roundByNumber.set(round, group);
+      rounds.push(group);
+    }
+    return group;
+  };
 
   const ensureTurn = (entry, fallback = {}) => {
     const round = Math.max(1, Number(entry?.round || entry?.data?.round || fallback.round) || 1);
@@ -279,7 +356,10 @@ export function buildLogDisclosure(entries, lossSections = []) {
     const explicitId = logPlayerId(entry) || logText(fallback.playerId);
     let turn = explicitId ? byKey.get(`${round}:${explicitId}`) : null;
     if (!turn && playerName && playerName !== 'Player') {
-      turn = turns.find((item) => item.round === round && item.playerName === playerName) || null;
+      for (const group of rounds) {
+        turn = group.turns.find((item) => item.round === round && item.playerName === playerName) || null;
+        if (turn) break;
+      }
     }
     if (!turn && !explicitId) turn = byKey.get(`${round}:${playerName}`) || null;
     if (!turn) {
@@ -290,14 +370,14 @@ export function buildLogDisclosure(entries, lossSections = []) {
         round,
         playerId,
         playerName: playerName || 'Player',
-        title: `Round ${round} — ${playerName || 'Player'}`,
+        title: `${playerName || 'Player'} Turn ${round}`,
         phases: [],
       };
       byKey.set(key, turn);
-      turns.push(turn);
+      ensureRound(round).turns.push(turn);
     } else if (playerName && playerName !== 'Player') {
       turn.playerName = playerName;
-      turn.title = `Round ${round} — ${playerName}`;
+      turn.title = `${playerName} Turn ${round}`;
     }
     if (explicitId) {
       turn.playerId = explicitId;
@@ -309,7 +389,7 @@ export function buildLogDisclosure(entries, lossSections = []) {
   const pushLine = (turn, entry) => {
     if (!phase || !String(phase.key).startsWith(`${turn.key}:`)) {
       phase = {
-        key: `${turn.key}:${turn.phases.length}:Moves`,
+        key: `${turn.key}:Moves`,
         title: 'Moves',
         entries: [],
       };
@@ -343,8 +423,14 @@ export function buildLogDisclosure(entries, lossSections = []) {
     if (isPhaseHeader(entry)) {
       const turn = ensureTurn(entry);
       const title = logText(entry?.data?.phase) || 'Phase';
+      let key = `${turn.key}:${title}`;
+      let n = 2;
+      while (turn.phases.some((item) => item.key === key)) {
+        key = `${turn.key}:${title}:${n}`;
+        n += 1;
+      }
       phase = {
-        key: `${turn.key}:${turn.phases.length}:${title}`,
+        key,
         title,
         entries: [],
       };
@@ -362,7 +448,7 @@ export function buildLogDisclosure(entries, lossSections = []) {
       player: { id: section.playerId, name: section.playerName },
     });
     turn.phases.push({
-      key: `${turn.key}:${turn.phases.length}:Losses`,
+      key: `${turn.key}:Losses`,
       title: 'Losses',
       entries: section.lines.map((line) => ({
         type: 'synced',
@@ -372,10 +458,11 @@ export function buildLogDisclosure(entries, lossSections = []) {
     });
   }
 
-  return turns.slice().reverse().map((turn) => ({
-    ...turn,
-    phases: turn.phases.filter((item) => item.entries.length > 0),
-  }));
+  for (const round of rounds) {
+    for (const turn of round.turns) turn.phases = withMobilize(turn);
+  }
+  rounds.sort((a, b) => a.round - b.round);
+  return rounds;
 }
 
 export function summarizeLogEntry(entry) {
@@ -433,7 +520,45 @@ export class ActionLog {
       this._unsubscribe();
     }
 
+    if (this._undoBoundState && this._undoBoundState.onMovementUndone === this._onMovementUndone) {
+      Object.defineProperty(this._undoBoundState, 'onMovementUndone', {
+        value: null,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+    }
+    if (this._undoBoundState && this._undoBoundState.onMobilizationUndone === this._onMobilizationUndone) {
+      Object.defineProperty(this._undoBoundState, 'onMobilizationUndone', {
+        value: null,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+    }
+    this._undoBoundState = null;
     this.gameState = gameState;
+    this._onMovementUndone = (moves) => {
+      for (const move of moves || []) this.logMoveUndo(move);
+    };
+    this._onMobilizationUndone = (placement) => {
+      this.unlogMobilize(placement);
+    };
+    if (gameState) {
+      Object.defineProperty(gameState, 'onMovementUndone', {
+        value: this._onMovementUndone,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+      Object.defineProperty(gameState, 'onMobilizationUndone', {
+        value: this._onMobilizationUndone,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+      this._undoBoundState = gameState;
+    }
     this.matchId = resolveActionLogMatchId(gameState);
     this.sessionId = this.matchId
       || this.sessionId
@@ -710,11 +835,75 @@ export class ActionLog {
   }
 
   logMobilize(player, units, territory) {
-    const unitStr = units.map(u => `${u.quantity || 1} ${u.type}`).join(', ');
-    this.log('mobilize', {
-      message: `${player.name} deployed ${unitStr} to ${territory}`,
-      territory, units,
-      color: player.color
+    const rows = (Array.isArray(units) ? units : [])
+      .filter((unit) => unit?.type && (Number(unit.quantity) || 0) > 0);
+    if (!rows.length) {
+      this.log('mobilize', {
+        message: `${player?.name || 'Player'} mobilized units`,
+        territory,
+        units: [],
+        color: player?.color,
+      });
+      return;
+    }
+    // One stored line per unit type so the Mobilize list, a reload, and the
+    // flat archive all name each type and place separately.
+    for (const unit of rows) {
+      const quantity = Number(unit.quantity) || 1;
+      this.log('mobilize', {
+        message: formatMobilizeLine(quantity, unit.type, territory),
+        territory,
+        units: [{ type: unit.type, quantity }],
+        color: player?.color,
+      });
+    }
+  }
+
+  // Drop one placed unit from the most recent matching Mobilize line for
+  // this player and turn. The phase lists what is still on the board.
+  // Stays on this device. No Undo line: that wording is for movement only.
+  unlogMobilize(placement) {
+    const unitType = placement?.unitType;
+    const territory = String(placement?.territory || '').replace(/\s+/g, ' ').trim();
+    const owner = placement?.owner || this.gameState?.currentPlayer?.id || '';
+    const round = Math.max(1, Number(this.gameState?.round) || 1);
+    if (!unitType || !territory) return false;
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      const entry = this.entries[i];
+      if (!entry || entry.type !== 'mobilize') continue;
+      const entryRound = Math.max(1, Number(entry.round || entry.data?.round) || 1);
+      if (entryRound !== round) continue;
+      const entryOwner = entry.player?.id || entry.playerId || '';
+      if (owner && entryOwner && entryOwner !== owner) continue;
+      if (String(entry.data?.territory || '').replace(/\s+/g, ' ').trim() !== territory) continue;
+      const units = Array.isArray(entry.data?.units) ? entry.data.units : [];
+      const at = units.findIndex((unit) => unit?.type === unitType && (Number(unit.quantity) || 0) > 0);
+      if (at < 0) continue;
+      units[at].quantity = (Number(units[at].quantity) || 1) - 1;
+      if (units[at].quantity <= 0) units.splice(at, 1);
+      if (!units.length) this.entries.splice(i, 1);
+      else {
+        entry.data.units = units;
+        entry.data.message = units
+          .map((unit) => formatMobilizeLine(unit.quantity, unit.type, territory))
+          .filter(Boolean)
+          .join('; ');
+      }
+      try { this._schedulePersist(); } catch { /* private mode */ }
+      return true;
+    }
+    return false;
+  }
+
+  // Combat Move and Non-Combat Move only. The caller is undoMoveAt, which
+  // already refuses every other phase. Stays on this device.
+  logMoveUndo(move) {
+    const units = Array.isArray(move?.units) ? move.units : [];
+    this.logLocal('undo-move', {
+      message: formatUndoLine(units, move?.from, move?.to),
+      from: move?.from || '',
+      to: move?.to || '',
+      units,
     });
   }
 

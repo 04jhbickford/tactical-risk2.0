@@ -136,7 +136,7 @@ Russians -> Germans -> British -> Japanese -> Americans (repeating)
 |------|------|--------|---------|------|------|---------|
 | Infantry | 3 | 1 | 2 | 1 | Land | +1 attack when paired with Artillery |
 | Artillery | 4 | 2 | 2 | 1 | Land | Supports 1 Infantry (+1 attack) |
-| Armour (Tank) | 5 | 3 | 2 | 2 | Land | Can blitz through empty territories |
+| Armour (Tank) | 6 | 3 | 2 | 2 | Land | Can blitz through empty territories |
 | Fighter | 12 | 3 | 4 | 4 | Air | Must land on friendly territory/carrier after combat move |
 | Bomber | 15 | 4 | 1 | 6 | Air | Can perform strategic bombing raids on factories |
 | Transport | 8 | 0 | 1 | 2 | Sea | Carries 2 land units (infantry=1 slot, armour/artillery=2 slots, AA gun=2 slots) |

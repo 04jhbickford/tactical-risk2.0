@@ -27,7 +27,7 @@ import { formatUnitName } from '../utils/unitNames.js';
 import { aiLevelLabel } from '../ai/difficulty.js';
 import { aiSpecializationLabel, normalizeAiSpecialization } from '../ai/specialization.js';
 import { possessivePhrase } from '../utils/possessive.js';
-import { buildLogDisclosure, lossSectionsForLog, panelLogView, summarizeLogEntry } from './actionLog.js';
+import { buildLogDisclosure, formatMobilizeLine, lossSectionsForLog, panelLogView, summarizeLogEntry } from './actionLog.js';
 import {
   DESKTOP_MIN_WIDTH,
   isMobileShell,
@@ -673,9 +673,13 @@ export class PlayerPanel {
     this.territories = null;
     this.onAction = null;
     this.actionLog = null;
+    this._logOpenRounds = new Set();
     this._logOpenTurns = new Set();
     this._logOpenPhases = new Set();
     this._logScrollTop = null;
+    this._logStickToBottom = false;
+    this._logOuterScrollTop = null;
+    this._logOuterStick = false;
     this.selectedTerritory = null;
     this.selectedUnitType = null;
     this.activeTab = 'actions';
@@ -2128,8 +2132,7 @@ export class PlayerPanel {
 
     const list = this.contentEl.querySelector('.pp-unit-list');
     if (list) this._unitListScrollTop = list.scrollTop;
-    const logScroller = this.contentEl.querySelector('.pp-log-entries');
-    if (logScroller) this._logScrollTop = logScroller.scrollTop;
+    this._readLogScroll();
 
     this.contentEl.innerHTML = html;
     this._bindEvents();
@@ -3165,7 +3168,7 @@ export class PlayerPanel {
     const expanded = open ? 'true' : 'false';
     const hidden = open ? '' : ' hidden';
     return {
-      button: `<button type="button" class="pp-log-disclosure${kind === 'phase' ? ' pp-log-disclosure-phase' : ''}" data-log-toggle="${kind}" data-log-key="${this._escapeLog(key)}" aria-expanded="${expanded}"><span class="pp-log-caret" aria-hidden="true"></span><span class="pp-log-disclosure-title">${this._escapeLog(title)}</span></button>`,
+      button: `<button type="button" class="pp-log-disclosure${kind === 'phase' ? ' pp-log-disclosure-phase' : ''}${kind === 'turn' ? ' pp-log-disclosure-turn' : ''}" data-log-toggle="${kind}" data-log-key="${this._escapeLog(key)}" aria-expanded="${expanded}"><span class="pp-log-caret" aria-hidden="true"></span><span class="pp-log-disclosure-title">${this._escapeLog(title)}</span></button>`,
       hidden,
     };
   }
@@ -3175,7 +3178,11 @@ export class PlayerPanel {
   _toggleLogDisclosure(button) {
     const key = button.getAttribute('data-log-key');
     const kind = button.getAttribute('data-log-toggle');
-    const set = kind === 'phase' ? this._logOpenPhases : this._logOpenTurns;
+    const set = kind === 'phase'
+      ? this._logOpenPhases
+      : kind === 'round'
+        ? this._logOpenRounds
+        : this._logOpenTurns;
     if (!key || !set) return;
     const open = !set.has(key);
     if (open) set.add(key);
@@ -3194,23 +3201,29 @@ export class PlayerPanel {
     if (this.actionLog && this.actionLog.entries) {
       const view = panelLogView(this.actionLog.entries, this.gameState);
       const collapsedEntries = this._collapseLogEntries(view.local);
-      const turns = buildLogDisclosure(
+      const rounds = buildLogDisclosure(
         collapsedEntries,
         lossSectionsForLog(view.local, this.gameState),
       );
-      if (turns.length === 0) {
+      if (rounds.length === 0) {
         html += `<div class="pp-log-empty">No actions yet</div>`;
       } else {
         html += `<div class="pp-log-entries">`;
-        for (const turn of turns) {
-          const turnOpen = this._logOpenTurns.has(turn.key);
-          const turnUi = this._logDisclosureHtml('turn', turn.key, turn.title, turnOpen);
-          html += `<div class="pp-log-turn">${turnUi.button}<div class="pp-log-disclosure-panel"${turnUi.hidden}>`;
-          for (const phase of turn.phases) {
-            const phaseOpen = this._logOpenPhases.has(phase.key);
-            const phaseUi = this._logDisclosureHtml('phase', phase.key, phase.title, phaseOpen);
-            html += `<div class="pp-log-phase">${phaseUi.button}<div class="pp-log-disclosure-panel"${phaseUi.hidden}>`;
-            for (const entry of phase.entries) html += this._logEntryHtml(entry);
+        for (const round of rounds) {
+          const roundOpen = this._logOpenRounds.has(round.key);
+          const roundUi = this._logDisclosureHtml('round', round.key, round.title, roundOpen);
+          html += `<div class="pp-log-round">${roundUi.button}<div class="pp-log-disclosure-panel"${roundUi.hidden}>`;
+          for (const turn of round.turns) {
+            const turnOpen = this._logOpenTurns.has(turn.key);
+            const turnUi = this._logDisclosureHtml('turn', turn.key, turn.title, turnOpen);
+            html += `<div class="pp-log-turn">${turnUi.button}<div class="pp-log-disclosure-panel"${turnUi.hidden}>`;
+            for (const phase of turn.phases) {
+              const phaseOpen = this._logOpenPhases.has(phase.key);
+              const phaseUi = this._logDisclosureHtml('phase', phase.key, phase.title, phaseOpen);
+              html += `<div class="pp-log-phase">${phaseUi.button}<div class="pp-log-disclosure-panel"${phaseUi.hidden}>`;
+              for (const entry of phase.entries) html += this._logEntryHtml(entry);
+              html += `</div></div>`;
+            }
             html += `</div></div>`;
           }
           html += `</div></div>`;
@@ -3225,6 +3238,47 @@ export class PlayerPanel {
     return html;
   }
 
+  _flushPlacementGroup(result, group) {
+    if (!group) return;
+    if (group.type === 'mobilize') {
+      const lines = [];
+      for (const unit of group.units) {
+        const message = formatMobilizeLine(unit.quantity, unit.type, group.territory);
+        if (!message) continue;
+        lines.push({
+          type: 'mobilize',
+          timestamp: group.timestamp,
+          round: group.round,
+          player: group.player,
+          data: {
+            message,
+            territory: group.territory,
+            units: [{ type: unit.type, quantity: unit.quantity }],
+            color: group.data.color,
+          },
+        });
+      }
+      if (lines.length) {
+        result.push(...lines);
+        return;
+      }
+      result.push({
+        type: 'mobilize',
+        timestamp: group.timestamp,
+        round: group.round,
+        player: group.player,
+        data: {
+          message: group.message || 'Mobilized units',
+          territory: group.territory,
+          units: [],
+          color: group.data.color,
+        },
+      });
+      return;
+    }
+    result.push(this._createPlacementSummary(group));
+  }
+
   // Collapse consecutive placement entries into summaries
   _collapseLogEntries(entries) {
     const result = [];
@@ -3233,6 +3287,8 @@ export class PlayerPanel {
     for (const entry of entries) {
       if (entry.type === 'placement' || entry.type === 'mobilize') {
         const territory = entry.data.territory;
+        const round = entry.round || entry.data?.round || 1;
+        const playerId = entry.player?.id || entry.playerId || '';
 
         // Get units to add - mobilize has units array, placement has single unitType
         let unitsToAdd = [];
@@ -3245,9 +3301,14 @@ export class PlayerPanel {
           unitsToAdd = [{ type: entry.data.unitType, quantity: 1 }];
         }
 
+        const sameGroup = placementGroup
+          && placementGroup.territory === territory
+          && placementGroup.data.color === entry.data.color
+          && placementGroup.round === round
+          && placementGroup.playerId === playerId
+          && placementGroup.type === entry.type;
         // Start new group or add to existing
-        if (placementGroup && placementGroup.territory === territory &&
-            placementGroup.data.color === entry.data.color) {
+        if (sameGroup) {
           // Add to existing group
           for (const unit of unitsToAdd) {
             const existing = placementGroup.units.find(u => u.type === unit.type);
@@ -3260,32 +3321,30 @@ export class PlayerPanel {
           placementGroup.timestamp = entry.timestamp; // Update to latest timestamp
         } else {
           // Flush previous group if exists
-          if (placementGroup) {
-            result.push(this._createPlacementSummary(placementGroup));
-          }
+          this._flushPlacementGroup(result, placementGroup);
           // Start new group
           placementGroup = {
             territory,
             units: unitsToAdd,
             timestamp: entry.timestamp,
+            round,
+            playerId,
+            player: entry.player || null,
+            message: entry.data?.message || '',
             data: { color: entry.data.color },
             type: entry.type
           };
         }
       } else {
         // Flush placement group if exists
-        if (placementGroup) {
-          result.push(this._createPlacementSummary(placementGroup));
-          placementGroup = null;
-        }
+        this._flushPlacementGroup(result, placementGroup);
+        placementGroup = null;
         result.push(entry);
       }
     }
 
     // Flush final placement group
-    if (placementGroup) {
-      result.push(this._createPlacementSummary(placementGroup));
-    }
+    this._flushPlacementGroup(result, placementGroup);
 
     return result;
   }
@@ -3297,6 +3356,8 @@ export class PlayerPanel {
     return {
       type: 'placement-summary',
       timestamp: group.timestamp,
+      round: group.round,
+      player: group.player,
       data: {
         message: `${unitStr} ${action} on ${group.territory}`,
         territory: group.territory,
@@ -3314,6 +3375,7 @@ export class PlayerPanel {
     switch (entry.type) {
       case 'move':
       case 'ncm':
+      case 'undo-move':
         result.from = data.from;
         result.to = data.to;
         result.territories = [data.from, data.to].filter(Boolean);
@@ -3346,13 +3408,14 @@ export class PlayerPanel {
 
   // Build data attributes string for log entry hover
   _buildLogDataAttrs(territoryData) {
+    const esc = (value) => this._escapeLog(value);
     const attrs = [];
     if (territoryData.territories.length > 0) {
-      attrs.push(`data-territories="${territoryData.territories.join(',')}"`);
+      attrs.push(`data-territories="${territoryData.territories.map(esc).join(',')}"`);
     }
     if (territoryData.from && territoryData.to) {
-      attrs.push(`data-from="${territoryData.from}"`);
-      attrs.push(`data-to="${territoryData.to}"`);
+      attrs.push(`data-from="${esc(territoryData.from)}"`);
+      attrs.push(`data-to="${esc(territoryData.to)}"`);
       attrs.push(`data-combat="${territoryData.isCombat}"`);
     }
     return attrs.join(' ');
@@ -3377,7 +3440,7 @@ export class PlayerPanel {
       case 'placement': return `Placed ${data.unitType}`;
       case 'placement-summary': return data.message;
       case 'ncm': return `Moved to ${data.to}`;
-      case 'mobilize': return `Deployed to ${data.territory}`;
+      case 'mobilize': return data.message || `Deployed to ${data.territory}`;
       default: return data.message || entry.type;
     }
   }
@@ -6397,11 +6460,59 @@ export class PlayerPanel {
         }
   }
 
-  _bindEvents() {
-    const logTab = this.contentEl.querySelector('.pp-log-entries');
-    if (logTab && Number.isFinite(this._logScrollTop)) {
-      logTab.scrollTop = this._logScrollTop;
+  _logScrollSnapshot(el) {
+    if (!el) return null;
+    const height = Number(el.scrollHeight) || 0;
+    const client = Number(el.clientHeight) || 0;
+    const top = Number(el.scrollTop) || 0;
+    return {
+      top,
+      stick: height > client && top + client >= height - 8,
+    };
+  }
+
+  // Remember where the log was scrolled before a re-render replaces the nodes.
+  _readLogScroll() {
+    if (!this.contentEl?.querySelector) return;
+    const logScroller = this.contentEl.querySelector('.pp-log-entries');
+    const snap = this._logScrollSnapshot(logScroller);
+    if (snap) {
+      this._logScrollTop = snap.top;
+      this._logStickToBottom = snap.stick;
     }
+    const outer = this.contentEl.querySelector('.pp-tab-content')
+      || this.contentEl.querySelector('.phone-tray-body');
+    if (outer?.querySelector?.('.pp-log-entries')) {
+      const outerSnap = this._logScrollSnapshot(outer);
+      if (outerSnap) {
+        this._logOuterScrollTop = outerSnap.top;
+        this._logOuterStick = outerSnap.stick;
+      }
+    }
+  }
+
+  _applyLogScroll(el, top, stick) {
+    if (!el) return;
+    if (stick) el.scrollTop = el.scrollHeight;
+    else if (Number.isFinite(top)) el.scrollTop = top;
+  }
+
+  _restoreLogScroll() {
+    if (!this.contentEl?.querySelector) return;
+    this._applyLogScroll(
+      this.contentEl.querySelector('.pp-log-entries'),
+      this._logScrollTop,
+      this._logStickToBottom,
+    );
+    const outer = this.contentEl.querySelector('.pp-tab-content')
+      || this.contentEl.querySelector('.phone-tray-body');
+    if (outer?.querySelector?.('.pp-log-entries')) {
+      this._applyLogScroll(outer, this._logOuterScrollTop, this._logOuterStick);
+    }
+  }
+
+  _bindEvents() {
+    this._restoreLogScroll();
 
     // Log entry hover handlers for territory/movement highlighting
     this.contentEl.querySelectorAll('.pp-log-entry').forEach(entry => {

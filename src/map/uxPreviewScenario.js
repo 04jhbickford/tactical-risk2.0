@@ -19,7 +19,7 @@ export const BATTLE_STEP = {
 export const UNIT_DEFS = {
   infantry: { attack: 1, defense: 2, cost: 3, isAir: false, isAA: false },
   artillery: { attack: 2, defense: 2, cost: 4, isAir: false, isAA: false },
-  armour: { attack: 3, defense: 3, cost: 5, isAir: false, isAA: false },
+  armour: { attack: 3, defense: 3, cost: 6, isAir: false, isAA: false },
   fighter: { attack: 3, defense: 4, cost: 10, isAir: true, isAA: false },
   bomber: { attack: 4, defense: 1, cost: 12, isAir: true, isAA: false },
   tacticalBomber: { attack: 3, defense: 3, cost: 11, isAir: true, isAA: false },

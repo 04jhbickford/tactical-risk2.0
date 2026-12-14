@@ -8051,9 +8051,23 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
   padding: 20px;
 }
 
+.pp-log-round,
 .pp-log-turn {
   display: flex;
   flex-direction: column;
+}
+
+.pp-log-round > .pp-log-disclosure {
+  font-weight: 600;
+}
+
+.pp-log-turn {
+  padding-left: 8px;
+}
+
+.pp-log-disclosure:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .pp-log-disclosure {

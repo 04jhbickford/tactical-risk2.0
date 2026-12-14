@@ -74,7 +74,7 @@ const ALLIANCES = {
 
 const UNIT_DEFINITIONS = {
   infantry:   { cost: 3,  attack: 1, defense: 2, movement: 1, isLand: true, image: 'Infantry.png' },
-  armour:     { cost: 5,  attack: 3, defense: 2, movement: 2, isLand: true, image: 'Tank.png' },
+  armour:     { cost: 6,  attack: 3, defense: 2, movement: 2, isLand: true, image: 'Tank.png' },
   artillery:  { cost: 4,  attack: 2, defense: 2, movement: 1, isLand: true, image: 'Artillery.png' },
   fighter:    { cost: 10, attack: 3, defense: 4, movement: 4, isAir: true, image: 'Fighter.png' },
   bomber:     { cost: 12, attack: 4, defense: 1, movement: 6, isAir: true, image: 'Bomber.png' },
