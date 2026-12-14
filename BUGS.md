@@ -2,6 +2,14 @@
 
 ---
 
+## 12.14.26 — oldest-first round log, Mobilize phase, move undo lines, tank cost 6
+
+Stamp `V2.81.57-unified.84`. Schema stays 12. The right-pane Log lists rounds oldest first: a closed "Turn N" row, then each player turn in that round ("Germany Turn N"), then the phase rows. The latest turn is at the bottom. A new line does not close a row the player opened and does not move the scroll position of someone reading an older turn. Mobilize sits immediately after Non-Combat Movement when that turn placed units, one line per unit type and place ("2 Infantry → Germany"). An older save with no placement lines does not show an empty Mobilize row. Undo during Combat Movement or Non-Combat Movement adds a line in that phase ("Undo: 2 Infantry Germany → Poland") and leaves the original move line. Undo in other phases is unchanged. Tank purchase cost is 6 IPCs on every map. Attack, defense, and movement are unchanged. Other unit costs are unchanged. The main-menu Game Logs page still draws its own flat list. Discord turn pings are unchanged.
+
+Reports 1581363547621957768, 1581364230223962203, 1581415073639833744, robfox007, 12 Dec 2026. Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-84-reports.mjs`.
+
 ## 12.12.26 — land-bridge retreat, Red Sea bridge, Suez canal, Canals text, Match bar, log expanders
 
 Stamp `V2.81.57-unified.83`. Schema stays 12. A land retreat can use a land bridge when that bridge is open, and cannot when the same block that stops normal land movement is in effect. Enemy naval units other than transports in the Red Sea Zone always close the land bridge between Italian East Africa and Saudi Arabia. Ships there do not close the land crossing between Syria Jordan and Anglo Sudan Egypt. Naval movement between the Red Sea Zone and the East Mediteranean Sea Zone, including a longer route and a naval retreat, requires the moving player or a teammate to hold both Anglo Sudan Egypt and Syria Jordan. The Panama canal uses that same team test. The rules list has a Canals section. The black Match bar is gone from the map. Discord turn pings are unchanged. The Log tab groups each player turn, then each phase, both closed until opened, and a new line does not close a section the player opened. On a phone those rows open from the menu Log as well as the side panel. A reload keeps one row when the saved name and the faction id differ. A Game Logs restore still shows every saved line. The main-menu Game Logs page still draws its own flat list.

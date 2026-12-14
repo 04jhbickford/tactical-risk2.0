@@ -110,8 +110,8 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const version = readFileSync(join(root, 'src/version.js'), 'utf8');
-  const stamp = 'V2.81.57-unified.83';
-  check('display stamp is V2.81.57-unified.83', GAME_VERSION === stamp);
+  const stamp = 'V2.81.57-unified.84';
+  check('display stamp is V2.81.57-unified.84', GAME_VERSION === stamp);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins the stamp five times', [
     `name="tr-game-version" content="${stamp}"`,
@@ -120,7 +120,7 @@ console.log('=== stamp ===');
     `style.css?v=${stamp}`,
     `src/main.js?v=${stamp}`,
   ].every((pin) => html.includes(pin)));
-  check('no unified.82 pin remains', !html.includes('unified.82') && !version.includes('unified.82'));
+  check('no unified.83 pin remains', !html.includes('unified.83') && !version.includes('unified.83'));
 }
 
 console.log('=== map facts ===');
@@ -393,17 +393,19 @@ console.log('=== F. collapsible log ===');
   log.logPhaseChange('Conduct Combat', DE);
   log.log('combat', { message: 'Battle at Soviet Far East', territory: 'Soviet Far East', color: '#446' });
   const tree = buildLogDisclosure(log.entries);
+  const germany = tree[0]?.turns?.[0];
   check('one turn row, titled, with phases still holding the move lines',
     tree.length === 1
-    && tree[0].title === 'Round 2 — Germany'
-    && tree[0].phases.map((phase) => phase.title).join('|') === 'Combat Movement|Conduct Combat'
-    && tree[0].phases[0].entries.length === 1
-    && String(tree[0].phases[0].entries[0].data.message).includes('Germany moved 2 infantry from Alaska to Soviet Far East'),
+    && tree[0].title === 'Turn 2'
+    && germany?.title === 'Germany Turn 2'
+    && germany?.phases.map((phase) => phase.title).join('|') === 'Combat Movement|Conduct Combat'
+    && germany?.phases[0].entries.length === 1
+    && String(germany.phases[0].entries[0].data.message).includes('Germany moved 2 infantry from Alaska to Soviet Far East'),
     tree);
   const hostileName = '<img src=x onerror=alert(1)>';
   log.entries[0].player.name = hostileName;
   const escaped = buildLogDisclosure(log.entries);
-  check('the turn title keeps the name as text', escaped[0].title === `Round 2 — ${hostileName}`);
+  check('the turn title keeps the name as text', escaped[0]?.turns?.[0]?.title === `${hostileName} Turn 2`);
   const panel = new PlayerPanel();
   panel.gameState = gs;
   panel.actionLog = log;
@@ -419,16 +421,17 @@ console.log('=== F. collapsible log ===');
     lines: ['-1x Infantry lost Alaska - UK', '-No units lost'],
   }];
   const withLoss = buildLogDisclosure(log.entries, lossSectionsForLog(log.entries, gs));
-  const lossPhase = withLoss[0].phases.find((phase) => phase.title === 'Losses');
+  const lossPhase = withLoss[0]?.turns?.[0]?.phases.find((phase) => phase.title === 'Losses');
   check('synced loss lines join that turn and quiet lines stay out',
     lossPhase && lossPhase.entries.length === 1 && lossPhase.entries[0].data.message === '-1x Infantry lost Alaska - UK',
-    withLoss[0].phases.map((phase) => phase.title));
+    withLoss[0]?.turns?.[0]?.phases.map((phase) => phase.title));
 
   const closed = panel._renderLogTab();
   const panelCount = closed.split('pp-log-disclosure-panel').length - 1;
   const hiddenPanels = (closed.match(/pp-log-disclosure-panel" hidden/g) || []).length;
   check('turns and phases start collapsed',
-    closed.includes('Round 2 — Germany')
+    closed.includes('Turn 2')
+    && closed.includes('Germany Turn 2')
     && closed.includes('aria-expanded="false"')
     && !closed.includes('aria-expanded="true"')
     && closed.includes('type="button"')
@@ -436,8 +439,9 @@ console.log('=== F. collapsible log ===');
     && panelCount >= 2
     && hiddenPanels === panelCount,
     { panelCount, hiddenPanels });
-  panel._logOpenTurns.add(tree[0].key);
-  panel._logOpenPhases.add(tree[0].phases[0].key);
+  panel._logOpenRounds.add(tree[0].key);
+  panel._logOpenTurns.add(germany.key);
+  panel._logOpenPhases.add(germany.phases[0].key);
   log.logPhaseChange('Non-Combat Movement', DE);
   log.log('ncm', {
     message: 'Germany moved 1 infantry from Home to Alaska',
@@ -448,11 +452,12 @@ console.log('=== F. collapsible log ===');
   const opened = panel._renderLogTab();
   check('a new phase does not close the turn or the phase already open',
     opened.includes(`data-log-key="${tree[0].key}" aria-expanded="true"`)
-    && opened.includes(`data-log-key="${tree[0].phases[0].key}" aria-expanded="true"`)
+    && opened.includes(`data-log-key="${germany.key}" aria-expanded="true"`)
+    && opened.includes(`data-log-key="${germany.phases[0].key}" aria-expanded="true"`)
     && opened.includes('Non-Combat Movement')
     && opened.includes('aria-expanded="false"'));
   const button = {
-    attrs: { 'data-log-key': tree[0].phases[1].key, 'data-log-toggle': 'phase', 'aria-expanded': 'false' },
+    attrs: { 'data-log-key': germany.phases[1].key, 'data-log-toggle': 'phase', 'aria-expanded': 'false' },
     getAttribute(name) { return this.attrs[name]; },
     setAttribute(name, value) { this.attrs[name] = value; },
     nextElementSibling: { hidden: true },
@@ -532,7 +537,9 @@ console.log('=== F. collapsible log ===');
   const oneTurnText = JSON.stringify(oneTurn);
   check('a reload keeps one row for that round and player',
     oneTurn.length === 1
-    && oneTurn[0].title === 'Round 2 — Rob'
+    && oneTurn[0].title === 'Turn 2'
+    && oneTurn[0].turns.length === 1
+    && oneTurn[0].turns[0].title === 'Rob Turn 2'
     && oneTurnText.includes('Rob purchased 1 infantry')
     && oneTurnText.includes('from Home to Far'),
     oneTurn.map((turn) => turn.key));
@@ -540,7 +547,9 @@ console.log('=== F. collapsible log ===');
     { type: 'move', round: 2, player: { name: 'Rob' }, data: { message: 'old line', from: 'A', to: 'B', units: [{ type: 'infantry', quantity: 1 }] } },
     { type: 'move', round: 2, player: { id: 'british', name: 'Rob' }, data: { message: 'new line', from: 'B', to: 'C', units: [{ type: 'infantry', quantity: 1 }] } },
   ]);
-  check('a restored name and a live id in the same round merge', nameOnly.length === 1, nameOnly.map((turn) => turn.key));
+  check('a restored name and a live id in the same round merge',
+    nameOnly.length === 1 && nameOnly[0].turns.length === 1,
+    nameOnly.map((turn) => turn.turns?.map((row) => row.key)));
 
   mem.clear();
   const archivedGame = new GameState({ risk: { factions: [] } }, [], []);
@@ -562,7 +571,8 @@ console.log('=== F. collapsible log ===');
   const archiveText = JSON.stringify(archiveTree);
   check('an archive-only restore shows every line in one turn',
     archiveTree.length === 1
-    && archiveTree[0].title === 'Round 2 — Rob'
+    && archiveTree[0].title === 'Turn 2'
+    && archiveTree[0].turns[0].title === 'Rob Turn 2'
     && archiveText.includes('Round 2 - Rob\'s turn begins')
     && archiveText.includes('Rob moved 1 infantry from Home to Far')
     && archiveText.includes('Rob moved 1 artillery from Far to Home'),

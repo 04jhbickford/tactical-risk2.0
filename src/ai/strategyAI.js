@@ -74,6 +74,7 @@ const UNIT_STATS = {
   infantry:   { attack: 1, defense: 2, cost: 3,  movement: 1, value: 3 },
   artillery:  { attack: 2, defense: 2, cost: 4,  movement: 1, value: 4 },
   tank:       { attack: 3, defense: 3, cost: 6,  movement: 2, value: 6 },
+  armour:     { attack: 3, defense: 3, cost: 6,  movement: 2, value: 6 },
   fighter:    { attack: 3, defense: 4, cost: 10, movement: 4, value: 10 },
   bomber:     { attack: 4, defense: 1, cost: 12, movement: 6, value: 12 },
   transport:  { attack: 0, defense: 0, cost: 7,  movement: 2, value: 7 },
@@ -90,6 +91,12 @@ const UNIT_STATS = {
  * AI Weight Configuration - THE MAIN TUNING KNOBS
  * See "TUNING GUIDE" at bottom for detailed explanations
  */
+function catalogArmour(unitStats) {
+  if (unitStats?.armour) return { type: 'armour', cost: Number(unitStats.armour.cost) || 6 };
+  if (unitStats?.tank) return { type: 'tank', cost: Number(unitStats.tank.cost) || 6 };
+  return { type: 'armour', cost: 6 };
+}
+
 const AI_WEIGHTS = {
   // Economic weights
   TERRITORY_IPC_VALUE: 1.0,           // Base value per IPC
@@ -873,9 +880,11 @@ export class EasyAI extends BaseAI {
     let remainingIPCs = this.getMyIPCs(gameState);
 
     // Easy AI buys mostly infantry with occasional random other units
+    const skip = new Set(['factory', 'aaGun', 'transport']);
+    if (this.unitStats.armour) skip.add('tank');
     const unitTypes = Object.keys(this.unitStats).filter(type =>
       this.unitStats[type].cost > 0 &&
-      !['factory', 'aaGun', 'transport'].includes(type)
+      !skip.has(type)
     );
 
     while (remainingIPCs >= 3) {
@@ -1119,16 +1128,17 @@ export class MediumAI extends BaseAI {
 
     // Calculate target quantities
     const totalBudget = remainingIPCs;
+    const armour = catalogArmour(this.unitStats);
     const targetInfantry = Math.floor((totalBudget * infantryRatio) / 3);
     const targetArtillery = Math.floor((totalBudget * artilleryRatio) / 4);
-    const targetTanks = Math.floor((totalBudget * tankRatio) / 6);
+    const targetTanks = Math.floor((totalBudget * tankRatio) / armour.cost);
     const targetFighters = Math.floor((totalBudget * fighterRatio) / 10);
 
     // Purchase in priority order
     const buyOrder = [
       { type: 'infantry', target: targetInfantry, cost: 3 },
       { type: 'artillery', target: targetArtillery, cost: 4 },
-      { type: 'tank', target: targetTanks, cost: 6 },
+      { type: armour.type, target: targetTanks, cost: armour.cost },
       { type: 'fighter', target: targetFighters, cost: 10 },
     ];
 
@@ -1623,10 +1633,11 @@ export class HardAI extends MediumAI {
    * Calculate optimal unit mix for given strategy
    */
   calculateOptimalUnitMix(budget, strategy, analysis) {
+    const armour = catalogArmour(this.unitStats);
     const mix = {
       infantry: 0,
       artillery: 0,
-      tank: 0,
+      [armour.type]: 0,
       fighter: 0,
       bomber: 0,
     };
@@ -1644,9 +1655,10 @@ export class HardAI extends MediumAI {
 
     // Allocate budget according to ratios
     for (const [unitType, ratio] of Object.entries(ratios)) {
-      const cost = this.unitStats[unitType]?.cost || 999;
+      const catalogType = unitType === 'tank' ? armour.type : unitType;
+      const cost = Number(this.unitStats[catalogType]?.cost) || 999;
       const targetSpend = budget * ratio;
-      mix[unitType] = Math.floor(targetSpend / cost);
+      mix[catalogType] = Math.floor(targetSpend / cost);
     }
 
     return mix;
