@@ -528,14 +528,31 @@ export class ActionLog {
         enumerable: false,
       });
     }
+    if (this._undoBoundState && this._undoBoundState.onMobilizationUndone === this._onMobilizationUndone) {
+      Object.defineProperty(this._undoBoundState, 'onMobilizationUndone', {
+        value: null,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+    }
     this._undoBoundState = null;
     this.gameState = gameState;
     this._onMovementUndone = (moves) => {
       for (const move of moves || []) this.logMoveUndo(move);
     };
+    this._onMobilizationUndone = (placement) => {
+      this.unlogMobilize(placement);
+    };
     if (gameState) {
       Object.defineProperty(gameState, 'onMovementUndone', {
         value: this._onMovementUndone,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+      Object.defineProperty(gameState, 'onMobilizationUndone', {
+        value: this._onMobilizationUndone,
         writable: true,
         configurable: true,
         enumerable: false,
@@ -818,17 +835,64 @@ export class ActionLog {
   }
 
   logMobilize(player, units, territory) {
-    const rows = Array.isArray(units) ? units : [];
-    const message = rows
-      .map((unit) => formatMobilizeLine(unit?.quantity || 1, unit?.type, territory))
-      .filter(Boolean)
-      .join('; ');
-    this.log('mobilize', {
-      message: message || `${player?.name || 'Player'} mobilized units`,
-      territory,
-      units: rows,
-      color: player?.color,
-    });
+    const rows = (Array.isArray(units) ? units : [])
+      .filter((unit) => unit?.type && (Number(unit.quantity) || 0) > 0);
+    if (!rows.length) {
+      this.log('mobilize', {
+        message: `${player?.name || 'Player'} mobilized units`,
+        territory,
+        units: [],
+        color: player?.color,
+      });
+      return;
+    }
+    // One stored line per unit type so the Mobilize list, a reload, and the
+    // flat archive all name each type and place separately.
+    for (const unit of rows) {
+      const quantity = Number(unit.quantity) || 1;
+      this.log('mobilize', {
+        message: formatMobilizeLine(quantity, unit.type, territory),
+        territory,
+        units: [{ type: unit.type, quantity }],
+        color: player?.color,
+      });
+    }
+  }
+
+  // Drop one placed unit from the most recent matching Mobilize line for
+  // this player and turn. The phase lists what is still on the board.
+  // Stays on this device. No Undo line: that wording is for movement only.
+  unlogMobilize(placement) {
+    const unitType = placement?.unitType;
+    const territory = String(placement?.territory || '').replace(/\s+/g, ' ').trim();
+    const owner = placement?.owner || this.gameState?.currentPlayer?.id || '';
+    const round = Math.max(1, Number(this.gameState?.round) || 1);
+    if (!unitType || !territory) return false;
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      const entry = this.entries[i];
+      if (!entry || entry.type !== 'mobilize') continue;
+      const entryRound = Math.max(1, Number(entry.round || entry.data?.round) || 1);
+      if (entryRound !== round) continue;
+      const entryOwner = entry.player?.id || entry.playerId || '';
+      if (owner && entryOwner && entryOwner !== owner) continue;
+      if (String(entry.data?.territory || '').replace(/\s+/g, ' ').trim() !== territory) continue;
+      const units = Array.isArray(entry.data?.units) ? entry.data.units : [];
+      const at = units.findIndex((unit) => unit?.type === unitType && (Number(unit.quantity) || 0) > 0);
+      if (at < 0) continue;
+      units[at].quantity = (Number(units[at].quantity) || 1) - 1;
+      if (units[at].quantity <= 0) units.splice(at, 1);
+      if (!units.length) this.entries.splice(i, 1);
+      else {
+        entry.data.units = units;
+        entry.data.message = units
+          .map((unit) => formatMobilizeLine(unit.quantity, unit.type, territory))
+          .filter(Boolean)
+          .join('; ');
+      }
+      try { this._schedulePersist(); } catch { /* private mode */ }
+      return true;
+    }
+    return false;
   }
 
   // Combat Move and Non-Combat Move only. The caller is undoMoveAt, which

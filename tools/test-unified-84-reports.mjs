@@ -60,6 +60,27 @@ const check = (label, cond, extra) => {
   } else console.log('ok  :', label);
 };
 
+function mobilizeMessages(entries) {
+  const tree = buildLogDisclosure(entries);
+  const lines = [];
+  for (const round of tree) {
+    for (const turn of round.turns || []) {
+      for (const phase of turn.phases || []) {
+        if (phase.title !== 'Mobilize') continue;
+        for (const entry of phase.entries || []) lines.push(String(entry?.data?.message || ''));
+      }
+    }
+  }
+  return lines;
+}
+
+function phaseTitles(entries, roundTitle, turnTitle) {
+  const tree = buildLogDisclosure(entries);
+  const round = tree.find((item) => item.title === roundTitle);
+  const turn = round?.turns?.find((item) => item.title === turnTitle);
+  return (turn?.phases || []).map((phase) => phase.title);
+}
+
 function quiet(gs) {
   gs._notify = () => {};
   gs.autoSave = () => {};
@@ -151,6 +172,8 @@ console.log('=== A. oldest-first rounds, Mobilize after Non-Combat ===');
   const html = panel._renderLogTab();
   check('a hostile place name is text',
     html.includes('&lt;img') && !html.includes('<img src=x'));
+  check('the rendered Mobilize line names the unit and the place',
+    html.includes('2 Infantry → Germany') && html.includes('1 Battleship → Baltic Sea'));
   check('round rows start collapsed and are buttons',
     html.includes('data-log-toggle="round"')
     && html.includes('aria-expanded="false"')
@@ -196,6 +219,84 @@ console.log('=== A. oldest-first rounds, Mobilize after Non-Combat ===');
     archive.includes('function renderGameLogDetail') && !archive.includes('buildLogDisclosure'));
 }
 
+console.log('=== A1. undone mobilize placements leave the list ===');
+{
+  const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
+  const gs = playing(TURN_PHASES.MOBILIZE, 1);
+  gs.factoriesAtTurnStart = new Set(['Germany', 'Poland']);
+  gs.pendingPurchases = [
+    { type: 'infantry', quantity: 2, owner: 'germans', cost: 3 },
+  ];
+  const log = new ActionLog();
+  log.setGameState(gs);
+  log.logTurnStart(gs.currentPlayer, 1);
+  log.logPhaseChange('Non-Combat Movement', gs.currentPlayer);
+  log.logNonCombatMove('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], gs.currentPlayer);
+  log.logPhaseChange('Mobilize Units', gs.currentPlayer);
+  const placed = gs.mobilizeUnit('infantry', 'Germany', unitDefs);
+  log.logMobilize(gs.currentPlayer, [{ type: 'infantry', quantity: 1 }], 'Germany');
+  check('the infantry is placed', placed.success === true, placed.error);
+  const undone = gs.undoMobilization(unitDefs);
+  const afterUndo = mobilizeMessages(log.entries);
+  const stillThere = (gs.units.Germany || []).some((unit) => unit.type === 'infantry' && unit.owner === 'germans' && unit.quantity > 4);
+  check('after place then Undo the Mobilize list drops the undone placement',
+    undone.success === true
+    && !stillThere
+    && !afterUndo.some((line) => line.includes('Infantry') && line.includes('Germany'))
+    && !JSON.stringify(buildLogDisclosure(log.entries)).includes('Undo:'),
+    { undone, afterUndo, germany: gs.units.Germany });
+  const again = gs.mobilizeUnit('infantry', 'Poland', unitDefs);
+  log.logMobilize(gs.currentPlayer, [{ type: 'infantry', quantity: 1 }], 'Poland');
+  const finalLines = mobilizeMessages(log.entries);
+  check('place, undo, then place elsewhere lists only the final place',
+    again.success === true
+    && finalLines.length === 1
+    && finalLines[0] === '1 Infantry → Poland',
+    finalLines);
+
+  const together = playing(TURN_PHASES.MOBILIZE, 1);
+  const togetherLog = new ActionLog();
+  togetherLog.setGameState(together);
+  togetherLog.logTurnStart(together.currentPlayer, 1);
+  togetherLog.logPhaseChange('Non-Combat Movement', together.currentPlayer);
+  togetherLog.logNonCombatMove('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], together.currentPlayer);
+  togetherLog.logMobilize(together.currentPlayer, [
+    { type: 'infantry', quantity: 2 },
+    { type: 'battleship', quantity: 1 },
+  ], 'Germany');
+  const split = mobilizeMessages(togetherLog.entries);
+  const togetherPanel = new PlayerPanel();
+  togetherPanel.gameState = together;
+  togetherPanel.actionLog = togetherLog;
+  const rendered = mobilizeMessages(togetherPanel._collapseLogEntries(togetherLog.entries));
+  check('one placement of two types is two Mobilize lines',
+    split.length === 2
+    && split[0] === '2 Infantry → Germany'
+    && split[1] === '1 Battleship → Germany'
+    && rendered.length === 2
+    && rendered[0] === '2 Infantry → Germany'
+    && rendered[1] === '1 Battleship → Germany',
+    { split, rendered });
+
+  const late = playing(TURN_PHASES.NON_COMBAT_MOVE, 1);
+  const lateLog = new ActionLog();
+  lateLog.setGameState(late);
+  lateLog.logTurnStart(late.currentPlayer, 1);
+  lateLog.logPhaseChange('Non-Combat Movement', late.currentPlayer);
+  lateLog.logMobilize(late.currentPlayer, [{ type: 'infantry', quantity: 1 }], 'Germany');
+  lateLog.logNonCombatMove('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], late.currentPlayer);
+  lateLog.logPhaseChange('Collect Income', late.currentPlayer);
+  lateLog.log('income', { message: 'Germany collected 10 IPCs', amount: 10 });
+  const titles = phaseTitles(lateLog.entries, 'Turn 1', 'Germany Turn 1');
+  const ncmAt = titles.indexOf('Non-Combat Movement');
+  check('Mobilize stays immediately after Non-Combat when the placement was logged early',
+    ncmAt >= 0
+    && titles[ncmAt + 1] === 'Mobilize'
+    && titles.includes('Collect Income')
+    && titles.indexOf('Mobilize') < titles.indexOf('Collect Income'),
+    titles);
+}
+
 console.log('=== B. undo lines in Combat Move and Non-Combat Move ===');
 {
   const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
@@ -219,11 +320,33 @@ console.log('=== B. undo lines in Combat Move and Non-Combat Move ===');
     ?.map((entry) => entry.data.message) || [];
   check('the combat undo line follows the move',
     combatLines.some((line) => line.includes('from Germany to Poland'))
+    && combatLines.filter((line) => String(line).startsWith('Undo:')).length === 1
     && combatLines.some((line, index) => (
       line.includes('from Germany to Poland')
       && String(combatLines[index + 1] || '').startsWith('Undo: 2 Infantry Germany → Poland')
     )),
     combatLines);
+
+  const both = playing(TURN_PHASES.NON_COMBAT_MOVE, 1);
+  both.units.Germany = [{ type: 'infantry', quantity: 3, owner: 'germans' }];
+  const bothLog = new ActionLog();
+  bothLog.setGameState(both);
+  bothLog.logTurnStart(both.currentPlayer, 1);
+  bothLog.logPhaseChange('Non-Combat Movement', both.currentPlayer);
+  const firstWalk = both.moveUnits('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], unitDefs);
+  bothLog.logNonCombatMove('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], both.currentPlayer);
+  const secondWalk = both.moveUnits('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], unitDefs);
+  bothLog.logNonCombatMove('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], both.currentPlayer);
+  const cleared = both.undoAllMoves();
+  const bothText = JSON.stringify(buildLogDisclosure(bothLog.entries));
+  const undoCount = (bothText.match(/Undo:/g) || []).length;
+  check('undo-all writes one line per undone move',
+    firstWalk.success === true
+    && secondWalk.success === true
+    && cleared.success === true
+    && cleared.undone === 2
+    && undoCount === 2,
+    { cleared, undoCount, bothText });
 
   const ncm = playing(TURN_PHASES.NON_COMBAT_MOVE, 1);
   const ncmLog = new ActionLog();

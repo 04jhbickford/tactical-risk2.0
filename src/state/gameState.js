@@ -3179,8 +3179,15 @@ export class GameState {
       });
     }
 
+    const undonePlacement = {
+      territory: lastPlacement.territory,
+      unitType: lastPlacement.unitType,
+      owner: lastPlacement.owner,
+      quantity: 1,
+    };
+    try { this.onMobilizationUndone?.(undonePlacement); } catch { /* the log must not block the undo */ }
     this._notify();
-    return { success: true };
+    return { success: true, undonePlacement };
   }
 
   // Get territories with factories for a player

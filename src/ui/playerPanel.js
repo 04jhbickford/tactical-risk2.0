@@ -3440,7 +3440,7 @@ export class PlayerPanel {
       case 'placement': return `Placed ${data.unitType}`;
       case 'placement-summary': return data.message;
       case 'ncm': return `Moved to ${data.to}`;
-      case 'mobilize': return `Deployed to ${data.territory}`;
+      case 'mobilize': return data.message || `Deployed to ${data.territory}`;
       default: return data.message || entry.type;
     }
   }
