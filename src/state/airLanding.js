@@ -1,4 +1,4 @@
-import { individualizeCarrier, seaZoneCarrierCapacity } from './carrierPlacement.js';
+import { carrierCapacity, individualizeCarrier, seaZoneCarrierCapacity } from './carrierPlacement.js';
 
 // Post-combat air landing plan + board apply.
 // Selections must live on GameState (not only the combat overlay) so a
@@ -225,7 +225,7 @@ export function addMovedAirToTerritory(unitsByTerr, {
     const carrierDef = unitDefs.carrier || { aircraftCapacity: 2, canCarry: ['fighter', 'tacticalBomber'] };
     if (!carrierDef.canCarry || carrierDef.canCarry.includes(type)) {
       let remaining = quantity;
-      const perHull = carrierDef.aircraftCapacity || 2;
+      const perHullOf = (hull) => carrierCapacity(unitDefs, gameState, hull?.owner);
       const carriers = destUnits.filter((unit) => {
         if (unit.type !== 'carrier') return false;
         if (unit.owner === owner) return true;
@@ -238,7 +238,7 @@ export function addMovedAirToTerritory(unitsByTerr, {
         if (!hull.id && (hull.quantity || 1) > 1) hull = peelCarrierHull(destUnits, hull);
         individualizeCarrier(gameState, hull);
         hull.aircraft = hull.aircraft || [];
-        const capacity = Math.max(0, perHull - hull.aircraft.length);
+        const capacity = Math.max(0, perHullOf(hull) - hull.aircraft.length);
         const toAdd = Math.min(remaining, capacity);
         for (let i = 0; i < toAdd; i++) {
           hull.aircraft.push({ type, owner, moved: true });

@@ -21,9 +21,9 @@ export const BATTLE_SPHERE_GROUPS = Object.freeze([
     label: 'Naval',
     techIds: Object.freeze([
       'superSubs',
-      // 'advancedNavalRange', // Advanced Naval Range
+      'advancedNavalRange', // Advanced Naval Range
       // 'cruiserTransports', // Cruiser Transports
-      // 'expandedCarriers', // Expanded Carriers
+      'expandedCarriers', // Expanded Carriers
       // 'largeTransports', // Large Transports
     ]),
   }),
@@ -31,8 +31,8 @@ export const BATTLE_SPHERE_GROUPS = Object.freeze([
     id: 'land',
     label: 'Land',
     techIds: Object.freeze([
-      // 'advancedArtillery', // Advanced Artillery
-      // 'mobileArtillery', // Mobile Artillery
+      'advancedArtillery', // Advanced Artillery
+      'mobileArtillery', // Mobile Artillery
       // 'partisans', // Partisans
     ]),
   }),

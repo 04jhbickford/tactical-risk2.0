@@ -2,6 +2,14 @@
 
 ---
 
+## 12.15.26 — Battle Sphere stat techs
+
+Stamp `V2.81.57-unified.88`. Schema stays 12. Under the Battle Sphere tech set, four technologies can be won and work. Advanced Naval Range: that player's naval units, including transports and submarines, move 1 farther. Expanded Carriers: that player's carriers carry 3 aircraft (fighters and tactical bombers, the types a carrier already carries). Advanced Artillery: each of that player's artillery supports two infantry, or mechanized infantry when that unit is in the game, on attack. One artillery and two infantry both attack at 2. One artillery and three infantry supports exactly two. Two artillery and three infantry supports all three. Defence is unchanged. Without the technology, one artillery still supports one. Mobile Artillery: that player's artillery and AA guns move 2 in the phases they could already move. AA guns still move only in non-combat. They do not blitz. Air and Economy groups are unchanged. Classic and Expanded research does not offer these four. No new field is written on the synced game doc.
+
+Reports 1582173624742314076, 1582175059185762367, 1582175600788119654. Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-88-battle-sphere-stat-techs.mjs`.
+
 ## 12.15.26 — garrisons no longer respawn; Choose Technology; Battle Sphere groups
 
 Stamp `V2.81.57-unified.87`. Schema stays 12. With Garrisons on, a new game places one garrison when that power's capital is chosen. From round 2, one more free garrison is placed on that capital at the start of Purchase, and only while that power still holds it. A destroyed garrison does not come back on its own. A game saved before this stamp has no garrison marker and keeps the old end-of-turn respawn. Choose Technology is off for a new game: a successful research roll grants a random technology from the tree, or from the chosen Battle Sphere group. On, the player picks, as before. A save that omits the flag still picks. Battle Sphere is a third tech set. Before rolling, the player chooses Air, Naval, Land, or Economy. Air is Long Range Aircraft, Jets, Heavy Bombers, and Radar. Naval is Super Submarines. Land is empty and cannot be chosen. Economy is Industrial Technology. The same seeded roll gives every peer the same technology. No unit cost, unit stat, or dice rule changed.

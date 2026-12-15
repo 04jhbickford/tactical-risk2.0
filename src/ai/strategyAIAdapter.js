@@ -7,6 +7,7 @@
  */
 
 import { EasyAI, MediumAI, HardAI, UNIT_STATS } from './strategyAI.js';
+import { unitMoveRange } from '../state/techStats.js';
 
 /**
  * Battle outcome calculator that wraps the game's combat system
@@ -194,7 +195,7 @@ export class StrategyAIPlayer {
         attack: def.attack || 0,
         defense: def.defense || 0,
         cost: def.cost || 0,
-        movement: def.movement || 1,
+        movement: unitMoveRange(this.gameState, this.playerId, type, def, def.movement || 1),
         value: def.cost || 0,
         isLand: def.isLand || false,
         isSea: def.isSea || false,

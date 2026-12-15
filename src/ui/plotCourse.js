@@ -8,6 +8,7 @@ import { seaZoneCarrierCapacity } from '../state/carrierPlacement.js';
 import { landBlitzOptions } from '../state/mechanizedInfantry.js';
 import { enemyFactoryAt } from '../state/strategicBombing.js';
 import { cascadeUndoIndexes } from '../state/moveUndo.js';
+import { statTechMoveBonus } from '../state/techStats.js';
 
 const COMBAT_MOVE = 'combat_move';
 const NON_COMBAT_MOVE = 'non_combat_move';
@@ -78,12 +79,12 @@ function stillAbleToMove(gameState, fromName, key, unitDefs, quantity) {
   if (info.ship) {
     const ship = (gameState?.units?.[fromName] || []).find((unit) => unit?.id === info.ship.id);
     if (!ship || ship.owner !== id) return false;
-    const max = Number(info.def.movement) || 1;
+    const max = (Number(info.def.movement) || 1) + statTechMoveBonus(gameState, id, info.type, info.def);
     return !ship.moved && (Number(ship.movementUsed) || 0) < max;
   }
   const max = info.def.isAir
     ? airMoveTotal(gameState, info.type, unitDefs)
-    : (Number(info.def.movement) || 1);
+    : (Number(info.def.movement) || 1) + statTechMoveBonus(gameState, id, info.type, info.def);
   let have = 0;
   for (const unit of gameState?.units?.[fromName] || []) {
     if (!unit || unit.type !== info.type || unit.owner !== id || unit.id) continue;
@@ -191,7 +192,7 @@ function baselineFor(gameState, fromName, key, info, quantity) {
     if (partial != null) return partial;
     return 0;
   }
-  const total = Number(info.def.movement) || 1;
+  const total = (Number(info.def.movement) || 1) + statTechMoveBonus(gameState, playerIdOf(gameState), info.type, info.def);
   const groups = new Map();
   for (const unit of gameState?.units?.[fromName] || []) {
     if (!unit || unit.type !== info.type || unit.id) continue;
@@ -294,7 +295,9 @@ function budgetFor(gameState, session, key, unitDefs) {
   const info = defForKey(key, unitDefs, gameState, from);
   const def = info?.def;
   if (!def) return null;
-  const total = def.isAir ? longRangeTotal(gameState, info.type, unitDefs) : (Number(def.movement) || 1);
+  const total = def.isAir
+    ? longRangeTotal(gameState, info.type, unitDefs)
+    : (Number(def.movement) || 1) + statTechMoveBonus(gameState, playerIdOf(gameState), info.type, def);
   const steps = session.steps?.length || 0;
   const expected = expectedSpent(session, key);
   if (def.isAir) {

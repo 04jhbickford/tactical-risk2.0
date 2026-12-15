@@ -1,4 +1,5 @@
 import { hasLegalAirLandingFrom, wasFriendlyAtTurnStart } from './airLanding.js';
+import { statTechMoveBonus } from './techStats.js';
 import { landBlitzOptions } from './mechanizedInfantry.js';
 import { enemyFactoryAt } from './strategicBombing.js';
 import { formatUnitName } from '../utils/unitNames.js';
@@ -189,7 +190,9 @@ export function combatMoveReachableDests(gameState, fromName, picked = {}, unitD
   }
 
   if (seaUnits.length && fromT?.isWater && typeof gameState.getReachableTerritoriesForSea === 'function') {
-    const minMovement = Math.min(...seaUnits.map((u) => u.def.movement || 2));
+    const minMovement = Math.min(...seaUnits.map((u) => (
+      (u.def.movement || 2) + statTechMoveBonus(gameState, playerId, u.type, u.def)
+    )));
     const reachable = gameState.getReachableTerritoriesForSea(fromName, minMovement, playerId, true);
     for (const [name, info] of reachable) {
       if (!dests.has(name)) dests.set(name, { name, distance: info.distance, via: 'sea' });
@@ -363,7 +366,7 @@ export function legalMoveForDestination(gameState, fromName, toName, selected, u
     } else if (def.isLand && landCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isCombatMove)) {
       units.push(unit);
     } else if (def.isSea) {
-      const range = def.movement || 1;
+      const range = (def.movement || 1) + statTechMoveBonus(gameState, playerId, unit.type, def);
       if (seaCanEnter(gameState, fromName, toName, range, playerId, isCombatMove)) units.push(unit);
     }
   }
@@ -373,7 +376,9 @@ export function legalMoveForDestination(gameState, fromName, toName, selected, u
     for (const id of picked.shipIds) {
       const ship = seaUnits.find((unit) => unit?.id === id && unit.owner === playerId);
       if (!ship || ship.moved) continue;
-      const range = (unitDefs[ship.type]?.movement || 2) - (Number(ship.movementUsed) || 0);
+      const shipDef = unitDefs[ship.type];
+      const range = ((shipDef?.movement || 2) + statTechMoveBonus(gameState, playerId, ship.type, shipDef))
+        - (Number(ship.movementUsed) || 0);
       if (range <= 0) continue;
       if (seaCanEnter(gameState, fromName, toName, range, playerId, isCombatMove)) shipIds.push(id);
     }
@@ -602,12 +607,17 @@ function moveCandidateReach(gameState, fromName, selection, unitDefs) {
 
   const shipRanges = [];
   if (fromT?.isWater) {
-    for (const unit of seaUnits) shipRanges.push(unitDefs[unit.type]?.movement || 2);
+    for (const unit of seaUnits) {
+      const def = unitDefs[unit.type];
+      shipRanges.push((def?.movement || 2) + statTechMoveBonus(gameState, playerId, unit.type, def));
+    }
     const here = gameState.units?.[fromName] || [];
     for (const id of picked.shipIds) {
       const ship = here.find((unit) => unit?.id === id && unit.owner === playerId);
       if (!ship || ship.moved) continue;
-      const range = (unitDefs[ship.type]?.movement || 2) - (Number(ship.movementUsed) || 0);
+      const shipDef = unitDefs[ship.type];
+      const range = ((shipDef?.movement || 2) + statTechMoveBonus(gameState, playerId, ship.type, shipDef))
+        - (Number(ship.movementUsed) || 0);
       if (range > 0) shipRanges.push(range);
     }
   }

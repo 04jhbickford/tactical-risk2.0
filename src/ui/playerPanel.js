@@ -155,10 +155,12 @@ import {
 } from '../state/strategicBombing.js';
 import {
   canPlaceAirOnCarrierInSeaZone,
+  carrierCapacity,
   isLandingCarrier,
   pendingAirCanLoadInSeaZone,
   seaFirstUnitTypes,
 } from '../state/carrierPlacement.js';
+import { statTechMoveBonus } from '../state/techStats.js';
 
 export {
   shouldOfferEndPhaseDuringMove,
@@ -4548,7 +4550,7 @@ export class PlayerPanel {
         const hasCarrierWithSpace = playerCarriers.some(carrier => {
           const aircraft = carrier.aircraft || [];
           const carrierDef = this.unitDefs?.carrier;
-          const capacity = carrierDef?.aircraftCapacity || 2;
+          const capacity = carrierCapacity(this.unitDefs, this.gameState, carrier.owner);
           return aircraft.length < capacity;
         });
 
@@ -4813,7 +4815,7 @@ export class PlayerPanel {
     for (const carrier of carriers) {
       const hulls = carrier.id ? 1 : Math.max(1, Number(carrier.quantity) || 1);
       const aboard = (carrier.aircraft || []).length;
-      room += Math.max(0, (carrierDef.aircraftCapacity || 2) * hulls - aboard);
+      room += Math.max(0, carrierCapacity(this.unitDefs, this.gameState, carrier.owner) * hulls - aboard);
     }
     const need = boarding.reduce((sum, unit) => (
       carrierDef.canCarry?.includes(unit.type) ? sum + (Number(unit.quantity) || 0) : sum
@@ -5047,7 +5049,7 @@ export class PlayerPanel {
         const defense = (unitDef.defense || 0) + (hasJets ? 1 : 0);
         const movement = moveBadge
           ? `${moveBadge.remaining} left`
-          : ((unitDef.movement || 1) + (hasLongRange ? 2 : 0));
+          : ((unitDef.movement || 1) + (hasLongRange ? 2 : 0) + statTechMoveBonus(this.gameState, player.id, unit.type, unitDef));
         const cost = unitDef.cost || 0;
         statsTooltip = `${unit.type.charAt(0).toUpperCase() + unit.type.slice(1)}\nAttack: ${attack} | Defense: ${defense}\nMovement: ${movement} | Cost: ${cost} IPCs`;
       }

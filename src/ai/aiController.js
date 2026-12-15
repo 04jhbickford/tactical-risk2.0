@@ -9,6 +9,7 @@ import {
   firstSelectableBattleSphereGroup,
   groupIdForTech,
 } from '../state/battleSphere.js';
+import { unitMoveRange } from '../state/techStats.js';
 import { tacticalBombersEnabled } from '../state/tacticalPairing.js';
 import { MECHANIZED_INFANTRY, mechanizedInfantryEnabled } from '../state/mechanizedInfantry.js';
 import { capitalChoicePool, pickCapitalFromPool } from './capitalSpacing.js';
@@ -1839,7 +1840,7 @@ export class AIController {
   // Other specializations, and a tree with no bomber, do nothing.
   async _raidFactories(player) {
     if (!this._seatKnobs(player).raidFactories) return;
-    const range = (this.unitDefs?.bomber?.movement || 6)
+    const range = unitMoveRange(this.gameState, player.id, 'bomber', this.unitDefs?.bomber, 6)
       + (this.gameState.hasTech?.(player.id, 'longRangeAircraft') ? 2 : 0);
     const factories = [];
     for (const territory of this.gameState.territories || []) {

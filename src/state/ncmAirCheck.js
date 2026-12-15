@@ -41,7 +41,7 @@ function looseAirOverage(gameState, stacks, playerId, unitDefs) {
   for (const unit of stacks || []) {
     if (unit?.type !== 'carrier' || !isLandingCarrier(gameState, unit, playerId)) continue;
     const hulls = unit.id ? 1 : Math.max(1, Number(unit.quantity) || 1);
-    const cap = carrierCapacity(unitDefs) * hulls;
+    const cap = carrierCapacity(unitDefs, gameState, unit.owner) * hulls;
     let aboard = 0;
     for (const craft of unit.aircraft || []) {
       if (!carrierAllowsAirType(unitDefs, craft?.type)) continue;
@@ -70,7 +70,6 @@ function looseAirOverage(gameState, stacks, playerId, unitDefs) {
 export function listIllegalAir(gameState, unitDefs = {}, playerId) {
   const rows = [];
   if (!gameState || !playerId) return rows;
-  const capacity = carrierCapacity(unitDefs);
   for (const [name, stacks] of Object.entries(gameState.units || {})) {
     const water = !!gameState.territoryByName?.[name]?.isWater;
     if (water) {
@@ -78,7 +77,7 @@ export function listIllegalAir(gameState, unitDefs = {}, playerId) {
         if (unit?.type === 'carrier') {
           const friendly = isLandingCarrier(gameState, unit, playerId);
           const room = friendly
-            ? capacity * (unit.id ? 1 : Math.max(1, Number(unit.quantity) || 1))
+            ? carrierCapacity(unitDefs, gameState, unit.owner) * (unit.id ? 1 : Math.max(1, Number(unit.quantity) || 1))
             : 0;
           let used = 0;
           for (const craft of unit.aircraft || []) {
@@ -116,7 +115,6 @@ export function listIllegalAir(gameState, unitDefs = {}, playerId) {
 export function destroyIllegalAir(gameState, unitDefs = {}, playerId) {
   const removed = [];
   if (!gameState || !playerId) return removed;
-  const capacity = carrierCapacity(unitDefs);
   for (const [name, stacks] of Object.entries(gameState.units || {})) {
     const list = stacks || [];
     const water = !!gameState.territoryByName?.[name]?.isWater;
@@ -125,7 +123,7 @@ export function destroyIllegalAir(gameState, unitDefs = {}, playerId) {
         if (unit?.type === 'carrier') {
           const friendly = isLandingCarrier(gameState, unit, playerId);
           const room = friendly
-            ? capacity * (unit.id ? 1 : Math.max(1, Number(unit.quantity) || 1))
+            ? carrierCapacity(unitDefs, gameState, unit.owner) * (unit.id ? 1 : Math.max(1, Number(unit.quantity) || 1))
             : 0;
           let used = 0;
           const next = [];

@@ -5,6 +5,7 @@
 
 import { GARRISON } from './garrison.js';
 import { artillerySupportState, consumeArtillerySupport, MECHANIZED_INFANTRY } from './mechanizedInfantry.js';
+import { artillerySupportPerGun } from './techStats.js';
 import { aaGunDefendValue } from './radioDeception.js';
 import { consumePairedAttack, countPairing, tacticalBombersEnabled } from './tacticalPairing.js';
 
@@ -128,7 +129,10 @@ export function rollCombatSide({
     ? countPairing(supportFrom, { enabled: tacticalBombersEnabled(options) }).paired
     : 0;
   const artillery = attack
-    ? artillerySupportState(supportFrom, { applyInfantry: applyInfantry === true })
+    ? artillerySupportState(supportFrom, {
+      applyInfantry: applyInfantry === true,
+      perGun: artillerySupportPerGun(gameState, owner),
+    })
     : null;
   const rolls = [];
   let hits = 0;

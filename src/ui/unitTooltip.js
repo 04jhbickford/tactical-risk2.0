@@ -2,6 +2,8 @@
 
 import { formatUnitName } from '../utils/unitNames.js';
 import { describeUnitOwner, NEUTRAL_UNIT_COLOR } from '../utils/unitIcons.js';
+import { carrierCapacity } from '../state/carrierPlacement.js';
+import { statTechMoveBonus } from '../state/techStats.js';
 
 export class UnitTooltip {
   constructor() {
@@ -64,6 +66,7 @@ export class UnitTooltip {
       if (this.gameState.hasTech(owner, 'longRangeAircraft') && def?.isAir) {
         movementBonus += 2;
       }
+      movementBonus += statTechMoveBonus(this.gameState, owner, unitType, def);
       // heavyBombers: Bombers roll 2 dice in combat (note in tooltip)
       // No direct stat bonus, but indicate it
     }
@@ -135,7 +138,10 @@ export class UnitTooltip {
       specials.push('Lost last');
     }
     if (def.capacity) specials.push(`Capacity: ${def.capacity}`);
-    if (def.aircraftCapacity) specials.push(`Aircraft: ${def.aircraftCapacity}`);
+    if (def.aircraftCapacity) {
+      const cap = carrierCapacity(this.unitDefs, this.gameState, unitInfo.owner);
+      specials.push(`Aircraft: ${unitType === 'carrier' ? cap : def.aircraftCapacity}`);
+    }
     if (unitInfo.isOnCarrier) specials.push('On Carrier');
     if (unitInfo.isOnTransport) specials.push('On Transport');
     if (unitInfo.isFlying) specials.push('✈ In Flight');
