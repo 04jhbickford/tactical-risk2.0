@@ -592,6 +592,59 @@ console.log('=== F. gesture source, refusal text, reachability, mutants ===');
   console.log(`perf warm ms: persia armour ${armourMs.toFixed(2)}, turkey fighter ${fighterMs.toFixed(2)}`);
 }
 
+console.log('=== G. phone peek refusal and destination cache ===');
+{
+  const gs = classicState();
+  gs.territoryState.Persia = { owner: 'americans', isCapital: false };
+  gs.units.Persia = [{ type: 'armour', quantity: 1, owner: 'americans' }];
+  for (const name of ['Saudi Arabia', 'Syria Jordan', 'Afghanistan', 'India', 'Ukraine S.S.R.']) {
+    gs.units[name] = [{ type: 'infantry', quantity: 2, owner: 'russians' }];
+  }
+  const panel = new PlayerPanel();
+  panel.gameState = gs;
+  panel.unitDefs = unitDefs;
+  panel.territories = gs.territoryByName;
+  panel.selectedTerritory = gs.territoryByName.Persia;
+  panel.moveSelectedUnits = { armour: 1 };
+  const tapped = panel.handleMapDestinationClick(gs.territoryByName['Anglo Sudan Egypt']);
+  const peek = panel._renderPhonePeekRow(gs.currentPlayer, gs.phase, gs.turnPhase);
+  check('a tap on a dark land is handled', tapped === true);
+  check('the phone peek status shows the refusal',
+    peek.includes('role="status"')
+    && peek.includes("Tank in Persia can't reach Anglo Sudan Egypt")
+    && !peek.includes('Tap a highlighted land'),
+    peek);
+  panel.moveSelectedUnits = {};
+  const cleared = panel._renderPhonePeekRow(gs.currentPlayer, gs.phase, gs.turnPhase);
+  check('changing the selection clears the phone refusal',
+    !cleared.includes("can't reach") && !cleared.includes('role="status"'),
+    cleared);
+
+  const board = classicState();
+  board.territoryState.Persia = { owner: 'americans', isCapital: false };
+  board.units.Persia = [{ type: 'armour', quantity: 3, owner: 'americans' }];
+  const open = namesOf(sharedMoveDestinations(board, 'Persia', { armour: 3 }, unitDefs));
+  check('open Persia tanks can reach Italian East Africa', open.includes('Italian East Africa'), open);
+  board.units['Saudi Arabia'] = [{ type: 'infantry', quantity: 2, owner: 'russians' }];
+  const blocked = namesOf(sharedMoveDestinations(board, 'Persia', { armour: 3 }, unitDefs));
+  check('a new unit drops the blitz past Saudi Arabia',
+    !blocked.includes('Italian East Africa') && blocked.includes('Saudi Arabia'),
+    blocked);
+  const mover = classicState();
+  mover.territoryState.Persia = { owner: 'americans', isCapital: false };
+  mover.units.Persia = [{ type: 'armour', quantity: 3, owner: 'americans' }];
+  const beforeMove = namesOf(sharedMoveDestinations(mover, 'Persia', { armour: 3 }, unitDefs));
+  const moved = mover.moveUnits('Persia', 'Saudi Arabia', [{ type: 'armour', quantity: 3 }], unitDefs);
+  const fromSaudi = namesOf(sharedMoveDestinations(mover, 'Saudi Arabia', { armour: 3 }, unitDefs));
+  check('the tanks leave Persia for Saudi Arabia', moved?.success === true && !(mover.units.Persia || []).some((unit) => unit.type === 'armour'));
+  check('Saudi Arabia tanks keep only the movement they have left',
+    fromSaudi.includes('Persia')
+    && fromSaudi.includes('Syria Jordan')
+    && !fromSaudi.includes('Kazakh S.S.R.')
+    && fromSaudi.length < beforeMove.length,
+    fromSaudi);
+}
+
 if (failures) {
   console.error(`\n${failures} failed`);
   process.exit(1);

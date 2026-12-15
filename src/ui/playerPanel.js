@@ -4165,11 +4165,19 @@ export class PlayerPanel {
     } else if (phase === GAME_PHASES.PLAYING
       && (turnPhase === TURN_PHASES.COMBAT_MOVE || turnPhase === TURN_PHASES.NON_COMBAT_MOVE)) {
       const selectedSummary = this._moveSelectionSummary(player);
-      pairHint = resolvePhonePeekHint(phase, turnPhase, this.selectedUnitType, {
-        territoryName: pairLand,
-        destName: this.movePendingDest || '',
-        selectedSummary,
-      });
+      const refusalKey = `${this.selectedTerritory?.name || ''}|${JSON.stringify(this.moveSelectedUnits || {})}`;
+      if (this._moveRefusalKey !== refusalKey) {
+        this._moveRefusalKey = refusalKey;
+        this.moveRefusal = '';
+        this.moveRefusalTarget = '';
+      }
+      pairHint = this.moveRefusal
+        ? ''
+        : resolvePhonePeekHint(phase, turnPhase, this.selectedUnitType, {
+          territoryName: pairLand,
+          destName: this.movePendingDest || '',
+          selectedSummary,
+        });
       const from = this._phoneDeployDest();
       const movable = from ? this._getMovableUnits(from, player) : [];
       const seen = new Set();
@@ -4234,8 +4242,14 @@ export class PlayerPanel {
       </div>`;
     }
 
-    if (!chips && !pairHint && !phonePlotOffer) return '';
-    const hint = pairHint ? `<div class="phone-peek-pair-hint">${pairHint}</div>` : '';
+    const refusalLine = this.moveRefusal
+      && (turnPhase === TURN_PHASES.COMBAT_MOVE || turnPhase === TURN_PHASES.NON_COMBAT_MOVE)
+      ? escapePlotText(this.moveRefusal)
+      : '';
+    if (!chips && !pairHint && !phonePlotOffer && !refusalLine) return '';
+    const hint = refusalLine
+      ? `<div class="phone-peek-pair-hint" role="status" style="white-space:normal;overflow:visible;text-overflow:clip">${refusalLine}</div>`
+      : (pairHint ? `<div class="phone-peek-pair-hint">${pairHint}</div>` : '');
     const row = chips ? `<div class="phone-peek-row phone-peek-row--tiles">${chips}</div>` : '';
     return `${phonePlotOffer}${hint}${row}`;
   }
