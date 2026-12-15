@@ -1,10 +1,14 @@
 // Movement UI for selecting and moving units between territories
 
 import { TURN_PHASES } from '../state/gameState.js';
-import { landBlitzOptions } from '../state/mechanizedInfantry.js';
 import { getUnitIconPath } from '../utils/unitIcons.js';
-import { airCombatMoveMayOccupy, combatMoveReachableDests, maxMoveSelection, seaZoneHasEnemyForAirAttack } from '../state/combatMoveEligibility.js';
-import { combatAirReturnRange, hasLegalAirLandingFrom, listedAircraftMoveLabel, wasFriendlyAtTurnStart } from '../state/airLanding.js';
+import {
+  maxMoveSelection,
+  seaZoneHasEnemyForAirAttack,
+  sharedMoveDestinations,
+  territoryHasMovableUnits,
+} from '../state/combatMoveEligibility.js';
+import { listedAircraftMoveLabel } from '../state/airLanding.js';
 import { isLandingCarrier } from '../state/carrierPlacement.js';
 import { moveUnitsWithRaidPrompt } from './raidPrompt.js';
 import { raiderNcmMovementRange } from '../state/strategicBombing.js';
@@ -156,20 +160,12 @@ export class MovementUI {
   }
 
   _hasMovableUnits(territory) {
-    const player = this.gameState.currentPlayer;
-    const units = this.gameState.getUnitsAt(territory.name);
-
-    // Check for movable units
-    const hasMovable = units.some(u => u.owner === player.id && this._hasRemainingMovement(u) && this._canUnitMove(u.type));
-    if (hasMovable) return true;
-
-    // Also check for transports with cargo to unload (for amphibious assaults)
-    if (territory.isWater) {
-      const transportCargo = this.gameState.getTransportCargo(territory.name, player.id);
-      return transportCargo.some(t => t.cargo.length > 0);
-    }
-
-    return false;
+    return territoryHasMovableUnits(
+      this.gameState,
+      territory,
+      this.gameState?.currentPlayer,
+      this.unitDefs,
+    );
   }
 
   _canUnitMove(unitType) {
@@ -219,458 +215,26 @@ export class MovementUI {
   }
 
   canMoveTo(territory) {
-    if (!this.selectedFrom) return false;
-
-    const player = this.gameState.currentPlayer;
-    const toOwner = this.gameState.getOwner(territory.name);
-    const isEnemy = toOwner && toOwner !== player.id &&
-      !this.gameState.areAllies(player.id, toOwner);
-    const isFriendly = toOwner === player.id || this.gameState.areAllies(player.id, toOwner);
-    const isCombatMove = this.gameState.turnPhase === TURN_PHASES.COMBAT_MOVE;
-
-    // Non-combat move cannot enter enemy territory
-    if (!isCombatMove && isEnemy) {
-      return false;
-    }
-
-    // Combat move dests come from the shared reachability helper
-    // (friendly transit is legal; the attack dest must be enemy or sea).
-    if (isCombatMove && this.selectedFrom && Object.values(this.selectedUnits).some((q) => q > 0)) {
-      const attackDests = combatMoveReachableDests(
-        this.gameState,
-        this.selectedFrom.name,
-        this.selectedUnits,
-        this.unitDefs,
-      );
-      const attackHit = attackDests.find((d) => d.name === territory.name);
-      if (attackHit) {
-        // A paired mechanized-infantry blitz may end on friendly land,
-        // including the territory the move started from.
-        if (!territory.isWater && isFriendly) return !!attackHit.blitzed;
-        if (!territory.isWater && isEnemy) return true;
-      }
-    }
-
-    // Combat move: land units cannot end on friendly land (transit only).
-    if (isCombatMove && !territory.isWater && isFriendly) {
-      return false;
-    }
-
-    // Check terrain compatibility based on selected units
-    const hasLandSelected = Object.keys(this.selectedUnits).some(type => {
-      const def = this.unitDefs[type];
-      return def && def.isLand && this.selectedUnits[type] > 0;
-    });
-
-    const hasSeaSelected = Object.keys(this.selectedUnits).some(type => {
-      const def = this.unitDefs[type];
-      return def && def.isSea && this.selectedUnits[type] > 0;
-    });
-
-    const hasAirSelected = Object.keys(this.selectedUnits).some(type => {
-      const def = this.unitDefs[type];
-      return def && def.isAir && this.selectedUnits[type] > 0;
-    });
-
-    // Get max movement ranges
-    const airMovementRange = this._getMaxAirMovementRange();
-    const landMovementRange = this._getMaxLandMovementRange();
-
-    // Check adjacency - use getConnections() to include land bridges
-    const connections = this.gameState.getConnections(this.selectedFrom.name);
-    const isAdjacent = connections.includes(territory.name);
-
-    // Air units can fly anywhere within their movement range
-    if (hasAirSelected && !hasLandSelected && !hasSeaSelected) {
-      const canReach = this.gameState.canAirUnitReach(this.selectedFrom.name, territory.name, airMovementRange);
-      if (!canReach) return false;
-
-      // Air units can land on water only if there's a carrier with capacity
-      // EXCEPTION: During combat move, air can attack enemy sea zones (landing resolved after combat)
-      if (territory.isWater) {
-        // During combat move, check if there are enemy units to attack
-        if (isCombatMove) {
-          const seaUnits = this.gameState.getUnitsAt(territory.name);
-          const hasEnemy = seaUnits.some(u => {
-            if (u.owner === player.id) return false;
-            if (this.gameState.areAllies(player.id, u.owner)) return false;
-            return true;
-          });
-          // Can attack enemy sea zones - landing will be resolved after combat
-          if (hasEnemy) return true;
-        }
-
-        // Non-combat move or no enemies: need a carrier with capacity
-        const seaUnits = this.gameState.getUnitsAt(territory.name);
-        const carriers = seaUnits.filter(u => isLandingCarrier(this.gameState, u, player.id));
-        const carrierDef = this.unitDefs.carrier;
-        if (!carrierDef) return false;
-
-        // Calculate total capacity
-        let capacity = 0;
-        for (const carrier of carriers) {
-          const currentAircraft = carrier.aircraft || [];
-          capacity += Math.max(0, (carrierDef.aircraftCapacity || 2) - currentAircraft.length);
-        }
-
-        // Check if selected air units fit on carriers
-        const selectedAirCount = Object.entries(this.selectedUnits)
-          .filter(([type, qty]) => qty > 0 && this.unitDefs[type]?.isAir && carrierDef.canCarry?.includes(type))
-          .reduce((sum, [_, qty]) => sum + qty, 0);
-
-        return capacity >= selectedAirCount;
-      }
-      if (isCombatMove && !airCombatMoveMayOccupy(this.gameState, territory.name, player.id)) return false;
-      return true;
-    }
-
-    // Land units with movement > 1 can blitz through friendly territory
-    if (hasLandSelected && !hasSeaSelected && landMovementRange > 1) {
-      // Allow water destination if there's a transport (for amphibious assault or non-combat)
-      if (territory.isWater) {
-        if (!isAdjacent) return false;
-        if (isCombatMove && !hasAirSelected && !hasSeaSelected) {
-          if (this._seaZoneIsHostile(territory.name, player.id)) return false;
-          return this._canLoadOntoTransport(territory.name, player.id);
-        }
-        return this._canLoadOntoTransport(territory.name, player.id);
-      }
-      return this.gameState.canLandUnitReach(
-        this.selectedFrom.name,
-        territory.name,
-        landMovementRange,
-        player.id,
-        isCombatMove,
-        landBlitzOptions(this.selectedUnits, { isCombatMove }),
-      );
-    }
-
-    // Sea units with movement > 1 - use multi-hop pathfinding
-    const hasOnlySeaSelected = Object.entries(this.selectedUnits).every(([type, qty]) => {
-      if (qty <= 0) return true;
-      return this.unitDefs[type]?.isSea;
-    }) && Object.values(this.selectedUnits).some(q => q > 0);
-
-    if (hasOnlySeaSelected) {
-      const seaMovementRange = this._getMaxSeaMovementRange();
-      if (!territory.isWater) return false;
-      return this.gameState.canSeaUnitReach(
-        this.selectedFrom.name,
-        territory.name,
-        seaMovementRange,
-        player.id,
-        isCombatMove
-      );
-    }
-
-    // For basic movement (movement=1 or mixed), require adjacency
-    if (!isAdjacent) {
-      return false;
-    }
-
-    // Land units entering water can load onto transports (both combat and non-combat)
-    // Combat move loading is for amphibious assaults
-    if (hasLandSelected && territory.isWater) {
-      if (this._seaZoneIsHostile(territory.name, player.id)) return false;
-      return this._canLoadOntoTransport(territory.name, player.id);
-    }
-
-    if (hasSeaSelected && !territory.isWater) return false;
-
-    return true;
+    if (!this.selectedFrom || !territory || !this.gameState) return false;
+    return this.getValidDestinations().includes(territory.name);
   }
 
-  _seaZoneIsHostile(seaZoneName, playerId) {
-    return seaZoneHasEnemyForAirAttack(this.gameState, seaZoneName, playerId);
-  }
-
-  // Check if selected land units can load onto transports in a sea zone
-  _canLoadOntoTransport(seaZoneName, playerId) {
-    const seaUnits = this.gameState.getUnitsAt(seaZoneName);
-    const transports = seaUnits.filter(u => u.type === 'transport' && u.owner === playerId);
-    const transportDef = this.unitDefs.transport;
-    if (!transportDef) return false;
-
-    // Calculate total capacity
-    let capacity = 0;
-    for (const transport of transports) {
-      const currentCargo = transport.cargo || [];
-      // Transport can hold 2 infantry or 1 infantry + 1 other or 1 non-infantry
-      const infantryCount = currentCargo.filter(c => c.type === 'infantry').length;
-      const otherCount = currentCargo.filter(c => c.type !== 'infantry').length;
-      if (otherCount === 0 && infantryCount < 2) {
-        capacity += 2 - infantryCount;
-      } else if (infantryCount === 1 && otherCount === 0) {
-        capacity += 1;
-      }
+  _selectionForRules() {
+    const selected = { ...(this.selectedUnits || {}) };
+    for (const id of this.selectedShipIds || []) {
+      if (id) selected[`ship:${id}`] = 1;
     }
-
-    // Check if any selected land units can be carried
-    const selectedLandTypes = Object.entries(this.selectedUnits)
-      .filter(([type, qty]) => qty > 0 && this.unitDefs[type]?.isLand)
-      .map(([type, qty]) => ({ type, qty }));
-
-    if (selectedLandTypes.length === 0) return false;
-
-    // At least one transport must be able to carry the unit types
-    const canCarryAny = selectedLandTypes.some(({ type }) =>
-      transportDef.canCarry?.includes(type)
-    );
-
-    return canCarryAny && capacity > 0;
-  }
-
-  // Get the maximum movement range of selected air units.
-  // A raiding bomber in Non-Combat Move keeps only the movement left
-  // after the flight to the factory. Classic aircraft that already flew
-  // in combat keep that same remaining movement. Other aircraft stay on
-  // catalog range.
-  _getMaxAirMovementRange() {
-    let maxRange = 0;
-    let sawAir = false;
-    const player = this.gameState?.currentPlayer;
-    const nonCombat = this.gameState?.turnPhase === TURN_PHASES.NON_COMBAT_MOVE;
-    const longRange = !!(player && this.gameState?.hasTech?.(player.id, 'longRangeAircraft'));
-    for (const [type, qty] of Object.entries(this.selectedUnits)) {
-      if (qty <= 0) continue;
-      const def = this.unitDefs[type];
-      if (!def?.isAir) continue;
-      sawAir = true;
-      let range = def.movement || 0;
-      const total = longRange ? range + 2 : range;
-      if (nonCombat && type === 'bomber' && player && this.selectedFrom) {
-        const remaining = raiderNcmMovementRange(this.gameState, {
-          fromTerritory: this.selectedFrom.name,
-          quantity: qty,
-          ownerId: player.id,
-          totalMovement: total,
-        });
-        if (remaining != null) range = remaining;
-      }
-      if (nonCombat && player && this.selectedFrom) {
-        const returned = combatAirReturnRange(this.gameState, this.selectedFrom.name, type, total);
-        if (returned != null) {
-          range = range === (def.movement || 0) ? returned : Math.min(range, returned);
-        }
-      }
-      if (range > maxRange) maxRange = range;
-    }
-    if (sawAir) return maxRange;
-    return 4;
-  }
-
-  // Get the maximum movement range of selected land units
-  _getMaxLandMovementRange() {
-    let maxRange = 0;
-    for (const [type, qty] of Object.entries(this.selectedUnits)) {
-      if (qty <= 0) continue;
-      const def = this.unitDefs[type];
-      if (def?.isLand && def.movement > maxRange) {
-        maxRange = def.movement;
-      }
-    }
-    return maxRange || 1;
-  }
-
-  // Get the maximum movement range of selected sea units
-  _getMaxSeaMovementRange() {
-    let maxRange = 0;
-    for (const [type, qty] of Object.entries(this.selectedUnits)) {
-      if (qty <= 0) continue;
-      const def = this.unitDefs[type];
-      if (def?.isSea && def.movement > maxRange) {
-        maxRange = def.movement;
-      }
-    }
-    return maxRange || 2;
+    return selected;
   }
 
   getValidDestinations() {
     if (!this.selectedFrom || !this.gameState) return [];
-
-    const player = this.gameState.currentPlayer;
-    const isCombatMove = this.gameState.turnPhase === TURN_PHASES.COMBAT_MOVE;
-    const isNonCombat = !isCombatMove;
-
-    // Check if specific ships are selected (carriers/transports with cargo)
-    const hasShipsSelected = this.selectedShipIds.size > 0;
-
-    // If ships are selected via ID, get destinations for those ships
-    if (hasShipsSelected) {
-      // Get the minimum remaining movement of selected ships
-      const fromUnits = this.gameState.getUnitsAt(this.selectedFrom.name);
-      let minRemainingMove = Infinity;
-
-      for (const shipId of this.selectedShipIds) {
-        const ship = fromUnits.find(u => u.id === shipId);
-        if (ship) {
-          const shipDef = this.unitDefs[ship.type];
-          const maxMove = shipDef?.movement || 2;
-          const movementUsed = ship.movementUsed || 0;
-          const remaining = maxMove - movementUsed;
-          minRemainingMove = Math.min(minRemainingMove, remaining);
-        }
-      }
-
-      // Use the minimum remaining movement (all ships must be able to reach destination)
-      const maxSeaMovement = minRemainingMove === Infinity ? 2 : minRemainingMove;
-      if (maxSeaMovement <= 0) return []; // No movement remaining
-
-      const reachable = this.gameState.getReachableTerritoriesForSea(
-        this.selectedFrom.name,
-        maxSeaMovement,
-        player?.id,
-        isCombatMove
-      );
-
-      return Array.from(reachable.keys()).filter(destName => {
-        const t = this.territoryByName[destName];
-        return t?.isWater; // Ships can only move to water
-      });
-    }
-
-    // Check unit types selected
-    const hasOnlyAirSelected = Object.entries(this.selectedUnits).every(([type, qty]) => {
-      if (qty <= 0) return true;
-      return this.unitDefs[type]?.isAir;
-    }) && Object.values(this.selectedUnits).some(q => q > 0);
-
-    const hasLandSelected = Object.entries(this.selectedUnits).some(([type, qty]) => {
-      return qty > 0 && this.unitDefs[type]?.isLand;
-    });
-
-    const hasSeaSelected = Object.entries(this.selectedUnits).some(([type, qty]) => {
-      return qty > 0 && this.unitDefs[type]?.isSea;
-    });
-
-    // Pure air movement - show all reachable territories (don't list, highlight on map)
-    if (hasOnlyAirSelected) {
-      const airMovementRange = this._getMaxAirMovementRange();
-      const reachable = this.gameState.getReachableTerritoriesForAir(
-        this.selectedFrom.name,
-        airMovementRange,
-        player?.id,
-        isCombatMove
-      );
-
-      return Array.from(reachable.keys()).filter(destName => {
-        const toOwner = this.gameState.getOwner(destName);
-        const isEnemy = toOwner && toOwner !== player.id &&
-          !this.gameState.areAllies(player.id, toOwner);
-        if (isNonCombat && isEnemy) return false;
-
-        // Check if water - needs carrier with capacity (unless combat move attacking enemies)
-        const territory = this.territoryByName[destName];
-        if (territory?.isWater) {
-          // During combat move, allow attacking enemy sea zones (landing resolved after combat)
-          if (isCombatMove) {
-            const seaUnits = this.gameState.getUnitsAt(destName);
-            const hasEnemyUnits = seaUnits.some(u => {
-              if (u.owner === player.id) return false;
-              if (this.gameState.areAllies(player.id, u.owner)) return false;
-              return true;
-            });
-            if (hasEnemyUnits) return true;
-          }
-
-          // Non-combat or no enemies: need carrier with capacity
-          const seaUnits = this.gameState.getUnitsAt(destName);
-          const carriers = seaUnits.filter(u => isLandingCarrier(this.gameState, u, player.id));
-          const carrierDef = this.unitDefs.carrier;
-          if (!carrierDef || carriers.length === 0) return false;
-
-          // Calculate capacity
-          let capacity = 0;
-          for (const carrier of carriers) {
-            const currentAircraft = carrier.aircraft || [];
-            capacity += Math.max(0, (carrierDef.aircraftCapacity || 2) - currentAircraft.length);
-          }
-
-          const selectedAirCount = Object.entries(this.selectedUnits)
-            .filter(([type, qty]) => qty > 0 && this.unitDefs[type]?.isAir && carrierDef.canCarry?.includes(type))
-            .reduce((sum, [_, qty]) => sum + qty, 0);
-
-          return capacity >= selectedAirCount;
-        }
-        if (isCombatMove) {
-          const dist = reachable.get(destName)?.distance || 0;
-          const airType = Object.entries(this.selectedUnits)
-            .find(([type, qty]) => qty > 0 && this.unitDefs[type]?.isAir)?.[0];
-          return hasLegalAirLandingFrom(
-            this.gameState,
-            destName,
-            airMovementRange - dist,
-            airType,
-            this.unitDefs,
-            player?.id,
-          );
-        }
-        if (isNonCombat && !wasFriendlyAtTurnStart(this.gameState, destName, player?.id)) {
-          return false;
-        }
-        return true;
-      });
-    }
-
-    // Land units with movement > 1 (like tanks) - use blitzing pathfinding
-    const landMovementRange = this._getMaxLandMovementRange();
-    if (hasLandSelected && !hasSeaSelected && landMovementRange > 1) {
-      const reachable = this.gameState.getReachableTerritoriesForLand(
-        this.selectedFrom.name,
-        landMovementRange,
-        player?.id,
-        isCombatMove,
-        landBlitzOptions(this.selectedUnits, { isCombatMove }),
-      );
-
-      const landDestinations = Array.from(reachable.keys()).filter(destName => {
-        const toOwner = this.gameState.getOwner(destName);
-        const isEnemy = toOwner && toOwner !== player.id &&
-          !this.gameState.areAllies(player.id, toOwner);
-        if (isNonCombat && isEnemy) return false;
-        return true;
-      });
-
-      // Include adjacent sea zones with transports (for amphibious assault or non-combat)
-      const connections = this.gameState.getConnections(this.selectedFrom.name);
-      for (const connName of connections) {
-        const t = this.territoryByName[connName];
-        if (t?.isWater && this._canLoadOntoTransport(connName, player.id)) {
-          // Combat-move land path does not list the sea zone as an attack.
-          // Non-combat may still load a transport. Air-only handled above.
-          if (isCombatMove) continue;
-          if (!landDestinations.includes(connName)) {
-            landDestinations.push(connName);
-          }
-        }
-      }
-
-      return landDestinations;
-    }
-
-    // Sea units with movement > 1 - use multi-hop pathfinding
-    const seaMovementRange = this._getMaxSeaMovementRange();
-    if (hasSeaSelected && !hasLandSelected && seaMovementRange > 1) {
-      const reachable = this.gameState.getReachableTerritoriesForSea(
-        this.selectedFrom.name,
-        seaMovementRange,
-        player?.id,
-        isCombatMove
-      );
-
-      return Array.from(reachable.keys()).filter(destName => {
-        const t = this.territoryByName[destName];
-        return t?.isWater; // Sea units can only move to water
-      });
-    }
-
-    // For basic movement (movement=1 or mixed units), use adjacent connections
-    const connections = this.gameState.getConnections(this.selectedFrom.name);
-
-    return connections.filter(connName => {
-      const t = this.territoryByName[connName];
-      return t && this.canMoveTo(t);
-    });
+    return sharedMoveDestinations(
+      this.gameState,
+      this.selectedFrom.name,
+      this._selectionForRules(),
+      this.unitDefs || {},
+    ).map((row) => row.name);
   }
 
   // Get destinations with enemy flags for highlighting

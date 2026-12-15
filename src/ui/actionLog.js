@@ -4,6 +4,7 @@
 import { possessivePhrase } from '../utils/possessive.js';
 import { formatUnitName } from '../utils/unitNames.js';
 import { emitGameEvent, mapActionLogTypeToKind, shouldFanOutActionLogType } from '../multiplayer/gameEventLog.js';
+import { formatLogLossLine, ownerLossFacts } from '../state/ownerLosses.js';
 import {
   ACTION_LOG_STORAGE_PREFIX,
   actionLogStorageKey,
@@ -260,26 +261,104 @@ function isArchivedLine(entry) {
   return entry?.type === 'archived' || (entry?.type === 'phase' && !logText(entry?.data?.phase));
 }
 
-// Loss lines already stored on the synced doc, minus anything this device
-// already wrote into the action log. Quiet "no losses" rows stay out.
+const PURCHASE_ORDER = [
+  'infantry', 'mechanizedInfantry', 'artillery', 'armour', 'fighter', 'tacticalBomber',
+  'bomber', 'transport', 'submarine', 'destroyer', 'cruiser', 'battleship', 'carrier', 'aaGun', 'factory',
+];
+
+function purchasePlural(name, n) {
+  if (n === 1 || name === 'Infantry' || name === 'Artillery' || /s$/i.test(name)) return name;
+  return `${name}s`;
+}
+
+// "Bastion purchased 3 Infantry, 1 Tank".
+export function formatPurchaseLine(playerName, units) {
+  const totals = new Map();
+  for (const unit of units || []) {
+    const type = unit?.type;
+    const qty = Number(unit?.quantity) || 0;
+    if (!type || qty <= 0) continue;
+    totals.set(type, (totals.get(type) || 0) + qty);
+  }
+  const parts = [...totals.entries()]
+    .sort((a, b) => {
+      const ai = PURCHASE_ORDER.indexOf(a[0]);
+      const bi = PURCHASE_ORDER.indexOf(b[0]);
+      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi) || a[0].localeCompare(b[0]);
+    })
+    .map(([type, qty]) => `${qty} ${purchasePlural(formatUnitName(type), qty)}`);
+  const who = logText(playerName);
+  if (!who || !parts.length) return '';
+  return `${who} purchased ${parts.join(', ')}`;
+}
+
+// Combat losses from turnEvents (already on the doc), labelled with the
+// unit's owner. A loss outside Conduct Combat keeps that phase. Quiet
+// ping lines are not log rows.
 export function lossSectionsForLog(entries, gameState) {
   const seen = new Set((Array.isArray(entries) ? entries : []).map((entry) => logText(entry?.data?.message)));
-  const sections = Array.isArray(gameState?.matchLog) ? gameState.matchLog : [];
-  return sections.map((section) => {
-    const lines = (section?.lines || [])
-      .map((line) => logText(line))
-      .filter((line) => line && !LOG_QUIET_LINES.has(line) && !seen.has(line));
-    return {
-      round: Math.max(1, Number(section?.round) || 1),
-      playerId: logText(section?.playerId),
-      playerName: logText(section?.playerName || section?.playerId) || 'Seat',
-      lines,
-    };
-  }).filter((section) => section.lines.length);
+  const localAirRounds = new Set((Array.isArray(entries) ? entries : [])
+    .filter((entry) => entry?.type === 'air-destroyed')
+    .map((entry) => Math.max(1, Number(entry.round) || 1)));
+  const facts = ownerLossFacts(gameState?.turnEvents, { players: gameState?.players || [] });
+  const groups = new Map();
+  for (const fact of facts) {
+    if (fact.phase !== 'Conduct Combat' && localAirRounds.has(fact.round)) continue;
+    const line = formatLogLossLine(fact.ownerName, fact.types, fact.place);
+    if (!line || LOG_QUIET_LINES.has(line) || seen.has(line)) continue;
+    const key = `${fact.round}:${fact.turnOwnerId || fact.ownerId}:${fact.phase}`;
+    let group = groups.get(key);
+    if (!group) {
+      const playerId = fact.turnOwnerId || fact.ownerId;
+      group = {
+        round: fact.round,
+        playerId,
+        playerName: logText(
+          (gameState?.players || []).find((player) => player?.id === playerId)?.name || playerId,
+        ) || 'Seat',
+        phase: fact.phase,
+        lines: [],
+      };
+      groups.set(key, group);
+    }
+    group.lines.push(line);
+  }
+  return [...groups.values()].filter((section) => section.lines.length);
 }
 
 function isMobilizeTitle(title) {
   return /mobilize/i.test(String(title || ''));
+}
+
+function isPurchaseTitle(title) {
+  return /^purchase/i.test(String(title || ''));
+}
+
+// One Purchase phase, ahead of Mobilize. Lines already filed under a
+// purchase header move with it. An empty header is dropped.
+function withPurchase(turn) {
+  const kept = [];
+  const bought = [];
+  for (const phase of turn.phases) {
+    const stay = [];
+    for (const entry of phase.entries) {
+      if (entry?.type === 'purchase') bought.push(entry);
+      else stay.push(entry);
+    }
+    if (!stay.length) continue;
+    if (isPurchaseTitle(phase.title) && !stay.length) continue;
+    kept.push({ ...phase, entries: stay });
+  }
+  if (!bought.length) return kept;
+  const phase = {
+    key: `${turn.key}:Purchase`,
+    title: 'Purchase',
+    entries: bought,
+  };
+  const mobilize = kept.findIndex((item) => isMobilizeTitle(item.title));
+  if (mobilize >= 0) kept.splice(mobilize, 0, phase);
+  else kept.unshift(phase);
+  return kept;
 }
 
 function isNonCombatTitle(title) {
@@ -447,19 +526,32 @@ export function buildLogDisclosure(entries, lossSections = []) {
       round: section.round,
       player: { id: section.playerId, name: section.playerName },
     });
-    turn.phases.push({
-      key: `${turn.key}:Losses`,
-      title: 'Losses',
-      entries: section.lines.map((line) => ({
+    const title = logText(section.phase) || 'Conduct Combat';
+    let phaseRow = turn.phases.find((item) => item.title === title);
+    if (!phaseRow) {
+      phaseRow = {
+        key: `${turn.key}:${title}`,
+        title,
+        entries: [],
+      };
+      const combatMove = turn.phases.findIndex((item) => /combat movement/i.test(item.title));
+      if (title === 'Conduct Combat' && combatMove >= 0) turn.phases.splice(combatMove + 1, 0, phaseRow);
+      else turn.phases.push(phaseRow);
+    }
+    for (const line of section.lines) {
+      phaseRow.entries.push({
         type: 'synced',
         timestamp: null,
         data: { message: line },
-      })),
-    });
+      });
+    }
   }
 
   for (const round of rounds) {
-    for (const turn of round.turns) turn.phases = withMobilize(turn);
+    for (const turn of round.turns) {
+      turn.phases = withMobilize(turn);
+      turn.phases = withPurchase(turn);
+    }
   }
   rounds.sort((a, b) => a.round - b.round);
   return rounds;
@@ -574,6 +666,8 @@ export class ActionLog {
     this._bindUnloadFlush();
     if (gameState) {
       gameState.onNcmAirDestroyed = (rows, copy) => this.logAirDestroyed(rows, copy);
+      gameState.onPurchasesChanged = () => this.syncPurchaseLine();
+      gameState.onPurchasesCommitted = () => this.commitPurchaseLine();
     }
     // Note: Visual rendering is handled by PlayerPanel
   }
@@ -592,8 +686,92 @@ export class ActionLog {
     this._push(type, data);
   }
 
+  _purchaseEntry(playerId, round) {
+    const who = logText(playerId);
+    const turn = Math.max(1, Number(round) || 1);
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      const entry = this.entries[i];
+      if (entry?.type !== 'purchase') continue;
+      const entryRound = Math.max(1, Number(entry.round) || 1);
+      if (entryRound !== turn) continue;
+      const entryOwner = entry.player?.id || entry.playerId || '';
+      if (who && entryOwner && entryOwner !== who) continue;
+      return entry;
+    }
+    return null;
+  }
+
+  // One purchase line per player per round. Undo rewrites it. Leaving
+  // Purchase freezes it so Mobilize does not erase the line.
+  _replacePurchase(data, player) {
+    const gs = this.gameState;
+    const who = player || data?.player || gs?.currentPlayer;
+    const round = Math.max(1, Number(gs?.round || data?.round) || 1);
+    const units = Array.isArray(data?.units) ? data.units : [];
+    const message = logText(data?.message) || formatPurchaseLine(who?.name, units);
+    const existing = this._purchaseEntry(who?.id, round);
+    if (!message) {
+      if (existing && !existing.data?.frozen) {
+        this.entries = this.entries.filter((entry) => entry !== existing);
+        this._schedulePersist();
+      }
+      return;
+    }
+    if (existing) {
+      existing.data = {
+        ...(existing.data || {}),
+        message,
+        units,
+        frozen: existing.data?.frozen === true || data?.frozen === true,
+      };
+      this._schedulePersist();
+      return;
+    }
+    this._push('purchase', {
+      message,
+      units,
+      frozen: data?.frozen === true,
+      color: who?.color,
+    });
+  }
+
+  syncPurchaseLine() {
+    const gs = this.gameState;
+    const player = gs?.currentPlayer;
+    if (!gs || !player) return;
+    const rows = (gs.pendingPurchases || []).filter((row) => row?.owner === player.id && (Number(row.quantity) || 0) > 0);
+    if (gs.turnPhase === 'purchase') {
+      this._replacePurchase({
+        message: formatPurchaseLine(player.name, rows),
+        units: rows,
+        player,
+      });
+      return;
+    }
+    const existing = this._purchaseEntry(player.id, gs.round);
+    if (existing?.data?.frozen) return;
+    if (!rows.length) return;
+    this._replacePurchase({
+      message: formatPurchaseLine(player.name, rows),
+      units: rows,
+      player,
+      frozen: true,
+    });
+  }
+
+  commitPurchaseLine() {
+    this.syncPurchaseLine();
+    const gs = this.gameState;
+    const entry = this._purchaseEntry(gs?.currentPlayer?.id, gs?.round);
+    if (entry?.data) entry.data.frozen = true;
+  }
+
   // Log a game action
   log(type, data) {
+    if (type === 'purchase') {
+      this._replacePurchase(data);
+      return;
+    }
     this._push(type, data);
 
     // Cloud fan-out for UI-only actions (phase/move/combat already emit from gameState).

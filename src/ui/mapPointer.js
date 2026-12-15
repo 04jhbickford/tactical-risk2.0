@@ -26,6 +26,14 @@ export function selectionIncludesHitUnit(selectedUnits, unitHit) {
   });
 }
 
+// The stack's own territory. A unit icon can sit on top of a sea polygon
+// (Persia's tanks over the Red Sea Zone). The gesture source is the unit.
+export function unitGestureSource(territoryByName, unitHit) {
+  const name = unitHit?.territory;
+  if (!name || !territoryByName) return null;
+  return territoryByName[name] || null;
+}
+
 export function pointerStartsUnitDrag({
   button = 0,
   turnPhase = null,

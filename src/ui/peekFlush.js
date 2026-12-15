@@ -9,13 +9,17 @@ export function shouldFlushPeekOnPhaseOrSeatChange({
   nextTurnPhase = null,
   prevSeatId = null,
   nextSeatId = null,
+  prevRound = null,
+  nextRound = null,
 } = {}) {
-  if (prevPhase == null && prevTurnPhase == null && prevSeatId == null) {
+  if (prevPhase == null && prevTurnPhase == null && prevSeatId == null && prevRound == null) {
     return false;
   }
+  const roundChanged = prevRound != null && nextRound != null && prevRound !== nextRound;
   return prevPhase !== nextPhase
     || prevTurnPhase !== nextTurnPhase
-    || prevSeatId !== nextSeatId;
+    || prevSeatId !== nextSeatId
+    || roundChanged;
 }
 
 export const LOOKS_BROKEN_CONFIRM_COPY = 'That Confirm no longer applies — tap a land.';

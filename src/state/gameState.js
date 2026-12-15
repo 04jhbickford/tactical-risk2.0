@@ -2831,6 +2831,7 @@ export class GameState {
     }
 
     this._notify();
+    this._notePurchasesChanged();
     this._emitLedger('purchase', {
       territory: territory || null,
       playerId: player.id,
@@ -2871,6 +2872,7 @@ export class GameState {
     }
 
     this._notify();
+    this._notePurchasesChanged();
     this._emitLedger('purchase', {
       playerId: player.id,
       ipcBefore,
@@ -2916,11 +2918,16 @@ export class GameState {
 
     this.pendingPurchases = this.pendingPurchases.filter(p => p.owner !== player.id);
     this._notify();
+    this._notePurchasesChanged();
     this._emitLedger('purchase', {
       playerId: player.id,
       ipcBefore,
       payload: { action: 'clearPurchases' },
     });
+  }
+
+  _notePurchasesChanged() {
+    try { this.onPurchasesChanged?.(); } catch { /* the log must not block a buy */ }
   }
 
   // Mobilize a single pending unit to a territory (MOBILIZE phase)
@@ -2992,6 +2999,7 @@ export class GameState {
         cost,
         sourceFactory: resolved.factory,
       });
+      this._notePurchasesChanged();
       this._notify();
       return { success: true, sourceFactory: resolved.factory };
     } else if (unitDef.isAir && this.territoryByName[territoryName]?.isWater) {
@@ -3052,6 +3060,7 @@ export class GameState {
         onCarrier: true,
         sourceFactory: resolved.factory,
       });
+      this._notePurchasesChanged();
       this._notify();
       return { success: true };
     } else if (unitDef.isBuilding) {
@@ -3124,6 +3133,7 @@ export class GameState {
       cost,
     });
 
+    this._notePurchasesChanged();
     this._notify();
     return { success: true };
   }
@@ -3770,6 +3780,9 @@ export class GameState {
 
     let currentIndex = TURN_PHASE_ORDER.indexOf(this.turnPhase);
     const leavingPhase = this.turnPhase;
+    if (leavingPhase === TURN_PHASES.PURCHASE) {
+      try { this.onPurchasesCommitted?.(); } catch { /* the log must not block the phase */ }
+    }
 
     // Fail-closed: named post-combat landings apply on any advance
     // (COMBAT→NCM and leftover NCM overlay → mobilize).
@@ -9114,6 +9127,7 @@ export class GameState {
   }
 
   _notify() {
+    this._destEpoch = (this._destEpoch || 0) + 1;
     if (this._notifyPauseDepth > 0) return;
     // Every board change persists. Remote apply sets _suppressPersist so a
     // snapshot echo cannot bump actionSeq and then refuse the next snapshot.
@@ -9270,13 +9284,18 @@ export class GameState {
     this._suppressPersist = true;
     try {
       this._loadFromJSONBody(data);
+      try { this.onPurchasesChanged?.(); } catch { /* the log must not block a load */ }
     } finally {
       this._suppressPersist = false;
     }
   }
 
   _loadFromJSONBody(data) {
+    this._destEpoch = (this._destEpoch || 0) + 1;
+    this._destCache = null;
     const prevPlayerId = this.currentPlayer?.id;
+    const prevRound = this.round;
+    const prevTurnPhase = this.turnPhase;
     const prevPlacedThisRound = this.unitsPlacedThisRound || 0;
     const prevPlacementRound = this.placementRound || 0;
     const prevActionSeq = Number(this.actionSeq) || 0;
@@ -9442,6 +9461,20 @@ export class GameState {
     }));
     this.actionSeq = Number(data.actionSeq) || 0;
     this.uiGesture = data.uiGesture || null;
+    const seatChanged = prevPlayerId != null && (
+      this.currentPlayer?.id !== prevPlayerId || this.round !== prevRound
+    );
+    if (seatChanged || (this.uiGesture && (
+      this.uiGesture.playerId !== this.currentPlayer?.id
+      || this.uiGesture.turnPhase !== this.turnPhase
+    ))) {
+      this.uiGesture = null;
+    }
+    this._movementEpoch = `${this.round}:${this.currentPlayer?.id || ''}:${this.turnPhase}`;
+    this._movementEpochChanged = prevPlayerId != null && (
+      this._movementEpoch !== `${prevRound}:${prevPlayerId}:${prevTurnPhase}`
+    );
+    if (this._movementEpochChanged) this._moveRefusalKeys = new Set();
     this.uiGestureActive = !!(
       this.uiGesture?.active
       || (this.uiGesture?.selectedUnits && Object.values(this.uiGesture.selectedUnits).some((n) => Number(n) > 0))

@@ -76,7 +76,7 @@ function germanLine(gs) {
   return formatRecipientLossSummary(gs.turnEvents, { recipientId: 'Germans', players: gs.players });
 }
 
-const SORTED = '-2x Infantry, 1x Carrier, 1x Fighter, 1x Transport lost Red Sea - British Easy AI';
+const SORTED = '-2x Infantry, 1x Carrier, 1x Fighter, 1x Transport lost Red Sea';
 
 {
   const gs = makeGs();
@@ -146,7 +146,7 @@ const SORTED = '-2x Infantry, 1x Carrier, 1x Fighter, 1x Transport lost Red Sea 
     result = gs.resolveCombat('Red Sea', unitDefs);
   } while (result && !result.resolved && ++guard < 20);
   const line = germanLine(gs);
-  check('sea battle with no cargo lists only the hull', line.split('\n')[0] === '-1x Destroyer lost Red Sea - British Easy AI', line);
+  check('sea battle with no cargo lists only the hull', line.split('\n')[0] === '-1x Destroyer lost Red Sea', line);
   const defenderLosses = gs.turnEvents.filter((ev) => ev.type === 'combat' && ev.defenderId === 'Germans')
     .flatMap((ev) => Object.keys(ev.defenderLosses || {}));
   check('no-cargo battle adds no carried types', defenderLosses.length === 1 && defenderLosses[0] === 'destroyer', defenderLosses);
@@ -171,7 +171,7 @@ const SORTED = '-2x Infantry, 1x Carrier, 1x Fighter, 1x Transport lost Red Sea 
   } while (result && !result.resolved && ++guard < 20);
   const allied = formatRecipientLossSummary(gs.turnEvents, { recipientId: 'Americans', players: gs.players });
   const german = germanLine(gs);
-  check('allied fighter is listed for its own owner', allied.split('\n')[0] === '-1x Fighter lost Red Sea - British Easy AI', allied);
+  check('allied fighter is listed for its own owner', allied.split('\n')[0] === '-1x Fighter lost Red Sea', allied);
   check('carrier owner line does not take the allied fighter', !german.includes('Fighter'), german);
 }
 

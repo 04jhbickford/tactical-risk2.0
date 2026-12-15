@@ -153,7 +153,7 @@ check('standard army quantities are unchanged before placement math', standardQt
   check('old save loads today\'s options', JSON.stringify(loaded.gameOptions) === JSON.stringify(normalizeGameOptions(null)));
   check('old save still uses 6 units a round', loaded.getUnitsPerRoundLimit() === 6);
   check('old save keeps Alaska–Soviet Far East', loaded.hasLandBridge('Alaska', 'Soviet Far East') === true);
-  check('land bridge table is still 16', LAND_BRIDGES.length === 16);
+  check('land bridge table is still 17', LAND_BRIDGES.length === 17);
   const player = loaded.currentPlayer;
   const land = loaded.getPlayerTerritories(player.id).find((name) => !loaded.territoryByName[name]?.isWater);
   let played = false;

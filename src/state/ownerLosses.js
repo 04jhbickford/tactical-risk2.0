@@ -1,0 +1,227 @@
+// One loss reading for the Discord turn ping and the in-game Log.
+// Facts come from turnEvents already on the game. The ping lists only the
+// recipient's own units and territories. The log names every owner.
+
+import { formatUnitName } from '../utils/unitNames.js';
+
+const UNIT_LINE_ORDER = [
+  'infantry',
+  'garrison',
+  'mechanizedInfantry',
+  'artillery',
+  'armour',
+  'tank',
+  'carrier',
+  'fighter',
+  'tacticalBomber',
+  'bomber',
+  'battleship',
+  'cruiser',
+  'destroyer',
+  'submarine',
+  'transport',
+  'transportPlane',
+  'aaGun',
+  'factory',
+];
+
+export const NO_UNITS_LINE = '-No units lost';
+export const NO_TERRITORIES_LINE = '-No territories lost';
+
+function clean(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function unitOrder(type) {
+  const idx = UNIT_LINE_ORDER.indexOf(type);
+  return idx === -1 ? UNIT_LINE_ORDER.length : idx;
+}
+
+function pluralUnit(name, n) {
+  if (!name) return '';
+  if (n === 1) return name;
+  if (name === 'Infantry' || name === 'Artillery') return name;
+  if (/s$/i.test(name)) return name;
+  return `${name}s`;
+}
+
+function addTypes(bucket, raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+  for (const [type, value] of Object.entries(raw)) {
+    const n = Number(value) || 0;
+    if (!type || n <= 0) continue;
+    bucket[type] = (bucket[type] || 0) + n;
+  }
+}
+
+export function formatUnitCountList(types, { marked = true } = {}) {
+  const rows = Object.entries(types || {})
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => unitOrder(a[0]) - unitOrder(b[0]) || a[0].localeCompare(b[0]));
+  return rows.map(([type, n]) => {
+    const word = pluralUnit(formatUnitName(type), n);
+    return marked ? `${n}x ${word}` : `${n} ${word}`;
+  }).join(', ');
+}
+
+function playerName(players, id) {
+  const key = clean(id);
+  const row = (players || []).find((player) => player && (
+    clean(player.id) === key || clean(player.oderId) === key
+  ));
+  return clean(row?.name || row?.displayName) || key;
+}
+
+// Combat rows, plus aircraft lost outside combat. Each fact names the owner
+// of the units, the place, and the turn the loss was recorded on.
+export function ownerLossFacts(events, { players = [] } = {}) {
+  const rows = Array.isArray(events)
+    ? events.filter((ev) => ev && typeof ev === 'object' && ev.undone !== true)
+    : [];
+  const facts = [];
+  const index = new Map();
+  const push = (fact) => {
+    const key = [
+      fact.round,
+      fact.turnOwnerId,
+      fact.ownerId,
+      fact.place,
+      fact.phase,
+    ].join('\n');
+    let group = index.get(key);
+    if (!group) {
+      group = { ...fact, types: {} };
+      index.set(key, group);
+      facts.push(group);
+    }
+    addTypes(group.types, fact.types);
+  };
+
+  const captureByPlace = new Map();
+  for (const ev of rows) {
+    if (ev.type !== 'territory_captured') continue;
+    const territory = clean(ev.territory);
+    if (!territory) continue;
+    captureByPlace.set(territory, {
+      takerId: clean(ev.toPlayer) || clean(ev.playerId),
+      fromId: clean(ev.fromPlayer),
+    });
+  }
+
+  for (const ev of rows) {
+    if (ev.type === 'air_destroyed') {
+      const ownerId = clean(ev.playerId);
+      const round = Math.max(1, Number(ev.round) || 1);
+      const turnOwnerId = clean(ev.turnOwnerId) || ownerId;
+      for (const row of ev.units || []) {
+        const place = clean(row?.territory);
+        const type = clean(row?.type);
+        const qty = Number(row?.quantity) || 0;
+        const owner = clean(row?.owner) || ownerId;
+        if (!place || !type || qty <= 0 || !owner) continue;
+        push({
+          round,
+          turnOwnerId,
+          ownerId: owner,
+          ownerName: playerName(players, owner),
+          place,
+          phase: 'Non-Combat Movement',
+          types: { [type]: qty },
+        });
+      }
+      continue;
+    }
+    if (ev.type !== 'combat') continue;
+    const place = clean(ev.territory);
+    if (!place) continue;
+    const round = Math.max(1, Number(ev.round) || 1);
+    const capture = captureByPlace.get(place);
+    const attackerId = clean(ev.attackerId) || clean(ev.playerId) || capture?.takerId || '';
+    const defenderId = clean(ev.defenderId) || capture?.fromId || '';
+    const turnOwnerId = clean(ev.turnOwnerId) || attackerId;
+    if (attackerId) {
+      push({
+        round,
+        turnOwnerId,
+        ownerId: attackerId,
+        ownerName: playerName(players, attackerId),
+        place,
+        phase: 'Conduct Combat',
+        types: ev.attackerLosses,
+      });
+    }
+    if (defenderId) {
+      push({
+        round,
+        turnOwnerId,
+        ownerId: defenderId,
+        ownerName: playerName(players, defenderId),
+        place,
+        phase: 'Conduct Combat',
+        types: ev.defenderLosses,
+      });
+    }
+  }
+  return facts.filter((fact) => formatUnitCountList(fact.types));
+}
+
+export function territoriesLostBy(events, recipientId) {
+  const id = clean(recipientId);
+  const rows = Array.isArray(events) ? events : [];
+  const out = [];
+  const seen = new Set();
+  for (const ev of rows) {
+    if (!ev || ev.undone === true || ev.type !== 'territory_captured') continue;
+    if (!id || clean(ev.fromPlayer) !== id) continue;
+    const name = clean(ev.territory);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push({
+      territory: name,
+      takerId: clean(ev.toPlayer) || clean(ev.playerId),
+    });
+  }
+  return out;
+}
+
+// Ping: the recipient is the owner, so the line does not repeat their name.
+export function formatPingUnitLine(types, place) {
+  const counts = formatUnitCountList(types, { marked: true });
+  if (!counts) return '';
+  const where = clean(place);
+  return where ? `-${counts} lost ${where}` : `-${counts} lost`;
+}
+
+export function formatPingTerritoryLine(territory, takerName) {
+  const name = clean(territory);
+  if (!name) return '';
+  const who = clean(takerName);
+  return who ? `-${name} lost to ${who}` : `-${name} lost`;
+}
+
+// Log: the owner is in the sentence. "DNE lost 1 Bomber - West Mediterranean Sea Zone".
+export function formatLogLossLine(ownerName, types, place) {
+  const counts = formatUnitCountList(types, { marked: false });
+  if (!counts) return '';
+  const who = clean(ownerName) || 'Player';
+  const where = clean(place);
+  return where ? `${who} lost ${counts} - ${where}` : `${who} lost ${counts}`;
+}
+
+export function formatPingOwnLossSummary(events, {
+  recipientId = '',
+  players = [],
+  takerName = null,
+} = {}) {
+  const id = clean(recipientId);
+  const facts = ownerLossFacts(events, { players }).filter((fact) => !id || fact.ownerId === id);
+  const unitLines = facts.map((fact) => formatPingUnitLine(fact.types, fact.place)).filter(Boolean);
+  const territoryLines = territoriesLostBy(events, id).map((row) => formatPingTerritoryLine(
+    row.territory,
+    typeof takerName === 'function' ? takerName(row.takerId) : '',
+  )).filter(Boolean);
+  return [
+    ...(unitLines.length ? unitLines : [NO_UNITS_LINE]),
+    ...(territoryLines.length ? territoryLines : [NO_TERRITORIES_LINE]),
+  ].join('\n');
+}

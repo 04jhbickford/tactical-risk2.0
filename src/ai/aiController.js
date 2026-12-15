@@ -190,20 +190,28 @@ export class AIController {
   }
 
   setGameState(gameState) {
-    // Unsubscribe from old game state
+    // Unsubscribe from old game state and drop a check that would read
+    // isMultiplayer after Resign nulls the live state.
     if (this._unsubscribe) {
       this._unsubscribe();
+      this._unsubscribe = null;
+    }
+    if (this._checkTimeout) {
+      clearTimeout(this._checkTimeout);
+      this._checkTimeout = null;
     }
 
     this.gameState = gameState;
+    if (!gameState) {
+      this.aiPlayers = {};
+      return;
+    }
     this._initAIPlayers();
 
     // Subscribe to game state changes to auto-trigger AI
-    if (gameState) {
-      this._unsubscribe = gameState.subscribe(() => {
-        this._scheduleAICheck();
-      });
-    }
+    this._unsubscribe = gameState.subscribe(() => {
+      this._scheduleAICheck();
+    });
   }
 
   // Schedule an AI check with debouncing

@@ -217,7 +217,7 @@ console.log('=== 9.20.26.04 single green Done ===');
     !/data-action="finish-placement"/.test(sidebar));
   const movement = readFileSync(new URL('../src/ui/movementUI.js', import.meta.url), 'utf8');
   check('Classic movementUI uses shared Select All / dests',
-    movement.includes('maxMoveSelection') && movement.includes('combatMoveReachableDests'));
+    movement.includes('maxMoveSelection') && movement.includes('sharedMoveDestinations'));
   const undo = readFileSync(new URL('../src/state/undoPolicy.js', import.meta.url), 'utf8');
   check('undoPolicy allows air-land undo during COMBAT',
     undo.includes('canUndoAirLanding') && undo.includes('undo-air-landing'));

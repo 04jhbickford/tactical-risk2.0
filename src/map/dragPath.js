@@ -6,6 +6,7 @@
 
 import { combatAirReturnRange } from '../state/airLanding.js';
 import { landBlitzOptions } from '../state/mechanizedInfantry.js';
+import { sharedMoveDestinations } from '../state/combatMoveEligibility.js';
 
 export const DRAG_PATH_YELLOW = '#ffeb3b';
 export const DRAG_PATH_OUTLINE = '#000000';
@@ -173,6 +174,10 @@ export function dragMovementRoute(gameState, {
     }
     return null;
   }
+  const allowed = new Set(sharedMoveDestinations(
+    gameState, from, selection, unitDefs,
+  ).map((row) => row.name));
+  if (!allowed.has(to)) return null;
   if (groups.land.length) {
     const route = landRoute(gameState, from, to, playerId, isCombatMove, groups.land);
     if (route) return route;
@@ -197,6 +202,7 @@ export function dragMovementRoute(gameState, {
       if (route) return route;
     }
   }
+  if (allowed.has(to)) return { names: [from, to], distance: 1, kind: 'rules' };
   return null;
 }
 

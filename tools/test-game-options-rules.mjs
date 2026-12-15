@@ -149,7 +149,7 @@ check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
   check('O7 off: Alaska–Soviet Far East is not a land bridge', off.hasLandBridge('Alaska', 'Soviet Far East') === false);
   check('O7 off: getConnections drops the bridge', !off.getConnections('Alaska').includes('Soviet Far East'));
   check('O7 off still keeps the real land neighbor', off.getConnections('Alaska').includes('West Canada'));
-  check('O7 on still has all 16 bridge pairs available', on.activeLandBridges().length === 16);
+  check('O7 on still has all 17 bridge pairs available', on.activeLandBridges().length === 17);
   check('O7 off pathing list is empty', off.activeLandBridges().length === 0);
 }
 

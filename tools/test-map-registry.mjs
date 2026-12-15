@@ -62,9 +62,9 @@ check('classic tiles stay eager png',
   && classic.tiles.format === 'png' && classic.tiles.lazy === false
   && classic.tiles.reliefPhone === true
   && classic.tiles.baseDir === '../map/baseTiles');
-check('classic victory mode and 16 bridges',
-  classic.victoryMode === 'classic' && classic.landBridges.length === 16
-  && LAND_BRIDGES.length === 16 && classic.landBridges === LAND_BRIDGES);
+check('classic victory mode and 17 bridges',
+  classic.victoryMode === 'classic' && classic.landBridges.length === 17
+  && LAND_BRIDGES.length === 17 && classic.landBridges === LAND_BRIDGES);
 check('nation table still names Germany and the UK',
   classic.nationNames.germans.name === 'Germany'
   && classic.nationNames.british.name === 'UK');

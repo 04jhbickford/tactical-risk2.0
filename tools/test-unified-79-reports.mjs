@@ -317,8 +317,8 @@ console.log('=== 4 turn ping lists losses since the last turn started ===');
   const ping = posts[0] || '';
   check('own-turn unit losses and later territory losses are both listed',
     ping.includes('-2x Infantry lost Poland')
-      && ping.includes('-France Lost')
-      && ping.includes('-1x Infantry lost Poland'),
+      && ping.includes('-France lost to')
+      && !ping.includes('-1x Infantry lost Poland'),
     ping);
   check('player-entered text is escaped and the link remains',
     !ping.includes('@everyone') && !ping.includes('<script') && !ping.includes('<b')

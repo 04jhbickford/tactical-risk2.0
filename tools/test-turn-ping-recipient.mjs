@@ -169,20 +169,14 @@ check('Bastion header is his name and Russia',
 check('Bastion losses accumulate across UK and USA turns', bastion === [
   '<@261711980526567428>',
   'Bastion - Russia Initial Deployment Phase',
-  '-1x Infantry lost Caucasus - British Easy AI',
-  '-4x Infantry lost Caucasus - Bastion Russia',
-  '-3x Infantry lost Ukraine - American Easy AI',
-  '-1x Infantry lost France - Robfox007 Germany',
-  '-2x Infantry lost France - British Easy AI',
-  '-1x Tank lost Poland - Japanese Easy AI',
-  '-Caucasus Lost - British Easy AI',
-  '-Ukraine Lost - American Easy AI',
-  '-France Lost - British Easy AI',
-  '-Poland Lost - Japanese Easy AI',
+  '-1x Infantry lost Caucasus',
+  '-3x Infantry lost Ukraine',
+  '-Caucasus lost to British Easy AI',
+  '-Ukraine lost to American Easy AI',
   'https://tactical-risk20.vercel.app/?code=TXVKJB',
 ].join('\n'));
-check('Bastion summary includes AI land losses he was not in',
-  bastion.includes('France') && bastion.includes('Poland'));
+check('Bastion summary does not list AI land losses he was not in',
+  !bastion.includes('France') && !bastion.includes('Poland'));
 
 gs.phase = 'playing';
 seat(players[0], 0, 2);
@@ -191,23 +185,17 @@ const robLines = rob.split('\n');
 check('Rob is mentioned', robLines[0] === '<@600101834727620620>');
 check('Rob header names Germany, not the AI who just moved',
   robLines[1] === 'Robfox007 - Germany Develop Tech Phase');
-check('Rob losses accumulate across UK and Japan', rob === [
+check('Rob losses are only the units and territories Germany lost', rob === [
   '<@600101834727620620>',
   'Robfox007 - Germany Develop Tech Phase',
-  '-2x Infantry lost France - British Easy AI',
-  '-1x Infantry lost France - Robfox007 Germany',
-  '-1x Tank lost Poland - Japanese Easy AI',
-  '-4x Infantry lost Caucasus - Bastion Russia',
-  '-1x Infantry lost Caucasus - British Easy AI',
-  '-3x Infantry lost Ukraine - American Easy AI',
-  '-France Lost - British Easy AI',
-  '-Poland Lost - Japanese Easy AI',
-  '-Caucasus Lost - British Easy AI',
-  '-Ukraine Lost - American Easy AI',
+  '-2x Infantry lost France',
+  '-1x Tank lost Poland',
+  '-France lost to British Easy AI',
+  '-Poland lost to Japanese Easy AI',
   'https://tactical-risk20.vercel.app/?code=TXVKJB',
 ].join('\n'));
-check('Rob summary includes AI land losses on the Russian front',
-  rob.includes('Ukraine') && rob.includes('Caucasus'));
+check('Rob summary does not list the Russian front',
+  !rob.includes('Ukraine') && !rob.includes('Caucasus'));
 check('no ping header is an AI seat',
   posts.every((content) => !(content.split('\n')[1] || '').includes('Easy AI')));
 
@@ -257,21 +245,15 @@ const bothSides = [
     defenderLosses: { infantry: 1 },
   },
 ];
-check('a fight the recipient attacked lists both sides',
+check('a fight the recipient attacked lists only that seat\'s units',
   formatRecipientLossSummary(bothSides, { recipientId: 'Germans', players }) === [
-    '-2x Infantry lost Poland - Bastion Russia',
-    '-3x Tanks lost Poland - Robfox007 Germany',
-    '-1x Infantry lost France - American Easy AI',
-    '-1x Infantry lost France - British Easy AI',
+    '-2x Infantry lost Poland',
     '-No territories lost',
   ].join('\n'));
-check('a fight the recipient defended lists both sides',
+check('a fight the recipient defended lists only that seat\'s units and the land they lost',
   formatRecipientLossSummary(bothSides, { recipientId: 'Russians', players }) === [
-    '-3x Tanks lost Poland - Robfox007 Germany',
-    '-2x Infantry lost Poland - Bastion Russia',
-    '-1x Infantry lost France - American Easy AI',
-    '-1x Infantry lost France - British Easy AI',
-    '-Poland Lost - Robfox007 Germany',
+    '-3x Tanks lost Poland',
+    '-Poland lost to Robfox007 Germany',
   ].join('\n'));
 
 const require = createRequire(import.meta.url);

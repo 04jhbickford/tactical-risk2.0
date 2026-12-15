@@ -133,9 +133,13 @@ import {
   decomposeMoveSelection,
   legalMoveForDestination,
   maxMoveSelection,
+  moveRefusalSentence,
   moveSelectionProfile,
   moveUnitKey,
+  noteMoveRefused,
   seaZoneHasEnemyForAirAttack,
+  sharedMoveDestinations,
+  territoryHasMovableUnits,
 } from '../state/combatMoveEligibility.js';
 import { combatAirReturnRange, hasLegalAirLandingFrom, wasFriendlyAtTurnStart } from '../state/airLanding.js';
 import {
@@ -1711,10 +1715,45 @@ export class PlayerPanel {
 
   // One path for phase / seat change: wipe peek names, inspect dest,
   // and an illegal Confirm so leftover tray verbs cannot stick.
+  litMoveDestinations() {
+    return this._litMoveRows || [];
+  }
+
+  refuseMove(toName = '') {
+    const target = String(toName || '').trim();
+    this.moveRefusalTarget = target;
+    this.moveRefusal = moveRefusalSentence(
+      this.selectedTerritory?.name,
+      this.moveSelectedUnits,
+      this.unitDefs,
+      target,
+    );
+    this._moveRefusalKey = `${this.selectedTerritory?.name || ''}|${JSON.stringify(this.moveSelectedUnits || {})}`;
+    this._scheduleRender();
+  }
+
+  resetMovementUi() {
+    this.moveSelectedUnits = {};
+    this.movePendingDest = null;
+    this.selectedUnitType = null;
+    this.moveRefusal = '';
+    this.moveRefusalTarget = '';
+    this._moveRefusalKey = '';
+    this._litMoveRows = [];
+    this._litMoveSig = '';
+    this._plot = null;
+    this._plotBusy = false;
+    this._plotRetarget = false;
+    this._gestureRestored = false;
+    this.clearAirLanding();
+    this._scheduleRender();
+  }
+
   flushPeekForPhaseOrSeat({
     phase = null,
     turnPhase = null,
     seatId = null,
+    round = null,
     capitalPeekStillLegal = false,
   } = {}) {
     const should = shouldFlushPeekOnPhaseOrSeatChange({
@@ -1724,10 +1763,20 @@ export class PlayerPanel {
       nextTurnPhase: turnPhase,
       prevSeatId: this._lastRenderedPlayerId,
       nextSeatId: seatId,
+      prevRound: this._peekRound,
+      nextRound: round,
     });
+    if (round != null) this._peekRound = round;
     if (!should) return null;
     this.movePendingDest = null;
     this.moveSelectedUnits = {};
+    this.selectedUnitType = null;
+    this.moveRefusal = '';
+    this._plot = null;
+    this._plotBusy = false;
+    this._plotRetarget = false;
+    this._gestureRestored = false;
+    this.clearAirLanding();
     const flushed = flushPeekState({
       hadCapitalPeekName: !!this._phoneCapitalLandName,
       capitalPeekStillLegal,
@@ -2012,6 +2061,7 @@ export class PlayerPanel {
       phase,
       turnPhase,
       seatId: player.id,
+      round: this.gameState.round,
       capitalPeekStillLegal: false,
     });
     if (this._lastRenderedPlayerId && this._lastRenderedPlayerId !== player.id) {
@@ -2020,6 +2070,7 @@ export class PlayerPanel {
     this._lastRenderedPlayerId = player.id;
     this._peekPhase = phase;
     this._peekTurnPhase = turnPhase;
+    this._peekRound = this.gameState.round;
     this._publishMoveGesture();
     if (flushedPeek) {
       this.selectedTerritory = null;
@@ -3430,7 +3481,7 @@ export class PlayerPanel {
       case 'attack': return `Attacking ${data.to}`;
       case 'combat-summary': return `⚔️ ${data.territory}: ${data.winner} wins`;
       case 'capture': return `🏴 Captured ${data.territory}`;
-      case 'purchase': return `🛒 Purchased units`;
+      case 'purchase': return data.message || 'Purchased units';
       case 'capital': return `🏛️ Capital: ${data.territory}`;
       case 'income': return `💰 +${data.amount} IPCs`;
       case 'tech': return data.tech ? `🔬 ${data.tech}` : 'Research failed';
@@ -4114,11 +4165,19 @@ export class PlayerPanel {
     } else if (phase === GAME_PHASES.PLAYING
       && (turnPhase === TURN_PHASES.COMBAT_MOVE || turnPhase === TURN_PHASES.NON_COMBAT_MOVE)) {
       const selectedSummary = this._moveSelectionSummary(player);
-      pairHint = resolvePhonePeekHint(phase, turnPhase, this.selectedUnitType, {
-        territoryName: pairLand,
-        destName: this.movePendingDest || '',
-        selectedSummary,
-      });
+      const refusalKey = `${this.selectedTerritory?.name || ''}|${JSON.stringify(this.moveSelectedUnits || {})}`;
+      if (this._moveRefusalKey !== refusalKey) {
+        this._moveRefusalKey = refusalKey;
+        this.moveRefusal = '';
+        this.moveRefusalTarget = '';
+      }
+      pairHint = this.moveRefusal
+        ? ''
+        : resolvePhonePeekHint(phase, turnPhase, this.selectedUnitType, {
+          territoryName: pairLand,
+          destName: this.movePendingDest || '',
+          selectedSummary,
+        });
       const from = this._phoneDeployDest();
       const movable = from ? this._getMovableUnits(from, player) : [];
       const seen = new Set();
@@ -4183,8 +4242,14 @@ export class PlayerPanel {
       </div>`;
     }
 
-    if (!chips && !pairHint && !phonePlotOffer) return '';
-    const hint = pairHint ? `<div class="phone-peek-pair-hint">${pairHint}</div>` : '';
+    const refusalLine = this.moveRefusal
+      && (turnPhase === TURN_PHASES.COMBAT_MOVE || turnPhase === TURN_PHASES.NON_COMBAT_MOVE)
+      ? escapePlotText(this.moveRefusal)
+      : '';
+    if (!chips && !pairHint && !phonePlotOffer && !refusalLine) return '';
+    const hint = refusalLine
+      ? `<div class="phone-peek-pair-hint" role="status" style="white-space:normal;overflow:visible;text-overflow:clip">${refusalLine}</div>`
+      : (pairHint ? `<div class="phone-peek-pair-hint">${pairHint}</div>` : '');
     const row = chips ? `<div class="phone-peek-row phone-peek-row--tiles">${chips}</div>` : '';
     return `${phonePlotOffer}${hint}${row}`;
   }
@@ -4566,22 +4631,7 @@ export class PlayerPanel {
 
   // Check if territory has movable units owned by player
   _hasMovableUnits(territory, player) {
-    if (!territory || !player) return false;
-    const units = this.gameState.getUnitsAt(territory.name);
-    return units.some(u => {
-      if (u.owner !== player.id) return false;
-      const def = this.unitDefs?.[u.type];
-      if (!def || def.movement <= 0 || def.isBuilding) return false;
-      const airTotal = (def.movement || 0) + (def.isAir && this.gameState?.hasTech?.(player.id, 'longRangeAircraft') ? 2 : 0);
-      const used = Number(u.movementUsed) || 0;
-      if (def.isAir && used > 0 && used < airTotal) return true;
-      // Check if unit hasn't moved yet
-      return !u.moved || (
-        territory.isWater
-        && u.type === 'transport'
-        && (u.cargo || []).some((item) => item && !item.moved && (item.quantity || 1) > 0)
-      );
-    });
+    return territoryHasMovableUnits(this.gameState, territory, player, this.unitDefs);
   }
 
   // Get movable units at a territory for current player
@@ -4815,228 +4865,20 @@ export class PlayerPanel {
       return Array.from(destinations.values());
     }
 
-    // Calculate reachable destinations based on unit types
-    const landUnits = selectedUnits.filter(u => u.def.isLand);
-    const airUnits = selectedUnits.filter(u => u.def.isAir);
-    const seaUnits = selectedUnits.filter(u => u.def.isSea);
-
-    // Land units - use land reachability + adjacent sea zones with transports
-    if (landUnits.length > 0 && !from.isWater) {
-      // Use minimum movement of all land units (they move together)
-      const minMovement = Math.min(...landUnits.map((u) => (
-        this.gameState.landMovementRemaining?.(fromTerritory.name, u.type, player.id, u.def)
-        ?? (u.def.movement || 1)
-      )));
-      const landBlitz = landBlitzOptions(landUnits, { isCombatMove });
-      const reachable = this.gameState.getReachableTerritoriesForLand(
-        fromTerritory.name, minMovement, player.id, isCombatMove, landBlitz
-      );
-      for (const [terrName, info] of reachable) {
-        const conn = this.territories[terrName];
-        if (!conn) continue;
-        const owner = this.gameState.getOwner(terrName);
-        const isEnemy = owner && owner !== player.id && !this.gameState.areAllies(player.id, owner);
-        // Only allow enemy territories during combat move
-        if (isCombatMove || !isEnemy) {
-          destinations.set(terrName, { name: terrName, isEnemy, isWater: false, distance: info.distance });
-        }
-      }
-
-      // Also add adjacent sea zones with friendly transports (for loading)
-      // For units with movement > 1 (like armor), check sea zones adjacent to:
-      // 1. Starting territory
-      // 2. Any territory reachable within (movement - 1) steps
-      const territoriesForTransportCheck = new Set([fromTerritory.name]);
-
-      // Add territories reachable within (minMovement - 1) steps for multi-movement units
-      if (minMovement > 1) {
-        const intermediateReachable = this.gameState.getReachableTerritoriesForLand(
-          fromTerritory.name, minMovement - 1, player.id, false // non-combat to allow passing through friendly
-        );
-        for (const [terrName] of intermediateReachable) {
-          territoriesForTransportCheck.add(terrName);
-        }
-      }
-
-      // Check sea zones adjacent to all these territories
-      for (const terrName of territoriesForTransportCheck) {
-        const terr = this.territories[terrName];
-        if (!terr) continue;
-
-        for (const connName of terr.connections || []) {
-          const conn = this.territories[connName];
-          if (!conn?.isWater) continue;
-          // Check if there's a friendly transport in this sea zone
-          const seaUnits = this.gameState.getUnitsAt(connName) || [];
-          const hasTransport = seaUnits.some(u => u.type === 'transport' && u.owner === player.id);
-          if (hasTransport && !destinations.has(connName)) {
-            // A hostile sea is not a land-unit attack (9.21.26.01). A friendly
-            // transport with room is a load, including during combat move.
-            const hostileSea = seaUnits.some(u => (
-              u.owner !== player.id
-              && !this.gameState.areAllies(player.id, u.owner)
-              && (u.quantity || 0) > 0
-            ));
-            if (hostileSea) continue;
-            // Calculate distance: steps to reach terrName + 1 for loading
-            const distToTerr = reachable.get(terrName)?.distance || 0;
-            const totalDist = terrName === fromTerritory.name ? 1 : distToTerr + 1;
-            destinations.set(connName, { name: connName, isEnemy: false, isWater: true, distance: totalDist, isTransportLoad: true });
-          }
-        }
-      }
+    const rows = sharedMoveDestinations(
+      this.gameState,
+      fromTerritory.name,
+      this.moveSelectedUnits,
+      this.unitDefs || {},
+    );
+    this._litMoveRows = rows;
+    const sig = rows.map((row) => row.name).join('|');
+    if (sig !== this._litMoveSig) {
+      this._litMoveSig = sig;
+      this.requestMapPaint?.();
     }
+    return rows;
 
-    // Air units - use air reachability
-    if (airUnits.length > 0) {
-      // Use minimum movement of all air units
-      // Long Range Aircraft tech: +2 movement for fighters and bombers
-      const hasLongRange = this.gameState.hasTech(player.id, 'longRangeAircraft');
-      const minMovement = Math.min(...airUnits.map(u => {
-        const baseMove = u.def.movement || 4;
-        const total = hasLongRange ? baseMove + 2 : baseMove;
-        const returned = combatAirReturnRange(this.gameState, fromTerritory.name, u.type, total);
-        return returned == null ? total : returned;
-      }));
-      const reachable = this.gameState.getReachableTerritoriesForAir(
-        fromTerritory.name, minMovement, player.id, isCombatMove
-      );
-      for (const [terrName, info] of reachable) {
-        const conn = this.territories[terrName];
-        if (!conn) continue;
-        // For sea zones, check for enemy units; for land, check ownership
-        let isEnemy = false;
-        if (conn.isWater) {
-          // Sea zone attack only when air is in the selection and enemies are there.
-          if (!airUnits.length) continue;
-          isEnemy = seaZoneHasEnemyForAirAttack(this.gameState, terrName, player.id);
-          if (isCombatMove && !isEnemy) continue;
-        } else {
-          const owner = this.gameState.getOwner(terrName);
-          isEnemy = owner && owner !== player.id && !this.gameState.areAllies(player.id, owner);
-        }
-        if (isCombatMove) {
-          const remaining = minMovement - (info.distance || 0);
-          if (!conn.isWater && !airCombatMoveMayOccupy(this.gameState, terrName, player.id)) continue;
-          if (!hasLegalAirLandingFrom(
-            this.gameState, terrName, remaining, airUnits[0].type, this.unitDefs, player.id,
-          )) continue;
-        } else if (!conn.isWater && !wasFriendlyAtTurnStart(this.gameState, terrName, player.id)) {
-          continue;
-        }
-        // Only allow enemy territories during combat move
-        if (!destinations.has(terrName) && (isCombatMove || !isEnemy)) {
-          destinations.set(terrName, { name: terrName, isEnemy, isWater: conn.isWater, distance: info.distance });
-        }
-      }
-      // The reachability search omits the hex the aircraft is already in.
-      // A friendly carrier here is still a non-combat landing.
-      if (!isCombatMove && from.isWater && this._seaZoneHasCarrierRoom(fromTerritory.name, player, airUnits)) {
-        destinations.set(fromTerritory.name, {
-          name: fromTerritory.name,
-          isEnemy: false,
-          isWater: true,
-          distance: 0,
-          isCarrier: true,
-        });
-      }
-    }
-
-    // Sea units - use sea reachability
-    if (seaUnits.length > 0 && from.isWater) {
-      // Use minimum movement of all sea units
-      const minMovement = Math.min(...seaUnits.map(u => u.def.movement || 2));
-      const reachable = this.gameState.getReachableTerritoriesForSea(
-        fromTerritory.name, minMovement, player.id, isCombatMove
-      );
-      for (const [terrName, info] of reachable) {
-        const conn = this.territories[terrName];
-        if (!conn) continue;
-        // Sea zones: check for enemy naval units (sea zones don't have ownership)
-        const seaUnits = this.gameState.getUnitsAt(terrName) || [];
-        const isEnemy = seaUnits.some(u => u.owner !== player.id && !this.gameState.areAllies(player.id, u.owner));
-        // Only allow enemy sea zones during combat move
-        if (!destinations.has(terrName) && (isCombatMove || !isEnemy)) {
-          destinations.set(terrName, { name: terrName, isEnemy, isWater: true, distance: info.distance });
-        }
-      }
-    }
-
-    // Ships selected by ID (transports, carriers, etc.) - calculate sea zone destinations
-    if (selectedShipIds.length > 0 && from.isWater) {
-      const allSeaUnits = this.gameState.getUnitsAt(fromTerritory.name) || [];
-      const selectedShips = selectedShipIds
-        .map(id => allSeaUnits.find(u => u.id === id))
-        .filter(Boolean);
-
-      if (selectedShips.length > 0) {
-        // Get minimum movement of all selected ships
-        const minMovement = Math.min(...selectedShips.map(ship => {
-          const def = this.unitDefs?.[ship.type];
-          return def?.movement || 2;
-        }));
-
-        const reachable = this.gameState.getReachableTerritoriesForSea(
-          fromTerritory.name, minMovement, player.id, isCombatMove
-        );
-
-        for (const [terrName, info] of reachable) {
-          const conn = this.territories[terrName];
-          if (!conn) continue;
-          // Sea zones: check for enemy naval units
-          const zoneUnits = this.gameState.getUnitsAt(terrName) || [];
-          const isEnemy = zoneUnits.some(u => u.owner !== player.id && !this.gameState.areAllies(player.id, u.owner));
-          // Only allow enemy sea zones during combat move
-          if (!destinations.has(terrName) && (isCombatMove || !isEnemy)) {
-            destinations.set(terrName, { name: terrName, isEnemy, isWater: true, distance: info.distance });
-          }
-        }
-      }
-    }
-
-    // Transports with cargo - add adjacent coastal territories for amphibious assault/unloading
-    if (selectedShipsWithCargo.length > 0 && from.isWater) {
-      for (const connName of from.connections || []) {
-        const conn = this.territories[connName];
-        if (!conn || conn.isWater) continue; // Only coastal (land) territories
-        const owner = this.gameState.getOwner(connName);
-        const isEnemy = owner && owner !== player.id && !this.gameState.areAllies(player.id, owner);
-        // During combat move, can unload to attack enemy; during non-combat, only friendly
-        if (isCombatMove || !isEnemy) {
-          destinations.set(connName, {
-            name: connName,
-            isEnemy,
-            isWater: false,
-            distance: 1,
-            isAmphibious: true
-          });
-        }
-      }
-    }
-
-    // Cargo units selected directly for amphibious assault - add adjacent coastal territories
-    if (selectedCargoUnits.length > 0 && from.isWater) {
-      for (const connName of from.connections || []) {
-        const conn = this.territories[connName];
-        if (!conn || conn.isWater) continue; // Only coastal (land) territories
-        const owner = this.gameState.getOwner(connName);
-        const isEnemy = owner && owner !== player.id && !this.gameState.areAllies(player.id, owner);
-        // During combat move, can unload to attack enemy; during non-combat, only friendly
-        if (isCombatMove || !isEnemy) {
-          destinations.set(connName, {
-            name: connName,
-            isEnemy,
-            isWater: false,
-            distance: 1,
-            isAmphibious: true
-          });
-        }
-      }
-    }
-
-    // Sort by distance, then by name
-    return Array.from(destinations.values())
-      .sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
   }
 
   _renderInlineMovement(player, turnPhase) {
@@ -5056,6 +4898,26 @@ export class PlayerPanel {
     const movableUnits = this._getMovableUnits(this.selectedTerritory, player);
     const totalSelected = Object.values(this.moveSelectedUnits).reduce((sum, q) => sum + q, 0);
     const destinations = this._phoneMoveDests(this.selectedTerritory, player, isCombatMove);
+    const refusalKey = `${this.selectedTerritory?.name || ''}|${JSON.stringify(this.moveSelectedUnits || {})}`;
+    if (this._moveRefusalKey !== refusalKey) {
+      this._moveRefusalKey = refusalKey;
+      this.moveRefusal = '';
+      this.moveRefusalTarget = '';
+    }
+    // A named land that is not lit stays on the status line until the
+    // selection or that destination changes. Zero legal lands still uses
+    // the "no legal land in range" sentence.
+    if (totalSelected > 0 && destinations.length === 0 && !this.moveRefusalTarget) {
+      const sentence = moveRefusalSentence(this.selectedTerritory?.name, this.moveSelectedUnits, this.unitDefs);
+      if (sentence !== this.moveRefusal) {
+        this.moveRefusal = sentence;
+        noteMoveRefused(this.gameState, {
+          from: this.selectedTerritory?.name,
+          selection: this.moveSelectedUnits,
+          gate: 'no_destination',
+        });
+      }
+    }
 
     // Separate units into categories
     const regularUnits = movableUnits.filter(u => !u.isCargo && !u.isCarrierAircraft);
@@ -5106,6 +4968,7 @@ export class PlayerPanel {
             ? `Selected: ${selectedSummary}`
             : 'Selected: none — tap a type, then Max'}
         </div>
+        ${this.moveRefusal ? `<div class="pp-move-selected-summary" role="status">${escapePlotText(this.moveRefusal)}</div>` : ''}
 
         <div class="pp-move-category-tabs">
           ${hasLand ? `<button class="pp-move-cat-tab ${this.moveUnitTab === 'land' ? 'active' : ''}" data-action="move-tab" data-tab="land">🏃 Land (${landUnits.reduce((s, u) => s + u.quantity, 0)})</button>` : ''}
@@ -6193,6 +6056,8 @@ export class PlayerPanel {
         if (action === 'select-dest') {
           const dest = btn.dataset.dest;
           this.movePendingDest = dest;
+          this.moveRefusal = '';
+          this.moveRefusalTarget = '';
           this._scheduleRender();
           return;
         }
@@ -6213,6 +6078,7 @@ export class PlayerPanel {
             const amphibiousShipIds = legal.amphibiousShipIds;
 
             if (units.length > 0 || shipIds.length > 0 || cargoUnloads.length > 0 || amphibiousShipIds.length > 0) {
+              this.moveRefusal = '';
               this.onAction('execute-move', {
                 from: this.selectedTerritory.name,
                 to: this.movePendingDest,
@@ -6229,6 +6095,19 @@ export class PlayerPanel {
               if (this.selectedTerritory?.name) {
                 this._phoneDeployLandName = this.selectedTerritory.name;
               }
+            } else {
+              this.moveRefusal = moveRefusalSentence(
+                this.selectedTerritory.name,
+                this.moveSelectedUnits,
+                this.unitDefs,
+              );
+              noteMoveRefused(this.gameState, {
+                from: this.selectedTerritory.name,
+                to: this.movePendingDest,
+                selection: this.moveSelectedUnits,
+                gate: 'confirm_empty',
+              });
+              this._scheduleRender();
             }
           }
           return;
@@ -6768,7 +6647,28 @@ export class PlayerPanel {
 
     if (isValidDest) {
       this.movePendingDest = territory.name;
-            this._scheduleRender();
+      this.moveRefusal = '';
+      this.moveRefusalTarget = '';
+      this._scheduleRender();
+      return true;
+    }
+
+    if (totalSelected > 0 && territory?.name && territory.name !== this.selectedTerritory.name) {
+      this.moveRefusalTarget = territory.name;
+      this.moveRefusal = moveRefusalSentence(
+        this.selectedTerritory.name,
+        this.moveSelectedUnits,
+        this.unitDefs,
+        territory.name,
+      );
+      this._moveRefusalKey = `${this.selectedTerritory.name}|${JSON.stringify(this.moveSelectedUnits || {})}`;
+      noteMoveRefused(this.gameState, {
+        from: this.selectedTerritory.name,
+        to: territory.name,
+        selection: this.moveSelectedUnits,
+        gate: 'tap',
+      });
+      this._scheduleRender();
       return true;
     }
 
