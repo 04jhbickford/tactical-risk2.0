@@ -481,7 +481,7 @@ check('bind mentions next player and summarizes what that seat lost',
     '<@261711980526567428>',
     'Bastion - Germany Combat Move Phase',
     '-No units lost',
-    '-Ukraine Lost - rwts Russia',
+    '-Ukraine lost to rwts Russia',
     'https://tactical-risk20.vercel.app/?code=HENV42',
   ].join('\n'));
 

@@ -8,8 +8,8 @@ export const CLASSIC_MAP_ID = 'classic';
 
 export const UNKNOWN_MAP_MESSAGE = "This game uses a map your version doesn't have. Refresh to update.";
 
-// Movement pairs. Same 16 bridges gameState and the map overlay used.
-// Order is the gameState list. Connectivity does not depend on order.
+// Movement pairs. Order is the gameState list. Connectivity does not depend on order.
+// East Europe–Turkey is a standard bridge (Black Sea Zone), not an extra Pacific pair.
 export const CLASSIC_LAND_BRIDGES = Object.freeze([
   ['Alaska', 'Soviet Far East'],
   ['East Canada', 'Eire'],
@@ -27,6 +27,7 @@ export const CLASSIC_LAND_BRIDGES = Object.freeze([
   ['Spain', 'Algeria'],
   ['Japan', 'Manchuria'],
   ['Italian East Africa', 'Saudi Arabia'],
+  ['East Europe', 'Turkey'],
 ]);
 
 // Turn-ping power names. Same table discordTurnPing used.

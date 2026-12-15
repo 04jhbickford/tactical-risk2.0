@@ -1,6 +1,9 @@
 import { hasLegalAirLandingFrom, wasFriendlyAtTurnStart } from './airLanding.js';
 import { landBlitzOptions } from './mechanizedInfantry.js';
 import { enemyFactoryAt } from './strategicBombing.js';
+import { formatUnitName } from '../utils/unitNames.js';
+import { emitGameEvent } from '../multiplayer/gameEventLog.js';
+import { GAME_VERSION } from '../version.js';
 
 // Shared combat-move eligibility. A&A: you may empty a territory during
 // combat move. All unmoved eligible units can leave. Friendly transit is
@@ -265,6 +268,10 @@ function airCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isCo
   if (isCombatMove && !toT.isWater && !airCombatMoveMayOccupy(gameState, toName, playerId)) {
     if (!(unit.type === 'bomber' && enemyFactoryAt(gameState, toName, playerId))) return false;
   }
+  // Just-captured land is not an air landing. moveUnits refuses it the same way.
+  if (!isCombatMove && !toT.isWater && !wasFriendlyAtTurnStart(gameState, toName, playerId)) {
+    return false;
+  }
   if (toT.isWater && isCombatMove && !seaZoneHasEnemyForAirAttack(gameState, toName, playerId)) {
     return false;
   }
@@ -288,6 +295,9 @@ function landCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isC
   const adjacent = (gameState.getConnections?.(fromName) || []).includes(toName);
   if (range <= 0) return false;
   if (toT.isWater) {
+    // A hostile sea is not a land-unit attack, even when a friendly transport
+    // is also there (9.21.26.01). moveUnits can still load if called directly.
+    if (isCombatMove && seaZoneHasEnemyForAirAttack(gameState, toName, playerId)) return false;
     if (!friendlyTransportCanLoad(gameState, toName, playerId, [unit])) return false;
     return adjacent || range > 1;
   }
@@ -389,4 +399,168 @@ export function legalMoveForDestination(gameState, fromName, toName, selected, u
     cargoUnloads,
     isAmphibiousUnload: amphibiousShipIds.length > 0 || cargoUnloads.length > 0,
   };
+}
+
+function pluralLabel(type, qty) {
+  const name = formatUnitName(type);
+  const n = Number(qty) || 0;
+  if (!name) return '';
+  if (n === 1 || name === 'Infantry' || name === 'Artillery' || /s$/i.test(name)) return name;
+  return `${name}s`;
+}
+
+// A stack can be picked when at least one of its units still has a move,
+// including cargo that can still leave a transport that has already sailed.
+export function unitRowMovable(gameState, unit, territory, player, unitDefs) {
+  if (!unit || !player || unit.owner !== player.id) return false;
+  const def = unitDefs?.[unit.type];
+  if (!def || def.movement <= 0 || def.isBuilding) return false;
+  if (unit.type === 'aaGun' && gameState?.turnPhase === 'combat_move') return false;
+  const airTotal = (def.movement || 0) + (def.isAir && gameState?.hasTech?.(player.id, 'longRangeAircraft') ? 2 : 0);
+  const used = Number(unit.movementUsed) || 0;
+  if (def.isAir && used > 0 && used < airTotal) return true;
+  if (unit.moved) {
+    return !!(
+      territory?.isWater
+      && unit.type === 'transport'
+      && (unit.cargo || []).some((item) => item && !item.moved && (item.quantity || 1) > 0)
+    );
+  }
+  return true;
+}
+
+export function territoryHasMovableUnits(gameState, territory, player, unitDefs) {
+  if (!territory || !player || !gameState) return false;
+  const units = gameState.getUnitsAt?.(territory.name) || gameState.units?.[territory.name] || [];
+  if (units.some((unit) => unitRowMovable(gameState, unit, territory, player, unitDefs))) return true;
+  if (!territory.isWater) return false;
+  return units.some((unit) => (
+    unit?.type === 'transport'
+    && unit.owner === player.id
+    && (unit.cargo || []).some((item) => item && !item.moved && (item.quantity || 1) > 0)
+  ));
+}
+
+function selectionFullyLegal(gameState, fromName, toName, selection, unitDefs) {
+  const legal = legalMoveForDestination(gameState, fromName, toName, selection, unitDefs);
+  const picked = decomposeMoveSelection(selection);
+  if (picked.units.length) {
+    const got = new Map();
+    for (const unit of legal.units) {
+      got.set(unit.type, (got.get(unit.type) || 0) + (Number(unit.quantity) || 0));
+    }
+    for (const unit of picked.units) {
+      if ((got.get(unit.type) || 0) < (Number(unit.quantity) || 0)) return null;
+    }
+    return legal;
+  }
+  if (legal.shipIds.length || legal.cargoUnloads.length || legal.amphibiousShipIds.length) return legal;
+  return null;
+}
+
+// Destinations moveUnits will take for this selection. Land, air, and sea
+// all go through legalMoveForDestination, which calls the same reachability
+// gameState.moveUnits uses.
+export function sharedMoveDestinations(gameState, fromName, selection, unitDefs) {
+  if (!gameState || !fromName) return [];
+  const phase = gameState.turnPhase;
+  if (phase !== 'combat_move' && phase !== 'non_combat_move') return [];
+  const picked = selection || {};
+  if (!Object.values(picked).some((qty) => Number(qty) > 0)) return [];
+  const playerId = gameState.currentPlayer?.id;
+  if (!playerId) return [];
+  const loose = decomposeMoveSelection(picked).units.filter((unit) => unitDefs?.[unit.type]?.isLand);
+  let landReach = null;
+  if (loose.length && typeof gameState.getReachableTerritoriesForLand === 'function') {
+    const minMovement = Math.min(...loose.map((unit) => (
+      typeof gameState.landMovementRemaining === 'function'
+        ? gameState.landMovementRemaining(fromName, unit.type, playerId, unitDefs[unit.type])
+        : (unitDefs[unit.type].movement || 1)
+    )));
+    landReach = gameState.getReachableTerritoriesForLand(
+      fromName,
+      minMovement,
+      playerId,
+      phase === 'combat_move',
+      landBlitzOptions(loose, { isCombatMove: phase === 'combat_move' }),
+    );
+  }
+  const out = [];
+  for (const name of Object.keys(gameState.territoryByName || {})) {
+    if (name === fromName) continue;
+    const legal = selectionFullyLegal(gameState, fromName, name, picked, unitDefs);
+    if (!legal) continue;
+    const zone = gameState.territoryByName[name];
+    const owner = gameState.getOwner?.(name);
+    const enemyUnits = (gameState.units?.[name] || []).some((unit) => (
+      unit
+      && unit.owner
+      && unit.owner !== playerId
+      && !gameState.areAllies?.(playerId, unit.owner)
+      && (Number(unit.quantity) || 0) > 0
+      && unit.type !== 'factory'
+    ));
+    const isEnemy = zone?.isWater
+      ? enemyUnits
+      : !!(owner && owner !== playerId && !gameState.areAllies?.(playerId, owner));
+    out.push({
+      name,
+      isEnemy,
+      isWater: !!zone?.isWater,
+      distance: landReach?.get(name)?.distance || 1,
+      isAmphibious: !!legal.isAmphibiousUnload,
+      isTransportLoad: !!zone?.isWater && loose.length > 0,
+    });
+  }
+  out.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
+  return out;
+}
+
+export function moveRefusalSentence(fromName, selection, unitDefs) {
+  const picked = decomposeMoveSelection(selection || {});
+  const labels = [];
+  const seen = new Set();
+  for (const unit of picked.units) {
+    if (seen.has(unit.type)) continue;
+    seen.add(unit.type);
+    const word = pluralLabel(unit.type, unit.quantity);
+    if (word) labels.push(word);
+  }
+  const label = labels.length ? labels.join(', ') : 'Units';
+  const place = String(fromName || 'that territory');
+  const landOnly = picked.units.length > 0 && picked.units.every((unit) => unitDefs?.[unit.type]?.isLand);
+  return `${label} in ${place}: no legal ${landOnly ? 'land' : 'destination'} in range`;
+}
+
+// events subcollection, not the game doc. Once per from/to/gate per phase.
+export function noteMoveRefused(gameState, {
+  from = '',
+  to = '',
+  selection = null,
+  unitTypes = null,
+  gate = 'refused',
+} = {}) {
+  if (!gameState) return false;
+  const phase = gameState.turnPhase || '';
+  const round = gameState.round || 1;
+  const key = `${round}|${phase}|${from}|${to || ''}|${gate}`;
+  if (!gameState._moveRefusalKeys) gameState._moveRefusalKeys = new Set();
+  if (gameState._moveRefusalKeys.has(key)) return false;
+  gameState._moveRefusalKeys.add(key);
+  const types = unitTypes || decomposeMoveSelection(selection || {}).units.map((unit) => unit.type);
+  emitGameEvent('move_refused', {
+    gameState,
+    territory: from || null,
+    payload: {
+      action: 'move_refused',
+      from: from || null,
+      to: to || null,
+      unitTypes: types,
+      gate,
+      turnPhase: phase,
+      round,
+      clientVersion: GAME_VERSION,
+    },
+  });
+  return true;
 }

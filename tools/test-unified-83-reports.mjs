@@ -110,8 +110,8 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const version = readFileSync(join(root, 'src/version.js'), 'utf8');
-  const stamp = 'V2.81.57-unified.84';
-  check('display stamp is V2.81.57-unified.84', GAME_VERSION === stamp);
+  const stamp = 'V2.81.57-unified.85';
+  check('display stamp is V2.81.57-unified.85', GAME_VERSION === stamp);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins the stamp five times', [
     `name="tr-game-version" content="${stamp}"`,
@@ -413,18 +413,26 @@ console.log('=== F. collapsible log ===');
   check('a hostile name is escaped in the log html', nasty.includes('&lt;img') && !nasty.includes('<img src=x'));
   log.entries[0].player.name = 'Germany';
 
-  gs.matchLog = [{
-    key: '2:germans',
+  gs.players = [DE, UK];
+  gs.turnEvents = [{
+    type: 'combat',
+    territory: 'Alaska',
     round: 2,
-    playerId: 'germans',
-    playerName: 'Germany',
-    lines: ['-1x Infantry lost Alaska - UK', '-No units lost'],
+    turnOwnerId: 'germans',
+    attackerId: 'germans',
+    defenderId: 'british',
+    attackerLosses: { infantry: 1 },
+    defenderLosses: {},
+    undone: false,
   }];
   const withLoss = buildLogDisclosure(log.entries, lossSectionsForLog(log.entries, gs));
-  const lossPhase = withLoss[0]?.turns?.[0]?.phases.find((phase) => phase.title === 'Losses');
-  check('synced loss lines join that turn and quiet lines stay out',
-    lossPhase && lossPhase.entries.length === 1 && lossPhase.entries[0].data.message === '-1x Infantry lost Alaska - UK',
-    withLoss[0]?.turns?.[0]?.phases.map((phase) => phase.title));
+  const combatPhase = withLoss[0]?.turns?.[0]?.phases.find((phase) => phase.title === 'Conduct Combat');
+  const lossTitles = withLoss[0]?.turns?.[0]?.phases.map((phase) => phase.title);
+  check('combat losses sit in Conduct Combat, named for their owner',
+    combatPhase
+    && combatPhase.entries.some((entry) => entry.data.message === 'Germany lost 1 Infantry - Alaska')
+    && !lossTitles.includes('Losses'),
+    lossTitles);
 
   const closed = panel._renderLogTab();
   const panelCount = closed.split('pp-log-disclosure-panel').length - 1;

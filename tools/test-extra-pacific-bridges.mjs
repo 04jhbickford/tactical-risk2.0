@@ -201,8 +201,8 @@ console.log('=== pairs ===');
 {
   const pacific = getMap('pacific').landBridges;
   check('Pacific links are the same fourteen', samePairs(pacific, PACIFIC_LINKS) && pacific.length === 14);
-  check('Classic land-bridge table is still 16',
-    LAND_BRIDGES.length === 16 && getMap('classic').landBridges === LAND_BRIDGES);
+  check('Classic land-bridge table is still 17',
+    LAND_BRIDGES.length === 17 && getMap('classic').landBridges === LAND_BRIDGES);
 
   const byName = Object.fromEntries(territories.map((row) => [row.name, row]));
   for (const [left, right] of ADDED) {
@@ -217,8 +217,8 @@ console.log('=== pairs ===');
     !!byName['West US'] && !byName['Western United States']);
 
   const off = playing({ extraPacificBridges: false });
-  check('off keeps the original 16 and no extra pair',
-    off.activeLandBridges().length === 16
+  check('off keeps the original 17 and no extra pair',
+    off.activeLandBridges().length === 17
     && off.hasLandBridge('Alaska', 'Soviet Far East') === true
     && off.hasLandBridge('Japan', 'Midway') === false
     && off.hasLandBridge('West US', 'Midway') === false
@@ -226,9 +226,9 @@ console.log('=== pairs ===');
     && !off.getConnections('West US').includes('Midway'));
 
   const on = playing({ extraPacificBridges: true });
-  const extras = on.activeLandBridges().slice(16);
+  const extras = on.activeLandBridges().slice(17);
   check('on adds the corrected Classic set and nothing else',
-    on.activeLandBridges().length === 32 && samePairs(extras, ADDED));
+    on.activeLandBridges().length === 33 && samePairs(extras, ADDED));
   check('on still has the original Alaska bridge', on.hasLandBridge('Alaska', 'Soviet Far East') === true);
   for (const [left, right] of ADDED) {
     check(`on steps ${left}–${right}`, on.hasLandBridge(left, right) === true);

@@ -211,12 +211,11 @@ function playTxCombat(gs, onRound) {
 const EXPECTED_ROB = [
   '<@600101834727620620>',
   'Robert007 - Germany Develop Tech Phase',
-  '-2x Infantry, 1x Tank lost Turkey - British Easy AI',
-  '-2x Infantry lost Turkey - Robert007 Germany',
-  '-1x Infantry lost Kenya-Rhodesia - British Easy AI',
-  '-Turkey Lost - British Easy AI',
-  '-Kenya-Rhodesia Lost - British Easy AI',
-  '-Egypt Lost - British Easy AI',
+  '-2x Infantry, 1x Tank lost Turkey',
+  '-1x Infantry lost Kenya-Rhodesia',
+  '-Turkey lost to British Easy AI',
+  '-Kenya-Rhodesia lost to British Easy AI',
+  '-Egypt lost to British Easy AI',
   'https://tactical-risk20.vercel.app/?code=TXVKJB',
 ].join('\n');
 
@@ -254,15 +253,14 @@ check('Turkey losses are the sum', turkeyCombats[0]
   && turkeyCombats[0].defenderLosses?.infantry === 2
   && turkeyCombats[0].defenderLosses?.armour === 1);
 check('British casualties were recorded on the event', turkeyCombats[0]?.attackerLosses?.infantry === 2);
-check('British losses in the Turkey fight are on Rob\'s ping',
+check('British losses in the Turkey fight stay off Rob\'s ping',
   rob === EXPECTED_ROB
-  && rob.includes('-2x Infantry lost Turkey - Robert007 Germany')
+  && !rob.includes('-2x Infantry lost Turkey -')
   && !rob.includes('4x Infantry')
   && !rob.includes('Easy Bot'));
 const turkeyUnitLines = rob.split('\n').filter((line) => line.includes('lost Turkey'));
-check('both sides of Turkey are listed', turkeyUnitLines.length === 2
-  && turkeyUnitLines[0] === '-2x Infantry, 1x Tank lost Turkey - British Easy AI'
-  && turkeyUnitLines[1] === '-2x Infantry lost Turkey - Robert007 Germany');
+check('only Germany\'s Turkey losses are listed', turkeyUnitLines.length === 1
+  && turkeyUnitLines[0] === '-2x Infantry, 1x Tank lost Turkey');
 
 const combatBeforeCapture = logged.turnEvents.findIndex((ev) => ev.type === 'combat' && ev.territory === 'Turkey');
 const turkeyCaptureAt = logged.turnEvents.findIndex((ev) => ev.type === 'territory_captured' && ev.territory === 'Turkey');
@@ -297,7 +295,7 @@ console.log('=== failed attack still lists defender losses ===');
   fight(gs, landDefs);
   seat(gs, 0);
   const body = postsF[postsF.length - 1] || '';
-  check('failed attack lists the German infantry', body.includes('-1x Infantry lost France - British Easy AI'), body);
+  check('failed attack lists the German infantry', body.includes('-1x Infantry lost France') && !body.includes('British Easy AI'), body);
   check('failed attack has no Lost line', !body.includes('France Lost') && body.includes('-No territories lost'), body);
   check('France stays German', gs.getOwner('France') === 'Germans');
   check('failed-attack save is defined', findUndefinedPaths(gs.toJSON()).length === 0);
@@ -339,7 +337,7 @@ console.log('=== sea battle and a damaged battleship ===');
   const body = postsS[postsS.length - 1] || '';
   check(
     'sunk ships are listed',
-    body.includes('-1x Destroyer, 1x Transport lost Sea Zone 15 - British Easy AI'),
+    body.includes('-1x Destroyer, 1x Transport lost Sea Zone 15') && !body.includes('British Easy AI'),
     body,
   );
   check('sea zone is not a Lost line', !body.includes('Sea Zone 15 Lost'), body);
@@ -376,10 +374,10 @@ console.log('=== co-defending ally gets a separate event ===');
   const japan = postsC[postsC.length - 1] || '';
   seat(gs, 0);
   const germany = postsC[postsC.length - 1] || '';
-  check('Japan ping lists the Japanese infantry', japan.includes('-1x Infantry lost Turkey - British Easy AI'), japan);
+  check('Japan ping lists the Japanese infantry', japan.includes('-1x Infantry lost Turkey') && !japan.includes('British Easy AI'), japan);
   check('Japan ping does not take the German territory line', !japan.includes('Turkey Lost'), japan);
-  check('Rob ping lists one German infantry, not both', germany.includes('-1x Infantry lost Turkey - British Easy AI') && !germany.includes('2x Infantry'), germany);
-  check('Rob ping still has the territory', germany.includes('-Turkey Lost - British Easy AI'), germany);
+  check('Rob ping lists one German infantry, not both', germany.includes('-1x Infantry lost Turkey') && !germany.includes('2x Infantry'), germany);
+  check('Rob ping still has the territory', germany.includes('-Turkey lost to British Easy AI'), germany);
   const japanEvents = gs.turnEvents.filter((ev) => ev.type === 'combat' && ev.defenderId === 'Japanese');
   check('co-defender has its own combat event', japanEvents.length === 1
     && japanEvents[0].defenderLosses?.infantry === 1
@@ -421,7 +419,7 @@ console.log('=== undone blitz and walk-in drop off the Russia ping ===');
   check('walk-in stores the capture index', Number.isInteger(move?.captureEventIdx));
   check('blitz row stores the capture index', Number.isInteger(move?.blitzedCaptures?.[0]?.captureEventIdx));
   const before = formatRecipientLossSummary(gs.turnEvents, { recipientId: 'Russians', players: gs.players });
-  check('before undo the Russia summary lists both losses', before.includes('-Poland Lost - Robert007 Germany') && before.includes('-Ukraine Lost - Robert007 Germany'), before);
+  check('before undo the Russia summary lists both losses', before.includes('-Poland lost to Robert007 Germany') && before.includes('-Ukraine lost to Robert007 Germany'), before);
   const undone = gs.undoLastMove();
   check('undo succeeds', undone?.success === true, JSON.stringify(undone));
   check('owners restored', gs.getOwner('Poland') === 'Russians' && gs.getOwner('Ukraine') === 'Russians');
@@ -463,7 +461,7 @@ console.log('=== amphibious empty capture can be undone ===');
   const move = gs.moveHistory[gs.moveHistory.length - 1];
   check('amphibious move stores the capture index', Number.isInteger(move?.captureEventIdx) && move?.captured === true);
   const summary = formatRecipientLossSummary(gs.turnEvents, { recipientId: 'Russians', players: gs.players });
-  check('amphibious capture is a Lost line', summary.includes('-Archangel Lost - Robert007 Germany'), summary);
+  check('amphibious capture is a lost-to line', summary.includes('-Archangel lost to Robert007 Germany'), summary);
   const undone = gs.undoLastMove();
   check('amphibious undo succeeds', undone?.success === true, JSON.stringify(undone));
   check('coast restored', gs.getOwner('Archangel') === 'Russians');

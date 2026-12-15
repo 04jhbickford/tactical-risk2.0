@@ -16,6 +16,7 @@ export const EVENT_KINDS = Object.freeze([
   'retreat',
   'error',
   'ui',
+  'move_refused',
 ]);
 
 export const EVENT_KIND_SET = new Set(EVENT_KINDS);

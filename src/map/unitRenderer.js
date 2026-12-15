@@ -2,6 +2,7 @@
 
 import { getUnitIconPath, unitIconForOwner, NEUTRAL_UNIT_COLOR } from '../utils/unitIcons.js';
 import { isMobileShell, phoneUnitIconSize, phoneMapStackOffsets, shouldHideUnitsAtZoom } from '../ui/mobileShell.js';
+import { capitalPlateMetrics } from './territoryRenderer.js';
 import { presentTerritoryUnits } from '../state/radioDeception.js';
 
 /** Same red the drag uses for an enemy destination. Black stroke stays. */
@@ -290,10 +291,26 @@ export class UnitRenderer {
     return startY + numRows * spacingY;
   }
 
+  // A capital plate sits above the centroid. Push the stack below that plate
+  // on a captured capital the same way an original capital already clears it,
+  // and use this dy for both drawing and hit testing.
+  _landStackDy(territoryName, zoom, iconSize) {
+    const mobile = isMobileShell();
+    const { unitDy, capitalDy } = phoneMapStackOffsets(zoom, { mobile });
+    if (!territoryName || !this.gameState?.isCapital?.(territoryName)) return unitDy;
+    const plate = capitalPlateMetrics(zoom);
+    const capitalY = mobile ? capitalDy : ((Number(zoom) || 1) < 0.5 ? -20 : capitalDy);
+    const plateBottom = capitalY + plate.height / 2;
+    const gap = Math.max(10, iconSize * 0.45);
+    const top = unitDy - iconSize / 2;
+    if (top >= plateBottom + gap) return unitDy;
+    return unitDy + ((plateBottom + gap) - top);
+  }
+
   // Render units in a flat grid (for land territories)
   _renderUnitGrid(ctx, cx, cy, types, grouped, maxPerRow, iconSize, spacingX, spacingY, zoom, territoryName) {
     const numRows = Math.ceil(types.length / maxPerRow);
-    const { unitDy } = phoneMapStackOffsets(zoom, { mobile: isMobileShell() });
+    const unitDy = this._landStackDy(territoryName, zoom, iconSize);
     const baseY = cy + unitDy;
 
     let typeIndex = 0;
@@ -1110,7 +1127,7 @@ export class UnitRenderer {
   // Hit test for flat grid layout (land territories)
   _hitTestUnitGrid(worldX, worldY, territory, cx, cy, types, grouped, maxPerRow, iconSize, spacingX, spacingY, hitRadius, zoom) {
     const numRows = Math.ceil(types.length / maxPerRow);
-    const { unitDy } = phoneMapStackOffsets(zoom, { mobile: isMobileShell() });
+    const unitDy = this._landStackDy(territory, zoom, iconSize);
     const baseY = cy + unitDy;
 
     let typeIndex = 0;

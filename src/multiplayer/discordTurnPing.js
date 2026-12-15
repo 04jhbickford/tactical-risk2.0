@@ -4,14 +4,14 @@
 // Dedupe key: (gameId, turnIndex, seatId). Skip AI. Mention the next human
 // by snowflake (explicit id, else the alias map). The header is that human
 // (display name - power - phase), not the seat that just finished. The body
-// is Rob's multiline shape since the start of their last turn: both sides'
-// unit losses from a fight that human was in (place + who inflicted each),
-// territories taken from them, or the two quiet lines. Counts and places come from
+// is that human's own unit losses and territories since their last turn,
+// or the two quiet lines. Counts and places come from
 // turnEvents only. Untagged fallback when no snowflake matches.
 // Probe and test payloads never post.
 
 import { getActiveMap } from '../map/mapRegistry.js';
 import { formatUnitName } from '../utils/unitNames.js';
+import { formatPingOwnLossSummary } from '../state/ownerLosses.js';
 
 export const DISCORD_TURN_CHANNEL_ID = '1551283474303025292';
 export const DISCORD_SEEN_KEY = 'tacticalRisk_discordTurnPingSeen';
@@ -385,72 +385,15 @@ function formatTerritoryLine(territory, taker) {
   return who ? `-${name} Lost - ${who}` : `-${name} Lost`;
 }
 
-// A combat the recipient fought keeps both sides' unit losses. Combats that
-// seat was not in are dropped, and territories the recipient took stay out.
-// Quiet input still yields the two Rob lines via formatTurnPingSummary.
+// Only units the recipient owned, and only territories the recipient lost.
+// Quiet input still yields the two "no losses" lines. AI battles the
+// recipient was not in stay off this ping; that seat's own ping lists them.
 export function formatRecipientLossSummary(events, { recipientId = '', players = [] } = {}) {
-  const id = cleanBit(recipientId);
-  const rows = Array.isArray(events)
-    ? events.filter((ev) => ev && typeof ev === 'object' && ev.undone !== true)
-    : [];
-  const captureByTerritory = new Map();
-  for (const ev of rows) {
-    if (ev.type !== 'territory_captured') continue;
-    const territory = cleanBit(ev.territory);
-    if (!territory) continue;
-    captureByTerritory.set(territory, {
-      takerId: cleanBit(ev.toPlayer) || cleanBit(ev.playerId),
-      fromId: cleanBit(ev.fromPlayer),
-    });
-  }
-  const filtered = [];
-  for (const ev of rows) {
-    if (ev.type === 'territory_captured') {
-      if (id && cleanBit(ev.fromPlayer) === id) filtered.push(ev);
-      continue;
-    }
-    if (ev.type === 'air_destroyed') {
-      if (id && cleanBit(ev.playerId) !== id && cleanBit(ev.turnOwnerId) !== id) continue;
-      const rows = Array.isArray(ev.units) ? ev.units : [];
-      const byPlace = new Map();
-      for (const row of rows) {
-        const place = cleanBit(row?.territory);
-        const type = cleanBit(row?.type);
-        const qty = Number(row?.quantity) || 0;
-        if (!place || !type || qty <= 0) continue;
-        const bucket = byPlace.get(place) || {};
-        bucket[type] = (bucket[type] || 0) + qty;
-        byPlace.set(place, bucket);
-      }
-      for (const [place, losses] of byPlace) {
-        filtered.push({
-          type: 'combat',
-          territory: place,
-          playerId: id,
-          attackerId: id,
-          defenderId: '',
-          attackerLosses: losses,
-          defenderLosses: {},
-          attacker: '',
-          defender: '',
-        });
-      }
-      continue;
-    }
-    if (ev.type !== 'combat') continue;
-    const place = cleanBit(ev.territory);
-    const capture = place ? captureByTerritory.get(place) : null;
-    const attackerId = cleanBit(ev.attackerId) || cleanBit(ev.playerId) || capture?.takerId || '';
-    const defenderId = cleanBit(ev.defenderId) || capture?.fromId || '';
-    if (id && (attackerId === id || defenderId === id)) {
-      filtered.push({ ...ev, attackerId, defenderId });
-    }
-  }
-  const extra = aiPlayerLossEvents(rows, { recipientId: id, players });
-  return mergeLossSummaries(
-    formatTurnPingSummary(filtered, { actorId: id, players }),
-    extra.length ? formatTurnPingSummary(extra, { actorId: '', players }) : '',
-  );
+  return formatPingOwnLossSummary(events, {
+    recipientId,
+    players,
+    takerName: (takerId) => sideLabel(takerId, '', players),
+  });
 }
 
 function playerIsAi(players, ownerId) {

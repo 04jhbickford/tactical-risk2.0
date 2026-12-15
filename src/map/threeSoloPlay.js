@@ -18,9 +18,9 @@ import {
   formatPhoneCombatHeroOdds,
 } from '../ui/combatUI.js';
 import { dequeueResolvedCombatHeads, applyTerritoryCapture } from '../state/combatFinalize.js';
-import { hasLegalAirLandingFrom, remainingAirLandingsToAssign, wasFriendlyAtTurnStart } from '../state/airLanding.js';
+import { remainingAirLandingsToAssign } from '../state/airLanding.js';
 import { factoriesAdjacentToSeaZone } from '../state/mobilizeSource.js';
-import { airCombatMoveMayOccupy, combatMoveReachableDests, maxMoveSelection, moveSelectionProfile } from '../state/combatMoveEligibility.js';
+import { maxMoveSelection, sharedMoveDestinations } from '../state/combatMoveEligibility.js';
 import { formatRecentMove, listAddressableMoveRows } from '../state/undoPolicy.js';
 import { placementBudgetCopy } from '../state/placeQueue.js';
 import {
@@ -454,95 +454,7 @@ export function legalDests(play) {
   const from = play.selected;
   const picked = play.selectedUnits;
   if (!from || !pickedCount(picked)) return [];
-  const gs = play.gameState;
-  const dests = new Set();
-  const combat = gs.turnPhase === TURN_PHASES.COMBAT_MOVE;
-  const ncm = gs.turnPhase === TURN_PHASES.NON_COMBAT_MOVE;
-  if (!combat && !ncm) return [];
-
-  const ground = hasGround(picked, play.unitDefs);
-  const air = hasAir(picked, play.unitDefs);
-  const sea = hasSea(picked, play.unitDefs);
-  const fromT = gs.territoryByName[from];
-  const adj = gs.getConnections(from) || [];
-
-  if (combat) {
-    for (const hit of combatMoveReachableDests(gs, from, picked, play.unitDefs)) {
-      dests.add(hit.name);
-    }
-    let airRange = 1;
-    let airType = 'fighter';
-    for (const [type, qty] of Object.entries(picked)) {
-      if (Number(qty) > 0 && play.unitDefs[type]?.isAir) {
-        const move = Number(play.unitDefs[type].movement) || 1;
-        if (move >= airRange) {
-          airRange = move;
-          airType = type;
-        }
-      }
-    }
-    const airAttackOk = (to, distance) => hasLegalAirLandingFrom(
-      gs, to, airRange - distance, airType, play.unitDefs, gs.currentPlayer.id,
-    );
-    for (const to of adj) {
-      const t = gs.territoryByName[to];
-      if (ground && !t?.isWater && isEnemyLand(play, to)) dests.add(to);
-      if (sea && t?.isWater && hasEnemyShips(play, to)) dests.add(to);
-      if (air && !ground && !sea && isEnemyLand(play, to) && hasEnemyShips(play, to) && airAttackOk(to, 1)) dests.add(to);
-      if (ground && fromT?.isWater && !t?.isWater && isEnemyLand(play, to)) dests.add(to);
-      if (ground && !fromT?.isWater && t?.isWater && hasFriendlyTransport(play, to) && !hasEnemyShips(play, to)) dests.add(to);
-      if (air && t?.isWater && hasEnemyShips(play, to) && airAttackOk(to, 1)) dests.add(to);
-      if (air && t?.isWater && hasFriendlyCarrier(play, to) && !hasEnemyShips(play, to)) dests.add(to);
-    }
-    if (air && !ground && !sea) {
-      const reach = gs.getReachableTerritoriesForAir(from, airRange, gs.currentPlayer.id, true);
-      for (const [name, info] of reach) {
-        if (!isEnemyLand(play, name)) continue;
-        if (!airCombatMoveMayOccupy(gs, name, gs.currentPlayer.id)) continue;
-        if (!airAttackOk(name, info?.distance || 0)) continue;
-        dests.add(name);
-      }
-    }
-  }
-
-  if (ncm) {
-    for (const to of adj) {
-      const t = gs.territoryByName[to];
-      if (ground && !t?.isWater && isFriendlyLand(play, to)) dests.add(to);
-      if (sea && t?.isWater && !isEnemyLand(play, to)) dests.add(to);
-      if (air && !ground && !sea && !t?.isWater && wasFriendlyAtTurnStart(gs, to, gs.currentPlayer.id)) dests.add(to);
-      if (ground && fromT?.isWater && !t?.isWater && isFriendlyLand(play, to)) dests.add(to);
-      if (ground && t?.isWater && hasFriendlyTransport(play, to)) dests.add(to);
-      if (air && t?.isWater && hasFriendlyCarrier(play, to)) dests.add(to);
-    }
-    if (air && !ground && !sea) {
-      let range = 1;
-      for (const [type, qty] of Object.entries(picked)) {
-        if (Number(qty) > 0 && play.unitDefs[type]?.isAir) {
-          range = Math.max(range, Number(play.unitDefs[type].movement) || 1);
-        }
-      }
-      const reach = gs.getReachableTerritoriesForAir(from, range, gs.currentPlayer.id, false);
-      for (const name of reach.keys()) {
-        const zone = gs.territoryByName[name];
-        if (zone?.isWater) continue;
-        if (wasFriendlyAtTurnStart(gs, name, gs.currentPlayer.id)) dests.add(name);
-      }
-    }
-  }
-
-  dests.delete(from);
-  if (combat) {
-    const profile = moveSelectionProfile(picked, play.unitDefs);
-    if (profile.landOnly) {
-      for (const name of [...dests]) {
-        if (!gs.territoryByName?.[name]?.isWater) continue;
-        if (hasFriendlyTransport(play, name) && !hasEnemyShips(play, name)) continue;
-        dests.delete(name);
-      }
-    }
-  }
-  return [...dests];
+  return sharedMoveDestinations(play.gameState, from, picked, play.unitDefs).map((row) => row.name);
 }
 
 function moveOriginOk(play) {

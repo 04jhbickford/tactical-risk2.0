@@ -182,14 +182,39 @@ console.log('=== C. turn ping naval and AI losses, no single-player ping ===');
       defenderLosses: { submarine: 1 },
     },
   ], { recipientId: 'Americans', players });
-  check('an AI destroyer loss names the sea zone',
-    summary.includes('-1x Destroyer lost Baltic Sea - Japanese Easy AI'), summary);
-  check('an AI submarine loss names the sea zone',
-    summary.includes('-1x Submarine lost Baltic Sea - British Easy AI'), summary);
-  check('an AI land fight names the infantry and the territory',
-    summary.includes('-2x Infantry lost France - Japanese Easy AI')
-    && summary.includes('-1x Infantry lost France - British Easy AI')
-    && summary.includes('-France Lost - British Easy AI'), summary);
+  check('a human ping omits AI losses from fights that human was not in',
+    summary === '-No units lost\n-No territories lost', summary);
+  const british = formatRecipientLossSummary([
+    {
+      type: 'combat',
+      territory: 'France',
+      attackerId: 'British',
+      defenderId: 'Japanese',
+      attackerLosses: { infantry: 2 },
+      defenderLosses: { infantry: 1 },
+    },
+    {
+      type: 'territory_captured',
+      territory: 'France',
+      fromPlayer: 'Japanese',
+      toPlayer: 'British',
+      playerId: 'British',
+    },
+    {
+      type: 'combat',
+      territory: 'Baltic Sea',
+      attackerId: 'British',
+      defenderId: 'Japanese',
+      attackerLosses: { destroyer: 1 },
+      defenderLosses: { submarine: 1 },
+    },
+  ], { recipientId: 'British', players });
+  check('the fighter\'s owner is not named on their own ping line',
+    british.includes('-1x Destroyer lost Baltic Sea') && !british.includes('Japanese Easy AI'), british);
+  check('only British-owned units are listed, and France was not theirs to lose',
+    british.includes('-2x Infantry lost France')
+    && !british.includes('Submarine')
+    && !british.includes('France lost'), british);
   check('AI seat start is still not a ping', shouldPingHumanSeat({
     player: players[1], gameId: 'DAEWJH', turnIndex: 1, seatId: 'uk',
   }).reason === 'skip-ai');

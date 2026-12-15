@@ -159,6 +159,7 @@ import {
   resolveResignPlayerId,
   shouldLeaveLobbyAfterResign,
 } from './multiplayer/surrenderCore.js';
+import { moveRefusalSentence, noteMoveRefused } from './state/combatMoveEligibility.js';
 import {
   resolveHostOderId,
   resolveIsHost,
@@ -1724,10 +1725,23 @@ async function init() {
 
       if (event === 'state_updated' || event === 'turn_changed') {
         camera.dirty = true;
+        if (gameState?._movementEpochChanged) {
+          playerPanel.resetMovementUi();
+          movementUI.cancel();
+          isDraggingUnits = false;
+          dragSourceTerritory = null;
+          dragValidDestinations = [];
+          dragPathHover = undefined;
+          dragPlotCrossings = [];
+          territoryRenderer.setDragPath(null);
+          territoryRenderer.setDragDestination(null, false, false);
+          gameState._movementEpochChanged = false;
+        }
         const flushed = playerPanel.flushPeekForPhaseOrSeat({
           phase: gameState.phase,
           turnPhase: gameState.turnPhase,
           seatId: gameState.currentPlayer?.id,
+          round: gameState.round,
           capitalPeekStillLegal: false,
         });
         if (flushed) {
@@ -2209,13 +2223,14 @@ async function init() {
         const result = applySurrenderToState(json, resignId);
         if (result.changed) {
           gameState.loadFromJSON(json);
+          try { gameState.autoSave?.(); } catch { /* private mode */ }
+          archiveCurrentLog(gameState);
           if (shouldLeaveLobbyAfterResign({
             gameOver: alreadyOver || !!gameState.gameOver,
             winner: gameState.winner,
             humansRemain: !!result.humansRemain,
             surrenderEndedGame: !!result.gameOver,
           })) {
-            archiveCurrentLog(gameState);
             leaveToLobby();
             return;
           }
@@ -3152,7 +3167,19 @@ async function init() {
       turnPhase: gameState.turnPhase,
       hasSelection,
       destLegal,
-    })) return;
+    })) {
+      if (hasSelection && from && hit && !destLegal) {
+        playerPanel.moveRefusal = moveRefusalSentence(from.name, selected, unitDefs);
+        noteMoveRefused(gameState, {
+          from: from.name,
+          to: hit.name,
+          selection: selected,
+          gate: 'right_click',
+        });
+        playerPanel._scheduleRender?.();
+      }
+      return;
+    }
     playerPanel.movePendingDest = hit.name;
     playerPanel._dispatchAction({ dataset: { action: 'confirm-move' } });
     camera.dirty = true;
@@ -3434,13 +3461,37 @@ async function init() {
             legal.units,
             gameState.currentPlayer,
           );
-          // Illegal drops never reach here — the stack stays on the source.
           syncManager?.pushStateNow?.();
+          playerPanel.moveSelectedUnits = {};
+          playerPanel.movePendingDest = null;
+          playerPanel.moveRefusal = '';
+        } else if (!amphibious) {
+          playerPanel.moveRefusal = result?.error || moveRefusalSentence(
+            dragSourceTerritory.name,
+            playerPanel.moveSelectedUnits,
+            unitDefs,
+          );
+          noteMoveRefused(gameState, {
+            from: dragSourceTerritory.name,
+            to: hit.name,
+            selection: playerPanel.moveSelectedUnits,
+            gate: 'move_units',
+          });
+          playerPanel._scheduleRender?.();
         }
-
-        // Reset movement state
-        playerPanel.moveSelectedUnits = {};
-        playerPanel.movePendingDest = null;
+      } else if (hit && dragSourceTerritory) {
+        playerPanel.moveRefusal = moveRefusalSentence(
+          dragSourceTerritory.name,
+          playerPanel.moveSelectedUnits,
+          unitDefs,
+        );
+        noteMoveRefused(gameState, {
+          from: dragSourceTerritory.name,
+          to: hit.name,
+          selection: playerPanel.moveSelectedUnits,
+          gate: 'drag',
+        });
+        playerPanel._scheduleRender?.();
       }
 
       // Clear drag state
@@ -3924,6 +3975,18 @@ async function init() {
         } else if (plotOverlay) {
           territoryRenderer.renderPlotDim(ctx, plotOverlay.bright);
           territoryRenderer.renderValidMoveDestinations(ctx, plotOverlay.next, plotOverlay.isEnemy);
+        } else if (gameState && (gameState.turnPhase === TURN_PHASES.COMBAT_MOVE || gameState.turnPhase === TURN_PHASES.NON_COMBAT_MOVE)
+          && playerPanel.selectedTerritory
+          && Object.values(playerPanel.moveSelectedUnits || {}).some((qty) => Number(qty) > 0)) {
+          const rows = playerPanel._getValidDestinations(
+            playerPanel.selectedTerritory,
+            gameState.currentPlayer,
+            gameState.turnPhase === TURN_PHASES.COMBAT_MOVE,
+          );
+          const destinations = rows.map((row) => row.name);
+          const isEnemy = {};
+          for (const row of rows) isEnemy[row.name] = !!row.isEnemy;
+          territoryRenderer.renderValidMoveDestinations(ctx, destinations, isEnemy);
         } else if (movementUI.isMovementPhase() && movementUI.hasUnitsSelected()) {
           const { destinations, isEnemy } = movementUI.getDestinationsWithEnemyFlags();
           territoryRenderer.renderValidMoveDestinations(ctx, destinations, isEnemy);

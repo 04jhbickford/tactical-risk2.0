@@ -429,13 +429,13 @@ console.log('=== D resign after victory ===');
         humansRemain: true,
         surrenderEndedGame: false,
       }) === true);
-    check('mid-game resign with humans remaining stays',
+    check('mid-game resign with humans remaining leaves to the menu',
       shouldLeaveLobbyAfterResign({
         gameOver: false,
         winner: null,
         humansRemain: true,
         surrenderEndedGame: false,
-      }) === false);
+      }) === true);
     check('no humans left leaves',
       shouldLeaveLobbyAfterResign({
         gameOver: false,

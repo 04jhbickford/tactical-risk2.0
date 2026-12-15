@@ -264,12 +264,10 @@ console.log('=== turn ping naval losses, both fleets ===');
   }];
   const uk = formatRecipientLossSummary(events, { recipientId: 'british', players });
   const ger = formatRecipientLossSummary(events, { recipientId: 'germans', players });
-  for (const [who, text] of [['UK', uk], ['German', ger]]) {
-    check(`${who} ping lists the British destroyer and cruiser`,
-      text.includes('1x Destroyer') && text.includes('1x Cruiser'), text);
-    check(`${who} ping lists the German battleship and submarine`,
-      text.includes('1x Battleship') && text.includes('1x Submarine'), text);
-  }
+  check('UK ping lists only the British destroyer and cruiser',
+    uk.includes('1x Destroyer') && uk.includes('1x Cruiser') && !uk.includes('Battleship') && !uk.includes('Submarine'), uk);
+  check('German ping lists only the German battleship and submarine',
+    ger.includes('1x Battleship') && ger.includes('1x Submarine') && !ger.includes('Destroyer') && !ger.includes('Cruiser'), ger);
 }
 
 console.log('=== match log persists ===');
