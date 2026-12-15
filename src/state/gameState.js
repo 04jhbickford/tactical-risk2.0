@@ -1646,11 +1646,11 @@ export class GameState {
           // Check for capacity
           let capacity = 0;
           for (const carrier of carriers) {
-          const aircraft = carrier.aircraft || [];
-          capacity += Math.max(0, carrierCapacity(unitDefs, this, carrier.owner) - aircraft.length);
-        }
-        if (capacity > 0 && carrierDef.canCarry?.includes(unitType)) {
-          validLandings.push({ territory: destName, distance: info.distance, isCarrier: true });
+            const aircraft = carrier.aircraft || [];
+            capacity += Math.max(0, carrierCapacity(unitDefs, this, carrier.owner) - aircraft.length);
+          }
+          if (capacity > 0 && carrierDef.canCarry?.includes(unitType)) {
+            validLandings.push({ territory: destName, distance: info.distance, isCarrier: true });
           }
         }
       } else if (wasFriendlyAtStart) {

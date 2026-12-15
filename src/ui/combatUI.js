@@ -3785,10 +3785,10 @@ export class CombatUI {
     const attackerMech = qtyOf(attackers, MECHANIZED_INFANTRY);
     const pairedMech = support.mechSupported;
     const extraMech = attackerMech - pairedMech;
-    const gunsUsed = perGun > 0
-      ? Math.min(attackerArtillery, Math.ceil((pairedCount + pairedMech) / perGun) || 0)
-      : 0;
-    const extraArtillery = attackerArtillery - gunsUsed;
+    // The paired row shows the guns spent on infantry. A gun that only
+    // supports mechanized infantry stays on the artillery row, the same
+    // as one gun per infantry. Every artillery still appears once.
+    const extraArtillery = attackerArtillery - gunsForInfantry;
     const tacPairing = countPairing(attackers, {
       enabled: tacticalBombersEnabled(this.gameState?.gameOptions),
     });

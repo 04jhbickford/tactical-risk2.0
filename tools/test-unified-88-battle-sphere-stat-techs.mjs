@@ -54,7 +54,9 @@ const {
 } = await import(pathToFileURL(join(root, 'src/state/techStats.js')));
 const { carrierCapacity } = await import(pathToFileURL(join(root, 'src/state/carrierPlacement.js')));
 const { rollCombatSide, battleBoardStat, formatBattleBoardStat } = await import(pathToFileURL(join(root, 'src/state/combatRoll.js')));
-const { formatAttackerCombatLine } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')));
+const { CombatUI, formatAttackerCombatLine } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')));
+const { addMovedAirToTerritory } = await import(pathToFileURL(join(root, 'src/state/airLanding.js')));
+const { listIllegalAir } = await import(pathToFileURL(join(root, 'src/state/ncmAirCheck.js')));
 const { sharedMoveDestinations } = await import(pathToFileURL(join(root, 'src/state/combatMoveEligibility.js')));
 const { AIController } = await import(pathToFileURL(join(root, 'src/ai/aiController.js')));
 
@@ -378,6 +380,199 @@ console.log('=== advanced artillery ===');
     unitType: 'infantry', side: 'attack', unitDefs, owner: 'usa', gameState: gs, supported: true,
   });
   check('the battle board stat for supported infantry is 2', shown.value === 2 && formatBattleBoardStat(shown) === 'A2');
+}
+
+function forceHtml(gs, attackers, defenders, { dice = null } = {}) {
+  const ui = Object.create(CombatUI.prototype);
+  ui.gameState = gs;
+  ui.unitDefs = unitDefs;
+  ui.combatState = {
+    attackers,
+    defenders,
+    phase: dice ? 'selectCasualties' : 'ready',
+  };
+  ui.lastRolls = dice;
+  ui.currentTerritory = 'Home';
+  const usa = { id: 'usa', name: 'Usa', color: '#c00' };
+  const ger = { id: 'ger', name: 'Ger', color: '#333' };
+  return ui._renderExpandedForces(attackers, defenders, usa, ger);
+}
+
+function phoneOdds(gs, attackers, defenders) {
+  const ui = Object.create(CombatUI.prototype);
+  ui.gameState = gs;
+  ui.unitDefs = unitDefs;
+  ui.combatState = { attackers, defenders, phase: 'ready' };
+  ui.currentTerritory = 'Home';
+  ui.phoneCombatDetailSide = null;
+  ui._calculateProbability = () => 50;
+  ui._getTotalUnits = (units) => (units || []).reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0);
+  ui._currentTerritoryIsWater = () => false;
+  return ui._renderPhoneCombatSummary(
+    { id: 'usa', name: 'Usa', color: '#c00' },
+    { id: 'ger', name: 'Ger', color: '#333' },
+    'ready',
+    null,
+  );
+}
+
+function artilleryOnBoard(html) {
+  let guns = 0;
+  for (const row of String(html).split('combat-unit-row').slice(1)) {
+    const qty = row.match(/combat-unit-qty">([^<]+)</);
+    const type = row.match(/combat-type-name">([^<]+)</);
+    if (!qty || !type) continue;
+    if (type[1].includes('Inf + Art')) {
+      const parts = qty[1].split('+').map((part) => Number(part.trim()));
+      guns += parts[1] || 0;
+    } else if (/artillery/i.test(type[1])) {
+      guns += Number(qty[1]) || 0;
+    }
+  }
+  return guns;
+}
+
+console.log('=== battle board keeps every artillery ===');
+{
+  const classic = playState([{ name: 'Home', isWater: false, connections: [], owner: 'usa' }], {
+    techs: [],
+    options: { techSet: 'classic', mechanizedInfantry: true },
+  });
+  const mix = [
+    { type: 'artillery', quantity: 2, owner: 'usa' },
+    { type: 'infantry', quantity: 1, owner: 'usa' },
+    { type: 'mechanizedInfantry', quantity: 1, owner: 'usa' },
+  ];
+  const defenders = [{ type: 'infantry', quantity: 1, owner: 'ger' }];
+  const dice = {
+    attackRolls: [
+      { unitType: 'artillery', attackValue: 2, roll: 3, hit: false },
+      { unitType: 'artillery', attackValue: 2, roll: 1, hit: true },
+    ],
+    defenseRolls: [],
+  };
+  const mixed = forceHtml(classic, mix, defenders, { dice });
+  check('classic mech mix still shows both artillery',
+    artilleryOnBoard(mixed) === 2
+    && mixed.includes('1 + 1')
+    && mixed.includes('Mech infantry 2 (supported)')
+    && mixed.includes('artillery (unpaired)')
+    && (mixed.match(/die-mini/g) || []).length === 2,
+    mixed);
+  const oneGun = forceHtml(classic, [
+    { type: 'artillery', quantity: 1, owner: 'usa' },
+    { type: 'infantry', quantity: 2, owner: 'usa' },
+  ], defenders);
+  check('classic 1 artillery and 2 infantry stays 1 + 1',
+    oneGun.includes('1 + 1') && !oneGun.includes('2 + 1') && artilleryOnBoard(oneGun) === 1);
+  const twoGuns = forceHtml(classic, [
+    { type: 'artillery', quantity: 2, owner: 'usa' },
+    { type: 'infantry', quantity: 1, owner: 'usa' },
+  ], defenders);
+  check('classic 2 artillery and 1 infantry keeps the spare gun',
+    twoGuns.includes('1 + 1') && artilleryOnBoard(twoGuns) === 2 && twoGuns.includes('artillery (unpaired)'));
+
+  const sphere = playState([{ name: 'Home', isWater: false, connections: [], owner: 'usa' }], {
+    techs: [ADVANCED_ARTILLERY],
+  });
+  const boosted = forceHtml(sphere, [
+    { type: 'artillery', quantity: 1, owner: 'usa' },
+    { type: 'infantry', quantity: 2, owner: 'usa' },
+  ], defenders);
+  check('Advanced Artillery board shows 2 infantry on 1 gun at A2',
+    boosted.includes('2 + 1') && boosted.includes('>A2<') && artilleryOnBoard(boosted) === 1);
+  const third = forceHtml(sphere, [
+    { type: 'artillery', quantity: 1, owner: 'usa' },
+    { type: 'infantry', quantity: 3, owner: 'usa' },
+  ], []);
+  check('the third infantry stays at A1 on the board',
+    third.includes('2 + 1') && third.includes('infantry (unpaired)') && third.includes('>A1<'));
+  const odds = phoneOdds(sphere, [
+    { type: 'infantry', quantity: 2, owner: 'usa' },
+    { type: 'artillery', quantity: 1, owner: 'usa' },
+  ], defenders);
+  check('the phone odds line uses two-per-gun support',
+    odds.includes('2 infantry A2') && odds.includes('1 artillery A2') && !odds.includes('1 infantry A1'),
+    odds);
+}
+
+console.log('=== range and capacity stay on the owner ===');
+{
+  const moved = playState(landChain(), { techs: [MOBILE_ARTILLERY] });
+  check('Mobile Artillery does not change infantry movement',
+    unitMoveRange(moved, 'usa', 'infantry', unitDefs.infantry) === 1);
+  check('Mobile Artillery does not change armour movement',
+    unitMoveRange(moved, 'usa', 'armour', unitDefs.armour) === unitDefs.armour.movement);
+
+  const host = playState([
+    { name: 'Sea', isWater: true, connections: [], owner: null },
+  ], { techs: [EXPANDED_CARRIERS] });
+  host.areAllies = () => true;
+  host.currentPlayerIndex = 1;
+  const aboard = {
+    Sea: [{
+      type: 'carrier',
+      id: 'cv-ally',
+      owner: 'usa',
+      quantity: 1,
+      aircraft: [
+        { type: 'fighter', owner: 'ger' },
+        { type: 'fighter', owner: 'ger' },
+      ],
+    }],
+  };
+  const landed = addMovedAirToTerritory(aboard, {
+    destination: 'Sea',
+    type: 'fighter',
+    owner: 'ger',
+    quantity: 1,
+    destIsWater: true,
+    unitDefs,
+    gameState: host,
+  });
+  const hull = aboard.Sea.find((unit) => unit.type === 'carrier');
+  check('post-combat landing puts a 3rd fighter on the tech holder hull',
+    landed === 1 && hull.aircraft.length === 3, { landed, aboard: hull.aircraft.length });
+
+  const guestHull = {
+    Sea: [{
+      type: 'carrier',
+      id: 'cv-guest',
+      owner: 'ger',
+      quantity: 1,
+      aircraft: [
+        { type: 'fighter', owner: 'usa' },
+        { type: 'fighter', owner: 'usa' },
+      ],
+    }],
+  };
+  host.currentPlayerIndex = 0;
+  const refused = addMovedAirToTerritory(guestHull, {
+    destination: 'Sea',
+    type: 'fighter',
+    owner: 'usa',
+    quantity: 1,
+    destIsWater: true,
+    unitDefs,
+    gameState: host,
+  });
+  check('an allied hull without the tech still refuses a 3rd fighter',
+    refused === 0 && guestHull.Sea[0].aircraft.length === 2, refused);
+
+  const loose = {
+    hasTech(id, tech) { return id === 'usa' && tech === EXPANDED_CARRIERS; },
+    areAllies() { return true; },
+    territoryByName: { Sea: { isWater: true } },
+    units: {
+      Sea: [
+        { type: 'carrier', id: 'cv-loose', owner: 'usa', quantity: 1, aircraft: [] },
+        { type: 'fighter', owner: 'ger', quantity: 3 },
+      ],
+    },
+  };
+  const over = listIllegalAir(loose, unitDefs, 'ger');
+  const dropped = over.filter((row) => row.type === 'fighter').reduce((sum, row) => sum + row.quantity, 0);
+  check('three loose fighters fit a 3-slot allied hull', dropped === 0, over);
 }
 
 console.log('=== tech log ===');
