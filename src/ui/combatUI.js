@@ -80,8 +80,12 @@ export function formatCombatForceLine(units, formatName = formatUnitName, statFo
 // Defenders keep the plain catalog line.
 export function formatAttackerCombatLine(units, { enabled = true, statFor = null } = {}) {
   const pairing = countPairing(units, { enabled: enabled !== false });
+  // Same support book the dice consume: infantry take the guns first,
+  // then mechanized infantry. One call, not a second copy of the +1.
+  const support = artillerySupportState(units, { applyInfantry: true });
   let pairedLeft = pairing.paired;
-  let mechLeft = artillerySupportState(units, { applyInfantry: true }).mechSupported;
+  let infantryLeft = support.infantrySupported;
+  let mechLeft = support.mechSupported;
   const mark = (type, flags) => {
     if (typeof statFor !== 'function') return '';
     const label = statFor(type, flags) || '';
@@ -91,12 +95,13 @@ export function formatAttackerCombatLine(units, { enabled = true, statFor = null
   for (const { type, quantity } of summarizeCombatForce(units)) {
     const qty = Math.max(0, Number(quantity) || 0);
     if (qty <= 0) continue;
+    const name = String(formatUnitName(type) || type).toLowerCase();
     if (type === 'tacticalBomber' && pairedLeft > 0) {
       const boosted = Math.min(qty, pairedLeft);
       pairedLeft -= boosted;
       parts.push(`${boosted} ${TACTICAL_PAIR_LABEL}${mark(type, { paired: true })}`);
       const rest = qty - boosted;
-      if (rest > 0) parts.push(`${rest} ${formatUnitName(type).toLowerCase()}${mark(type, {})}`);
+      if (rest > 0) parts.push(`${rest} ${name}${mark(type, {})}`);
       continue;
     }
     if (type === MECHANIZED_INFANTRY && mechLeft > 0) {
@@ -104,10 +109,26 @@ export function formatAttackerCombatLine(units, { enabled = true, statFor = null
       mechLeft -= boosted;
       parts.push(`${boosted} ${MECHANIZED_SUPPORT_LABEL}${mark(type, { supported: true })}`);
       const rest = qty - boosted;
-      if (rest > 0) parts.push(`${rest} ${formatUnitName(type).toLowerCase()}${mark(type, {})}`);
+      if (rest > 0) parts.push(`${rest} ${name}${mark(type, {})}`);
       continue;
     }
-    parts.push(`${qty} ${String(formatUnitName(type) || type).toLowerCase()}${mark(type, {})}`);
+    // Supported and plain infantry roll different numbers. Show each run.
+    // When every die agrees, keep one count.
+    if (type === 'infantry' && infantryLeft > 0 && typeof statFor === 'function') {
+      const boosted = Math.min(qty, infantryLeft);
+      infantryLeft -= boosted;
+      const supportedLabel = mark(type, { supported: true });
+      const plainLabel = mark(type, {});
+      if (supportedLabel === plainLabel) {
+        parts.push(`${qty} ${name}${plainLabel}`);
+      } else {
+        parts.push(`${boosted} ${name}${supportedLabel}`);
+        const rest = qty - boosted;
+        if (rest > 0) parts.push(`${rest} ${name}${plainLabel}`);
+      }
+      continue;
+    }
+    parts.push(`${qty} ${name}${mark(type, {})}`);
   }
   return parts.join(' · ');
 }

@@ -4,7 +4,7 @@
 
 ## 12.15.26 — Past Battles newest first, battle board shows the die's stat
 
-Stamp `V2.81.57-unified.86`. Schema stays 12. Past Battles lists the newest battle first: game round, then the player's turn, then that battle's place in the turn. Each battle's combat rounds stay together in order 1, 2, 3. A record with no turn stays in the previous order, after the ones that have a turn. The battle board prints the attack or defence the dice use. A fighter with Jets shows D5. A heavy bomber shows A4×2. Super Subs, artillery support, tactical pairing, and Radar (AA hits on 2) use that same stat. A local game keeps that battle list in memory for this screen and does not write it onto the synced game doc. No unit cost, unit stat, or dice rule changed.
+Stamp `V2.81.57-unified.86`. Schema stays 12. Past Battles lists the newest battle first: game round, then the player's turn, then that battle's place in the turn. Each battle's combat rounds stay together in order 1, 2, 3. A record with no turn stays in the previous order, after the ones that have a turn. The battle board prints the attack or defence the dice use. A fighter with Jets shows D5. A heavy bomber shows A4×2. Super Subs, artillery support, tactical pairing, and Radar (AA hits on 2) use that same stat. The phone Odds attack line splits supported infantry from the rest, using the same artillery-support count the dice use, so 2 infantry and 1 artillery read "1 infantry A2 · 1 infantry A1 · 1 artillery A2". A local game keeps that battle list in memory for this screen and does not write it onto the synced game doc. No unit cost, unit stat, or dice rule changed.
 
 Reports 1578421757587751123, 1579238754445697247. Approved under standing rule t7642u.
 

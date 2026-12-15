@@ -52,7 +52,7 @@ const { battlesFromDiceSources } = await import(pathToFileURL(join(root, 'src/st
 const { renderBattleDiceFromModel } = await import(pathToFileURL(join(root, 'src/ui/battleDicePanel.js')));
 const combatRoll = await import(pathToFileURL(join(root, 'src/state/combatRoll.js')));
 const { aaGunDefendValue } = await import(pathToFileURL(join(root, 'src/state/radioDeception.js')));
-const { CombatUI } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')));
+const { CombatUI, formatAttackerCombatLine } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')));
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
 
@@ -287,6 +287,177 @@ console.log('=== battle board stats ===');
   );
   check('the battle board prints the modified bomber and fighter stats',
     board.includes('>A4×2<') && board.includes('>D5<') && board.includes('>D2<') && !board.includes('>D4<'));
+}
+
+console.log('=== odds line matches the dice ===');
+{
+  const quiet = { hasTech() { return false; }, gameOptions: {} };
+  const statFor = (type, flags = {}) => combatRoll.formatBattleBoardStat(combatRoll.battleBoardStat({
+    unitType: type,
+    side: 'attack',
+    unitDefs,
+    owner: 'X',
+    gameState: quiet,
+    supported: !!flags.supported,
+    paired: !!flags.paired,
+  }), 'attack');
+  const needsByType = (units) => {
+    const by = {};
+    combatRoll.rollCombatSide({
+      units,
+      type: 'attack',
+      unitDefs,
+      gameState: quiet,
+      rollDie: (meta) => {
+        const list = by[meta.unit] || [];
+        list.push(meta.need);
+        by[meta.unit] = list;
+        return 1;
+      },
+      applyInfantry: true,
+      contextLabel: 'odds',
+      side: 'attacker',
+      seatOwner: 'X',
+      gameOptions: {},
+    });
+    return by;
+  };
+  const lineByType = (line) => {
+    const by = {};
+    for (const part of String(line).split(' · ')) {
+      const match = part.trim().match(/^(\d+)\s+(.+?)\s+A(\d+)/);
+      if (!match) continue;
+      const count = Number(match[1]);
+      const name = match[2].toLowerCase();
+      const type = name.includes('artillery') ? 'artillery' : 'infantry';
+      const value = Number(match[3]);
+      const list = by[type] || [];
+      for (let i = 0; i < count; i += 1) list.push(value);
+      by[type] = list;
+    }
+    return by;
+  };
+  const same = (a, b) => {
+    const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].sort();
+    return keys.every((key) => {
+      const left = (a[key] || []).slice().sort((x, y) => x - y).join(',');
+      const right = (b[key] || []).slice().sort((x, y) => x - y).join(',');
+      return left === right;
+    });
+  };
+  const cases = [
+    [{ type: 'infantry', quantity: 2, owner: 'X' }, { type: 'artillery', quantity: 1, owner: 'X' }],
+    [{ type: 'infantry', quantity: 3, owner: 'X' }, { type: 'artillery', quantity: 1, owner: 'X' }],
+    [{ type: 'infantry', quantity: 1, owner: 'X' }, { type: 'artillery', quantity: 2, owner: 'X' }],
+    [{ type: 'infantry', quantity: 2, owner: 'X' }],
+  ];
+  for (const units of cases) {
+    const dice = needsByType(units);
+    const line = formatAttackerCombatLine(units, { enabled: true, statFor });
+    const label = units.map((unit) => `${unit.quantity}${unit.type[0]}`).join('+');
+    check(`odds line numbers match the dice (${label})`, same(dice, lineByType(line)), line);
+  }
+  const mixed = formatAttackerCombatLine(cases[0], { enabled: true, statFor });
+  check('one supported infantry and one plain infantry are separate runs',
+    mixed.includes('1 infantry A2') && mixed.includes('1 infantry A1') && mixed.includes('1 artillery A2'),
+    mixed);
+  const plain = formatAttackerCombatLine(cases[3], { enabled: true, statFor });
+  check('infantry with no artillery stay one run at A1', plain === '2 infantry A1', plain);
+}
+
+console.log('=== modifier scope and order ties ===');
+{
+  const lbl = (tech, type, side) => combatRoll.formatBattleBoardStat(combatRoll.battleBoardStat({
+    unitType: type,
+    side,
+    unitDefs,
+    owner: 'X',
+    gameState: { hasTech: (id, name) => name === tech, playerTechs: {} },
+  }), side);
+  check('Jets raises fighters only',
+    lbl('jets', 'fighter', 'defense') === 'D5'
+    && lbl('jets', 'infantry', 'defense') === 'D2'
+    && lbl('jets', 'bomber', 'defense') === 'D1'
+    && lbl('jets', 'fighter', 'attack') === 'A4');
+  check('Heavy Bombers adds a die for bombers only',
+    lbl('heavyBombers', 'bomber', 'attack') === 'A4×2'
+    && lbl('heavyBombers', 'infantry', 'attack') === 'A1');
+  check('Super Subs raises submarines only',
+    lbl('superSubs', 'submarine', 'attack') === 'A3'
+    && lbl('superSubs', 'destroyer', 'attack') === `A${unitDefs.destroyer.attack}`);
+
+  const ev = (territory, turn, battleRound, playerId, extra = {}) => ({
+    kind: 'combat',
+    territory,
+    turn,
+    playerId,
+    payload: { roundIndex: battleRound, attackRolls: [1], defenseRolls: [1] },
+    ...extra,
+  });
+  const seq = (events) => battlesFromDiceSources({ batches: [], events })
+    .map((row) => `${row.territory}#${row.battleRound}`).join(' ');
+  check('two battles by one attacker stay separate blocks, later first',
+    seq([
+      ev('Persia', 7, 1, 'A', { ts: 10 }),
+      ev('Persia', 7, 2, 'A', { ts: 20 }),
+      ev('Persia', 7, 3, 'A', { ts: 30 }),
+      ev('Kazakh', 7, 1, 'A', { ts: 40 }),
+      ev('Kazakh', 7, 2, 'A', { ts: 50 }),
+    ]) === 'Kazakh#1 Kazakh#2 Persia#1 Persia#2 Persia#3');
+  const split = battlesFromDiceSources({
+    batches: [],
+    events: [ev('Persia', 7, 1, 'A', { ts: 10 }), ev('Persia', 7, 1, 'B', { ts: 20 })],
+  });
+  check('two attackers in one territory and round stay separate', split.length === 2, split.length);
+  check('battle order breaks a tie when time is missing',
+    seq([
+      ev('Persia', 7, 1, 'A', { turnIndex: 1, battleOrder: 1 }),
+      ev('Kazakh', 7, 1, 'A', { turnIndex: 1, battleOrder: 2 }),
+    ]) === 'Kazakh#1 Persia#1');
+  check('arrival order breaks the last tie',
+    seq([
+      ev('Persia', 7, 1, 'A'),
+      ev('Persia', 7, 2, 'A'),
+      ev('Kazakh', 7, 1, 'A'),
+    ]) === 'Kazakh#1 Persia#1 Persia#2');
+  check('a newer game round is first',
+    seq([
+      ev('Persia', 8, 1, 'A', { ts: 5 }),
+      ev('Kazakh', 9, 1, 'A', { ts: 1 }),
+    ]) === 'Kazakh#1 Persia#1');
+
+  const mk = (territory, battleRound, side, seat, ts, diceSeq) => ({
+    territory,
+    battleRound,
+    side,
+    playerSeat: seat,
+    round: 5,
+    ts,
+    seq: diceSeq,
+    dice: [{ unit: 'infantry', face: 3, need: 2 }],
+  });
+  const batches = [];
+  let diceSeq = 0;
+  for (let round = 1; round <= 4; round += 1) {
+    diceSeq += 1;
+    batches.push(mk('Persia', round, 'attacker', 'human', 1000 + round, diceSeq));
+    diceSeq += 1;
+    batches.push(mk('Persia', round, 'defender', 'dne', 1000 + round, diceSeq));
+  }
+  for (let round = 1; round <= 4; round += 1) {
+    diceSeq += 1;
+    batches.push(mk('Kazakh S.S.R.', round, 'attacker', 'ai', 2000 + round, diceSeq));
+    diceSeq += 1;
+    batches.push(mk('Kazakh S.S.R.', round, 'defender', 'rus', 2000 + round, diceSeq));
+  }
+  const shuffled = batches.slice().sort((a, b) => ((a.seq * 7) % 5) - ((b.seq * 7) % 5));
+  const cloud = battlesFromDiceSources({ batches: shuffled, events: [] });
+  const cloudSig = cloud.map((row) => `${row.territory}#${row.battleRound}`).join(' ');
+  check('cloud batches put the newer battle first with rounds 1..4',
+    cloudSig === 'Kazakh S.S.R.#1 Kazakh S.S.R.#2 Kazakh S.S.R.#3 Kazakh S.S.R.#4 Persia#1 Persia#2 Persia#3 Persia#4',
+    cloudSig);
+  check('each cloud battle round keeps both sides',
+    cloud.every((row) => row.attacker.length === 1 && row.defender.length === 1));
 }
 
 console.log(failures === 0 ? '\nall unified.86 checks passed' : `\n${failures} FAILURES`);
