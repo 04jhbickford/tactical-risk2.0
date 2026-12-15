@@ -46,7 +46,8 @@ import {
 import { TerritoryTooltip } from './ui/territoryTooltip.js';
 import { PurchasePopup } from './ui/purchasePopup.js';
 import { MovementUI } from './ui/movementUI.js';
-import { pointerStartsUnitDrag, rightClickConfirmsMove } from './ui/mapPointer.js';
+import { pointerStartsUnitDrag, rightClickConfirmsMove, unitGestureSource } from './ui/mapPointer.js';
+import { applyRemoteMovementReset } from './ui/movementReset.js';
 import { dragMovementRoute } from './map/dragPath.js';
 import { plotCurrentName, plotDragSteps } from './ui/plotCourse.js';
 import { CombatUI } from './ui/combatUI.js';
@@ -159,7 +160,7 @@ import {
   resolveResignPlayerId,
   shouldLeaveLobbyAfterResign,
 } from './multiplayer/surrenderCore.js';
-import { moveRefusalSentence, noteMoveRefused } from './state/combatMoveEligibility.js';
+import { noteMoveRefused } from './state/combatMoveEligibility.js';
 import {
   resolveHostOderId,
   resolveIsHost,
@@ -171,7 +172,7 @@ import {
 } from './multiplayer/rematchRecovery.js';
 import { createMultiplayerGuard } from './multiplayer/multiplayerGuard.js';
 import { getPresenceManager } from './multiplayer/presenceManager.js';
-import { computeHumanPresent, mayRunAI } from './multiplayer/aiPolicy.js';
+import { canRunLocalAi, computeHumanPresent, mayRunAI } from './multiplayer/aiPolicy.js';
 import {
   shouldEjectFromMatch,
   shouldAccumulateHostOfflineMs,
@@ -455,6 +456,7 @@ async function init() {
   // Player panel (replaces territory-focused sidebar)
   const playerPanel = new PlayerPanel();
   playerPanel.setUnitDefs(unitDefs);
+  playerPanel.requestMapPaint = () => { camera.dirty = true; };
   const phoneSheetEl = document.getElementById('sidebar');
   if (phoneSheetEl && typeof ResizeObserver !== 'undefined') {
     const phoneSheetObserver = new ResizeObserver(() => syncPacificPhoneSheetInset());
@@ -1725,18 +1727,19 @@ async function init() {
 
       if (event === 'state_updated' || event === 'turn_changed') {
         camera.dirty = true;
-        if (gameState?._movementEpochChanged) {
-          playerPanel.resetMovementUi();
-          movementUI.cancel();
-          isDraggingUnits = false;
-          dragSourceTerritory = null;
-          dragValidDestinations = [];
-          dragPathHover = undefined;
-          dragPlotCrossings = [];
-          territoryRenderer.setDragPath(null);
-          territoryRenderer.setDragDestination(null, false, false);
-          gameState._movementEpochChanged = false;
-        }
+        applyRemoteMovementReset(gameState, {
+          resetMovementUi: () => playerPanel.resetMovementUi(),
+          cancelMovement: () => movementUI.cancel(),
+          clearDrag: () => {
+            isDraggingUnits = false;
+            dragSourceTerritory = null;
+            dragValidDestinations = [];
+            dragPathHover = undefined;
+            dragPlotCrossings = [];
+            territoryRenderer.setDragPath(null);
+            territoryRenderer.setDragDestination(null, false, false);
+          },
+        });
         const flushed = playerPanel.flushPeekForPhaseOrSeat({
           phase: gameState.phase,
           turnPhase: gameState.turnPhase,
@@ -2107,8 +2110,7 @@ async function init() {
       // failover client) runs AI turns. Bug 2: additionally, unless the game is
       // configured to run AI unattended, AI turns pause when no human is present
       // so an abandoned game truly stops rather than churning AI turns.
-      aiController.setCanAct(() => {
-        if (!gameState.isMultiplayer) return true;
+      aiController.setCanAct(() => canRunLocalAi(gameState, () => {
         const aiHasAuthority = syncManager?.hasAIAuthority() === true;
         const humanPresent = computeHumanPresent({
           players: gameState.players || [],
@@ -2120,7 +2122,7 @@ async function init() {
           runsWhenUnattended: gameState.aiRunsWhenUnattended === true,
           humanPresent
         });
-      });
+      }));
     }
 
     // Wire up components
@@ -2162,6 +2164,7 @@ async function init() {
     dismissStartupLoader();
 
     const leaveToLobby = () => {
+      try { aiController?.setGameState(null); } catch { /* already stopped */ }
       try { actionLog.flush?.(); } catch { /* private mode */ }
       document.title = 'Tactical Risk';
       forgetLastMatch();
@@ -2959,6 +2962,17 @@ async function init() {
     return false;
   };
 
+  // A unit icon wins over the polygon under it. Persia's tanks are drawn
+  // on top of the Red Sea Zone; the gesture territory is Persia.
+  const territoryUnderPointer = (clientX, clientY) => {
+    if (!gameState) return null;
+    const world = camera.screenToWorld(clientX, clientY);
+    const wrappedX = wrapX(world.x);
+    const polygonHit = territoryMap.hitTest(wrappedX, world.y);
+    const unitHit = unitRenderer?.hitTestUnit(wrappedX, world.y, camera.zoom);
+    return unitGestureSource(gameState.territoryByName, unitHit) || polygonHit;
+  };
+
   const capitalPlacementHit = (hit, x, y) => resolveOwnedIslandCapitalHit({
     hit,
     x,
@@ -2993,7 +3007,7 @@ async function init() {
       return false;
     }
     let world = camera.screenToWorld(e.clientX, e.clientY);
-    let hit = capitalPlacementHit(territoryMap.hitTest(wrapX(world.x), world.y), wrapX(world.x), world.y);
+    let hit = capitalPlacementHit(territoryUnderPointer(e.clientX, e.clientY), wrapX(world.x), world.y);
     if (!hit && shouldRefitPhoneSetupHit({
       mobile: true,
       phase: gameState.phase,
@@ -3002,7 +3016,7 @@ async function init() {
       resizeCanvas();
       fitPhoneCamera();
       world = camera.screenToWorld(e.clientX, e.clientY);
-      hit = capitalPlacementHit(territoryMap.hitTest(wrapX(world.x), world.y), wrapX(world.x), world.y);
+      hit = capitalPlacementHit(territoryUnderPointer(e.clientX, e.clientY), wrapX(world.x), world.y);
     }
     if (!hit) return false;
     if (!shouldCommitPhoneSetupTap({
@@ -3103,7 +3117,7 @@ async function init() {
         phoneHoldTimer = null;
         if (!isMobileShell() || !gameState) return;
         const world = camera.screenToWorld(phoneHoldStart.x, phoneHoldStart.y);
-        const hit = territoryMap.hitTest(wrapX(world.x), world.y);
+        const hit = territoryUnderPointer(phoneHoldStart.x, phoneHoldStart.y);
         if (!hit) return;
         if (!shouldInspectPhoneHold({
           mobile: true,
@@ -3122,7 +3136,6 @@ async function init() {
     if (gameState && e.button === 0 && !gameState.currentPlayer?.isAI) {
       const world = camera.screenToWorld(e.clientX, e.clientY);
       const wrappedX = wrapX(world.x);
-      const hit = territoryMap.hitTest(wrappedX, world.y);
       const unitHit = unitRenderer?.hitTestUnit(wrappedX, world.y, camera.zoom);
       unitDragGesture = pointerStartsUnitDrag({
         button: e.button,
@@ -3132,9 +3145,10 @@ async function init() {
         selectedUnits: playerPanel.moveSelectedUnits,
         currentPlayerId: gameState.currentPlayer?.id,
       });
-      if (unitDragGesture && hit) {
+      const source = unitGestureSource(gameState.territoryByName, unitHit);
+      if (unitDragGesture && source) {
         dragStartPos = { x: e.clientX, y: e.clientY };
-        dragSourceTerritory = hit;
+        dragSourceTerritory = source;
         dragCurrentPos = { x: e.clientX, y: e.clientY };
       }
     }
@@ -3154,8 +3168,7 @@ async function init() {
     if (playerPanel.isPlotting?.()) return;
     const selected = playerPanel.moveSelectedUnits || {};
     const hasSelection = Object.values(selected).some((qty) => Number(qty) > 0);
-    const world = camera.screenToWorld(e.clientX, e.clientY);
-    const hit = territoryMap.hitTest(wrapX(world.x), world.y);
+    const hit = territoryUnderPointer(e.clientX, e.clientY);
     const from = playerPanel.selectedTerritory;
     const isCombatMove = gameState.turnPhase === TURN_PHASES.COMBAT_MOVE;
     const dests = (hit && from)
@@ -3169,7 +3182,7 @@ async function init() {
       destLegal,
     })) {
       if (hasSelection && from && hit && !destLegal) {
-        playerPanel.moveRefusal = moveRefusalSentence(from.name, selected, unitDefs);
+        playerPanel.refuseMove(hit.name);
         noteMoveRefused(gameState, {
           from: from.name,
           to: hit.name,
@@ -3237,9 +3250,7 @@ async function init() {
       dragCurrentPos = { x: e.clientX, y: e.clientY };
 
       // Get territory under cursor
-      const world = camera.screenToWorld(e.clientX, e.clientY);
-      const wrappedX = wrapX(world.x);
-      const hit = territoryMap.hitTest(wrappedX, world.y);
+      const hit = territoryUnderPointer(e.clientX, e.clientY);
 
       hoverTerritory = hit;
       camera.dirty = true;
@@ -3391,8 +3402,7 @@ async function init() {
 
     // Handle drag-and-drop unit movement completion
     if (isDraggingUnits && dragSourceTerritory) {
-      const world = camera.screenToWorld(e.clientX, e.clientY);
-      const hit = territoryMap.hitTest(wrapX(world.x), world.y);
+      const hit = territoryUnderPointer(e.clientX, e.clientY);
 
       // Check if dropped on a valid destination
       const validDest = hit && dragValidDestinations.find(d => d.name === hit.name);
@@ -3466,11 +3476,7 @@ async function init() {
           playerPanel.movePendingDest = null;
           playerPanel.moveRefusal = '';
         } else if (!amphibious) {
-          playerPanel.moveRefusal = result?.error || moveRefusalSentence(
-            dragSourceTerritory.name,
-            playerPanel.moveSelectedUnits,
-            unitDefs,
-          );
+          playerPanel.refuseMove(hit.name);
           noteMoveRefused(gameState, {
             from: dragSourceTerritory.name,
             to: hit.name,
@@ -3480,11 +3486,7 @@ async function init() {
           playerPanel._scheduleRender?.();
         }
       } else if (hit && dragSourceTerritory) {
-        playerPanel.moveRefusal = moveRefusalSentence(
-          dragSourceTerritory.name,
-          playerPanel.moveSelectedUnits,
-          unitDefs,
-        );
+        playerPanel.refuseMove(hit.name);
         noteMoveRefused(gameState, {
           from: dragSourceTerritory.name,
           to: hit.name,
@@ -3537,7 +3539,7 @@ async function init() {
       }
       const world = camera.screenToWorld(e.clientX, e.clientY);
       const wrappedWorldX = wrapX(world.x);
-      const hit = capitalPlacementHit(territoryMap.hitTest(wrappedWorldX, world.y), wrappedWorldX, world.y);
+      const hit = capitalPlacementHit(territoryUnderPointer(e.clientX, e.clientY), wrappedWorldX, world.y);
       console.log('[MouseUp] Hit test result:', hit?.name || 'null');
 
       // DEBUG: Log sea zone click coordinates for positioning naval units
@@ -3978,11 +3980,7 @@ async function init() {
         } else if (gameState && (gameState.turnPhase === TURN_PHASES.COMBAT_MOVE || gameState.turnPhase === TURN_PHASES.NON_COMBAT_MOVE)
           && playerPanel.selectedTerritory
           && Object.values(playerPanel.moveSelectedUnits || {}).some((qty) => Number(qty) > 0)) {
-          const rows = playerPanel._getValidDestinations(
-            playerPanel.selectedTerritory,
-            gameState.currentPlayer,
-            gameState.turnPhase === TURN_PHASES.COMBAT_MOVE,
-          );
+          const rows = playerPanel.litMoveDestinations();
           const destinations = rows.map((row) => row.name);
           const isEnemy = {};
           for (const row of rows) isEnemy[row.name] = !!row.isEnemy;

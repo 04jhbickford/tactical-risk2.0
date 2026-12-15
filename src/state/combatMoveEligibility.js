@@ -259,6 +259,8 @@ function airCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isCo
   if (!def?.isAir) return false;
   const toT = gameState.territoryByName?.[toName];
   if (!toT) return false;
+  // sharedMoveDestinations already filtered this air set with one BFS.
+  if (gameState._moveReach?.air) return gameState._moveReach.air.has(toName);
   const longRange = !!gameState.hasTech?.(playerId, 'longRangeAircraft');
   const range = (def.movement || 4) + (longRange ? 2 : 0);
   if (fromName !== toName && typeof gameState.canAirUnitReach === 'function'
@@ -289,6 +291,8 @@ function landCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isC
   const toT = gameState.territoryByName?.[toName];
   if (!def?.isLand || !toT) return false;
   if (isCombatMove && unit.type === 'aaGun') return false;
+  // A dest in the stack's land BFS is reachable for every selected land unit.
+  if (gameState._moveReach?.land?.has(toName)) return true;
   const range = typeof gameState.landMovementRemaining === 'function'
     ? gameState.landMovementRemaining(fromName, unit.type, playerId, def)
     : (def.movement || 1);
@@ -316,6 +320,7 @@ function landCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isC
 function seaCanEnter(gameState, fromName, toName, range, playerId, isCombatMove) {
   const toT = gameState.territoryByName?.[toName];
   if (!toT?.isWater) return false;
+  if (gameState._moveReach?.sea?.has(toName)) return true;
   if (typeof gameState.canalTransitAllowed === 'function'
     && !gameState.canalTransitAllowed(fromName, toName, playerId)) {
     return false;
@@ -458,65 +463,239 @@ function selectionFullyLegal(gameState, fromName, toName, selection, unitDefs) {
   return null;
 }
 
-// Destinations moveUnits will take for this selection. Land, air, and sea
-// all go through legalMoveForDestination, which calls the same reachability
-// gameState.moveUnits uses.
+function boardStamp(gameState) {
+  const parts = [
+    gameState.actionSeq || 0,
+    gameState._destEpoch || 0,
+    gameState.round || 0,
+    gameState.turnPhase || '',
+    gameState.currentPlayer?.id || '',
+    gameState.gameOptions?.landBridges === false ? 0 : 1,
+    gameState.gameOptions?.landBridgeBlocking === false ? 0 : 1,
+  ];
+  const owners = gameState.territoryState;
+  if (owners) {
+    for (const name of Object.keys(owners)) {
+      const row = owners[name];
+      if (!row?.owner && !row?.isCapital) continue;
+      parts.push(name, row.owner || '', row.isCapital ? 1 : 0);
+    }
+  }
+  const units = gameState.units;
+  if (units) {
+    for (const name of Object.keys(units)) {
+      const list = units[name];
+      if (!list?.length) continue;
+      parts.push(name);
+      for (const unit of list) {
+        parts.push(
+          unit?.type || '',
+          unit?.owner || '',
+          Number(unit?.quantity) || 0,
+          unit?.moved ? 1 : 0,
+          Number(unit?.movementUsed) || 0,
+          unit?.id || '',
+        );
+      }
+    }
+  }
+  return parts.join('\u001f');
+}
+
+function selectionCacheKey(selection) {
+  return Object.keys(selection || {})
+    .filter((key) => Number(selection[key]) > 0)
+    .sort()
+    .map((key) => `${key}:${Number(selection[key]) || 0}`)
+    .join(',');
+}
+
+function landRangeOf(gameState, fromName, unit, unitDefs, playerId) {
+  const def = unitDefs[unit.type];
+  return typeof gameState.landMovementRemaining === 'function'
+    ? gameState.landMovementRemaining(fromName, unit.type, playerId, def)
+    : (def?.movement || 1);
+}
+
+function airRangeOf(gameState, unit, unitDefs, playerId) {
+  const def = unitDefs[unit.type];
+  const base = def?.movement || 4;
+  return base + (gameState.hasTech?.(playerId, 'longRangeAircraft') ? 2 : 0);
+}
+
+// Reachable names first, then legalMoveForDestination only on that set.
+// One BFS per class. The full-map sweep was the frame-time regression.
+function moveCandidateReach(gameState, fromName, selection, unitDefs) {
+  const names = new Set();
+  const phase = gameState.turnPhase;
+  const isCombat = phase === 'combat_move';
+  const playerId = gameState.currentPlayer?.id;
+  const picked = decomposeMoveSelection(selection);
+  const fromT = gameState.territoryByName?.[fromName];
+  const landUnits = picked.units.filter((unit) => unitDefs?.[unit.type]?.isLand);
+  const airUnits = picked.units.filter((unit) => unitDefs?.[unit.type]?.isAir);
+  const seaUnits = picked.units.filter((unit) => unitDefs?.[unit.type]?.isSea);
+  const land = new Map();
+  const air = new Map();
+  const sea = new Map();
+
+  if (landUnits.length && !fromT?.isWater && typeof gameState.getReachableTerritoriesForLand === 'function') {
+    const minMovement = Math.min(...landUnits.map((unit) => landRangeOf(gameState, fromName, unit, unitDefs, playerId)));
+    if (minMovement > 0) {
+      const reachable = gameState.getReachableTerritoriesForLand(
+        fromName,
+        minMovement,
+        playerId,
+        isCombat,
+        landBlitzOptions(landUnits, { isCombatMove: isCombat }),
+      );
+      for (const [name, info] of reachable) {
+        if (name === fromName) continue;
+        land.set(name, info);
+        names.add(name);
+      }
+      const addSea = (seaName) => {
+        const zone = gameState.territoryByName?.[seaName];
+        if (!zone?.isWater || names.has(seaName)) return;
+        if (isCombat && seaZoneHasEnemyForAirAttack(gameState, seaName, playerId)) return;
+        if (!friendlyTransportCanLoad(gameState, seaName, playerId, landUnits)) return;
+        names.add(seaName);
+      };
+      for (const seaName of gameState.getConnections?.(fromName) || []) addSea(seaName);
+      // landCanEnter allows any friendly transport sea once movement is 2+.
+      if (minMovement > 1) {
+        for (const seaName of Object.keys(gameState.units || {})) addSea(seaName);
+      }
+    }
+  }
+
+  if (airUnits.length && typeof gameState.getReachableTerritoriesForAir === 'function') {
+    const ranges = airUnits.map((unit) => airRangeOf(gameState, unit, unitDefs, playerId));
+    const minMovement = Math.min(...ranges);
+    const bombersOnly = airUnits.every((unit) => unit.type === 'bomber');
+    const reachable = gameState.getReachableTerritoriesForAir(fromName, minMovement, playerId, isCombat);
+    for (const [name, info] of reachable) {
+      if (name === fromName) continue;
+      const zone = gameState.territoryByName?.[name];
+      if (!zone) continue;
+      if (isCombat && zone.isWater && !seaZoneHasEnemyForAirAttack(gameState, name, playerId)) continue;
+      if (isCombat && !zone.isWater && !airCombatMoveMayOccupy(gameState, name, playerId)) {
+        if (!(bombersOnly && enemyFactoryAt(gameState, name, playerId))) continue;
+      }
+      if (!isCombat && !zone.isWater && !wasFriendlyAtTurnStart(gameState, name, playerId)) continue;
+      if (isCombat) {
+        const distance = Number(info?.distance) || 0;
+        const lands = airUnits.every((unit, index) => hasLegalAirLandingFrom(
+          gameState,
+          name,
+          ranges[index] - distance,
+          unit.type,
+          unitDefs,
+          playerId,
+        ));
+        if (!lands) continue;
+      }
+      air.set(name, info);
+      names.add(name);
+    }
+  }
+
+  const shipRanges = [];
+  if (fromT?.isWater) {
+    for (const unit of seaUnits) shipRanges.push(unitDefs[unit.type]?.movement || 2);
+    const here = gameState.units?.[fromName] || [];
+    for (const id of picked.shipIds) {
+      const ship = here.find((unit) => unit?.id === id && unit.owner === playerId);
+      if (!ship || ship.moved) continue;
+      const range = (unitDefs[ship.type]?.movement || 2) - (Number(ship.movementUsed) || 0);
+      if (range > 0) shipRanges.push(range);
+    }
+  }
+  if (shipRanges.length && fromT?.isWater && typeof gameState.getReachableTerritoriesForSea === 'function') {
+    const minMovement = Math.min(...shipRanges);
+    const reachable = gameState.getReachableTerritoriesForSea(fromName, minMovement, playerId, isCombat);
+    for (const [name, info] of reachable) {
+      if (name === fromName) continue;
+      sea.set(name, info);
+      names.add(name);
+      for (const coast of gameState.getConnections?.(name) || []) {
+        if (gameState.territoryByName?.[coast] && !gameState.territoryByName[coast].isWater) names.add(coast);
+      }
+    }
+  }
+  if (fromT?.isWater && (picked.cargoUnloads.length || picked.shipIds.length)) {
+    for (const coast of gameState.getConnections?.(fromName) || []) {
+      if (gameState.territoryByName?.[coast] && !gameState.territoryByName[coast].isWater) names.add(coast);
+    }
+  }
+
+  names.delete(fromName);
+  return { names, land, air, sea, landUnits };
+}
+
+function computeSharedMoveDestinations(gameState, fromName, selection, unitDefs) {
+  const phase = gameState.turnPhase;
+  const playerId = gameState.currentPlayer.id;
+  const reach = moveCandidateReach(gameState, fromName, selection, unitDefs);
+  gameState._moveReach = reach;
+  try {
+    const out = [];
+    for (const name of reach.names) {
+      const legal = selectionFullyLegal(gameState, fromName, name, selection, unitDefs);
+      if (!legal) continue;
+      const zone = gameState.territoryByName[name];
+      const owner = gameState.getOwner?.(name);
+      const enemyUnits = (gameState.units?.[name] || []).some((unit) => (
+        unit
+        && unit.owner
+        && unit.owner !== playerId
+        && !gameState.areAllies?.(playerId, unit.owner)
+        && (Number(unit.quantity) || 0) > 0
+        && unit.type !== 'factory'
+      ));
+      const isEnemy = zone?.isWater
+        ? enemyUnits
+        : !!(owner && owner !== playerId && !gameState.areAllies?.(playerId, owner));
+      out.push({
+        name,
+        isEnemy,
+        isWater: !!zone?.isWater,
+        distance: reach.land.get(name)?.distance
+          || reach.air.get(name)?.distance
+          || reach.sea.get(name)?.distance
+          || 1,
+        isAmphibious: !!legal.isAmphibiousUnload,
+        isTransportLoad: !!zone?.isWater && reach.landUnits.length > 0,
+      });
+    }
+    out.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
+    return out;
+  } finally {
+    gameState._moveReach = null;
+  }
+}
+
+// Destinations moveUnits will take for this selection. Candidates come from
+// one land, air, or sea reachability search. legalMoveForDestination runs
+// only on those names. Repeated calls with the same board are cached.
 export function sharedMoveDestinations(gameState, fromName, selection, unitDefs) {
   if (!gameState || !fromName) return [];
   const phase = gameState.turnPhase;
   if (phase !== 'combat_move' && phase !== 'non_combat_move') return [];
   const picked = selection || {};
   if (!Object.values(picked).some((qty) => Number(qty) > 0)) return [];
-  const playerId = gameState.currentPlayer?.id;
-  if (!playerId) return [];
-  const loose = decomposeMoveSelection(picked).units.filter((unit) => unitDefs?.[unit.type]?.isLand);
-  let landReach = null;
-  if (loose.length && typeof gameState.getReachableTerritoriesForLand === 'function') {
-    const minMovement = Math.min(...loose.map((unit) => (
-      typeof gameState.landMovementRemaining === 'function'
-        ? gameState.landMovementRemaining(fromName, unit.type, playerId, unitDefs[unit.type])
-        : (unitDefs[unit.type].movement || 1)
-    )));
-    landReach = gameState.getReachableTerritoriesForLand(
-      fromName,
-      minMovement,
-      playerId,
-      phase === 'combat_move',
-      landBlitzOptions(loose, { isCombatMove: phase === 'combat_move' }),
-    );
-  }
-  const out = [];
-  for (const name of Object.keys(gameState.territoryByName || {})) {
-    if (name === fromName) continue;
-    const legal = selectionFullyLegal(gameState, fromName, name, picked, unitDefs);
-    if (!legal) continue;
-    const zone = gameState.territoryByName[name];
-    const owner = gameState.getOwner?.(name);
-    const enemyUnits = (gameState.units?.[name] || []).some((unit) => (
-      unit
-      && unit.owner
-      && unit.owner !== playerId
-      && !gameState.areAllies?.(playerId, unit.owner)
-      && (Number(unit.quantity) || 0) > 0
-      && unit.type !== 'factory'
-    ));
-    const isEnemy = zone?.isWater
-      ? enemyUnits
-      : !!(owner && owner !== playerId && !gameState.areAllies?.(playerId, owner));
-    out.push({
-      name,
-      isEnemy,
-      isWater: !!zone?.isWater,
-      distance: landReach?.get(name)?.distance || 1,
-      isAmphibious: !!legal.isAmphibiousUnload,
-      isTransportLoad: !!zone?.isWater && loose.length > 0,
-    });
-  }
-  out.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
-  return out;
+  if (!gameState.currentPlayer?.id) return [];
+  const key = `${boardStamp(gameState)}|${fromName}|${selectionCacheKey(picked)}`;
+  if (!gameState._destCache) gameState._destCache = new Map();
+  const cached = gameState._destCache.get(key);
+  if (cached) return cached;
+  const rows = computeSharedMoveDestinations(gameState, fromName, picked, unitDefs);
+  if (gameState._destCache.size > 8) gameState._destCache.clear();
+  gameState._destCache.set(key, rows);
+  return rows;
 }
 
-export function moveRefusalSentence(fromName, selection, unitDefs) {
+export function moveRefusalSentence(fromName, selection, unitDefs, toName = '') {
   const picked = decomposeMoveSelection(selection || {});
   const labels = [];
   const seen = new Set();
@@ -528,6 +707,8 @@ export function moveRefusalSentence(fromName, selection, unitDefs) {
   }
   const label = labels.length ? labels.join(', ') : 'Units';
   const place = String(fromName || 'that territory');
+  const target = String(toName || '').trim();
+  if (target) return `${label} in ${place} can't reach ${target}`;
   const landOnly = picked.units.length > 0 && picked.units.every((unit) => unitDefs?.[unit.type]?.isLand);
   return `${label} in ${place}: no legal ${landOnly ? 'land' : 'destination'} in range`;
 }

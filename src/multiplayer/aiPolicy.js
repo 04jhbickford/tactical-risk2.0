@@ -52,3 +52,12 @@ export function mayRunAI({ aiHasAuthority, runsWhenUnattended, humanPresent }) {
   if (runsWhenUnattended) return true;
   return !!humanPresent;
 }
+
+// Resign and leaveToLobby null the live state. A deferred AI check must
+// not read isMultiplayer off that null. Local games run. Online games use
+// the policy callback, which is skipped when the state is already gone.
+export function canRunLocalAi(gameState, whenOnline) {
+  if (!gameState) return false;
+  if (!gameState.isMultiplayer) return true;
+  return typeof whenOnline === 'function' ? whenOnline() === true : false;
+}

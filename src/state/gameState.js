@@ -2999,6 +2999,7 @@ export class GameState {
         cost,
         sourceFactory: resolved.factory,
       });
+      this._notePurchasesChanged();
       this._notify();
       return { success: true, sourceFactory: resolved.factory };
     } else if (unitDef.isAir && this.territoryByName[territoryName]?.isWater) {
@@ -3059,6 +3060,7 @@ export class GameState {
         onCarrier: true,
         sourceFactory: resolved.factory,
       });
+      this._notePurchasesChanged();
       this._notify();
       return { success: true };
     } else if (unitDef.isBuilding) {
@@ -3131,6 +3133,7 @@ export class GameState {
       cost,
     });
 
+    this._notePurchasesChanged();
     this._notify();
     return { success: true };
   }
@@ -9124,6 +9127,7 @@ export class GameState {
   }
 
   _notify() {
+    this._destEpoch = (this._destEpoch || 0) + 1;
     if (this._notifyPauseDepth > 0) return;
     // Every board change persists. Remote apply sets _suppressPersist so a
     // snapshot echo cannot bump actionSeq and then refuse the next snapshot.
@@ -9287,6 +9291,8 @@ export class GameState {
   }
 
   _loadFromJSONBody(data) {
+    this._destEpoch = (this._destEpoch || 0) + 1;
+    this._destCache = null;
     const prevPlayerId = this.currentPlayer?.id;
     const prevRound = this.round;
     const prevTurnPhase = this.turnPhase;

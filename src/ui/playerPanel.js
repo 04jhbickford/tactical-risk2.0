@@ -1715,11 +1715,32 @@ export class PlayerPanel {
 
   // One path for phase / seat change: wipe peek names, inspect dest,
   // and an illegal Confirm so leftover tray verbs cannot stick.
+  litMoveDestinations() {
+    return this._litMoveRows || [];
+  }
+
+  refuseMove(toName = '') {
+    const target = String(toName || '').trim();
+    this.moveRefusalTarget = target;
+    this.moveRefusal = moveRefusalSentence(
+      this.selectedTerritory?.name,
+      this.moveSelectedUnits,
+      this.unitDefs,
+      target,
+    );
+    this._moveRefusalKey = `${this.selectedTerritory?.name || ''}|${JSON.stringify(this.moveSelectedUnits || {})}`;
+    this._scheduleRender();
+  }
+
   resetMovementUi() {
     this.moveSelectedUnits = {};
     this.movePendingDest = null;
     this.selectedUnitType = null;
     this.moveRefusal = '';
+    this.moveRefusalTarget = '';
+    this._moveRefusalKey = '';
+    this._litMoveRows = [];
+    this._litMoveSig = '';
     this._plot = null;
     this._plotBusy = false;
     this._plotRetarget = false;
@@ -4830,12 +4851,19 @@ export class PlayerPanel {
       return Array.from(destinations.values());
     }
 
-    return sharedMoveDestinations(
+    const rows = sharedMoveDestinations(
       this.gameState,
       fromTerritory.name,
       this.moveSelectedUnits,
       this.unitDefs || {},
     );
+    this._litMoveRows = rows;
+    const sig = rows.map((row) => row.name).join('|');
+    if (sig !== this._litMoveSig) {
+      this._litMoveSig = sig;
+      this.requestMapPaint?.();
+    }
+    return rows;
 
   }
 
@@ -4856,7 +4884,16 @@ export class PlayerPanel {
     const movableUnits = this._getMovableUnits(this.selectedTerritory, player);
     const totalSelected = Object.values(this.moveSelectedUnits).reduce((sum, q) => sum + q, 0);
     const destinations = this._phoneMoveDests(this.selectedTerritory, player, isCombatMove);
-    if (totalSelected > 0 && destinations.length === 0) {
+    const refusalKey = `${this.selectedTerritory?.name || ''}|${JSON.stringify(this.moveSelectedUnits || {})}`;
+    if (this._moveRefusalKey !== refusalKey) {
+      this._moveRefusalKey = refusalKey;
+      this.moveRefusal = '';
+      this.moveRefusalTarget = '';
+    }
+    // A named land that is not lit stays on the status line until the
+    // selection or that destination changes. Zero legal lands still uses
+    // the "no legal land in range" sentence.
+    if (totalSelected > 0 && destinations.length === 0 && !this.moveRefusalTarget) {
       const sentence = moveRefusalSentence(this.selectedTerritory?.name, this.moveSelectedUnits, this.unitDefs);
       if (sentence !== this.moveRefusal) {
         this.moveRefusal = sentence;
@@ -4866,8 +4903,6 @@ export class PlayerPanel {
           gate: 'no_destination',
         });
       }
-    } else if (this.moveRefusal) {
-      this.moveRefusal = '';
     }
 
     // Separate units into categories
@@ -6007,6 +6042,8 @@ export class PlayerPanel {
         if (action === 'select-dest') {
           const dest = btn.dataset.dest;
           this.movePendingDest = dest;
+          this.moveRefusal = '';
+          this.moveRefusalTarget = '';
           this._scheduleRender();
           return;
         }
@@ -6596,7 +6633,28 @@ export class PlayerPanel {
 
     if (isValidDest) {
       this.movePendingDest = territory.name;
-            this._scheduleRender();
+      this.moveRefusal = '';
+      this.moveRefusalTarget = '';
+      this._scheduleRender();
+      return true;
+    }
+
+    if (totalSelected > 0 && territory?.name && territory.name !== this.selectedTerritory.name) {
+      this.moveRefusalTarget = territory.name;
+      this.moveRefusal = moveRefusalSentence(
+        this.selectedTerritory.name,
+        this.moveSelectedUnits,
+        this.unitDefs,
+        territory.name,
+      );
+      this._moveRefusalKey = `${this.selectedTerritory.name}|${JSON.stringify(this.moveSelectedUnits || {})}`;
+      noteMoveRefused(this.gameState, {
+        from: this.selectedTerritory.name,
+        to: territory.name,
+        selection: this.moveSelectedUnits,
+        gate: 'tap',
+      });
+      this._scheduleRender();
       return true;
     }
 

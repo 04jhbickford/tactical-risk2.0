@@ -36,7 +36,7 @@ function makeEl() {
 globalThis.document ??= {
   getElementById() { return makeEl(); },
   createElement() { return makeEl(); },
-  documentElement: { classList: { add() {}, remove() {}, toggle() {} } },
+  documentElement: { classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } },
   body: makeEl(),
   addEventListener() {},
 };
@@ -51,6 +51,10 @@ const {
   territoryHasMovableUnits,
 } = await import(pathToFileURL(join(root, 'src/state/combatMoveEligibility.js')));
 const { dragMovementRoute } = await import(pathToFileURL(join(root, 'src/map/dragPath.js')));
+const { unitGestureSource } = await import(pathToFileURL(join(root, 'src/ui/mapPointer.js')));
+const { applyRemoteMovementReset } = await import(pathToFileURL(join(root, 'src/ui/movementReset.js')));
+const { canRunLocalAi } = await import(pathToFileURL(join(root, 'src/multiplayer/aiPolicy.js')));
+const { moveRefusalSentence } = await import(pathToFileURL(join(root, 'src/state/combatMoveEligibility.js')));
 const { legalDests } = await import(pathToFileURL(join(root, 'src/map/threeSoloPlay.js')));
 const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')));
 const { MovementUI } = await import(pathToFileURL(join(root, 'src/ui/movementUI.js')));
@@ -460,6 +464,132 @@ console.log('=== E. own losses on the ping and owner lines in Conduct Combat ===
   check('the log names the bomber\'s owner under Conduct Combat', text.includes('DNE lost 1 Bomber - West Mediterranean Sea Zone'), text);
   check('there is no Losses section', !text.includes('"Losses"'));
   check('Bastion\'s fighter is also under Conduct Combat', text.includes('Bastion lost 1 Fighter - West Mediterranean Sea Zone'));
+}
+
+console.log('=== F. gesture source, refusal text, reachability, mutants ===');
+{
+  globalThis.requestAnimationFrame ??= () => 1;
+  const byName = {
+    Persia: { name: 'Persia' },
+    'Red Sea Zone': { name: 'Red Sea Zone' },
+  };
+  check('a unit press uses the unit territory, not the polygon',
+    unitGestureSource(byName, { territory: 'Persia', unitType: 'armour' }) === byName.Persia);
+  check('a press with no unit does not invent a source', unitGestureSource(byName, null) == null);
+
+  const gs = classicState();
+  gs.territoryState.Persia = { owner: 'americans', isCapital: true };
+  gs.units.Persia = [{ type: 'armour', quantity: 3, owner: 'americans' }];
+  gs.units['East US'] = [{ type: 'infantry', quantity: 1, owner: 'americans' }];
+  gs.units['East US Sea Zone'] = [
+    { type: 'transport', quantity: 1, owner: 'americans', id: 'tr-east', cargo: [] },
+    { type: 'submarine', quantity: 1, owner: 'russians' },
+  ];
+  const illegal = dragMovementRoute(gs, {
+    from: 'East US',
+    to: 'East US Sea Zone',
+    playerId: 'americans',
+    isCombatMove: true,
+    selection: { infantry: 1 },
+    unitDefs,
+  });
+  check('drag refuses a hostile sea even when a friendly transport is there', illegal == null);
+
+  const named = moveRefusalSentence('Persia', { armour: 3 }, unitDefs, 'Anglo Sudan Egypt');
+  check('a refused land names the target', named === "Tanks in Persia can't reach Anglo Sudan Egypt", named);
+  const panel = new PlayerPanel();
+  panel.gameState = gs;
+  panel.unitDefs = unitDefs;
+  panel.territories = gs.territoryByName;
+  panel.selectedTerritory = gs.territoryByName.Persia;
+  panel.moveSelectedUnits = { armour: 3 };
+  panel.refuseMove('Anglo Sudan Egypt');
+  const html = panel._renderInlineMovement(gs.currentPlayer, TURN_PHASES.COMBAT_MOVE);
+  check('the status line keeps the named refusal while other lands are lit',
+    html.includes("Tanks in Persia can't reach Anglo Sudan Egypt") && html.includes('role="status"'), html);
+
+  const local = classicState();
+  const remoteRound = classicState();
+  remoteRound.round = local.round + 1;
+  local.loadFromJSON(remoteRound.toJSON());
+  check('a changed round sets the movement-epoch flag', local._movementEpochChanged === true);
+  const movement = new MovementUI();
+  movement.setGameState(local);
+  movement.selectedFrom = local.territoryByName.Persia;
+  movement.selectedUnits = { armour: 3 };
+  const drag = { live: true, source: 'Persia' };
+  const ui = new PlayerPanel();
+  ui.gameState = local;
+  ui.unitDefs = unitDefs;
+  ui.moveSelectedUnits = { armour: 3 };
+  ui.movePendingDest = 'Saudi Arabia';
+  ui._plot = { current: 'Persia' };
+  ui.selectedTerritory = local.territoryByName.Persia;
+  const reset = applyRemoteMovementReset(local, {
+    resetMovementUi: () => ui.resetMovementUi(),
+    cancelMovement: () => movement.cancel(),
+    clearDrag: () => { drag.live = false; drag.source = null; },
+  });
+  check('the remote handler clears selection, plot, destination, and drag',
+    reset === true
+    && Object.keys(ui.moveSelectedUnits).length === 0
+    && ui.movePendingDest == null
+    && ui._plot == null
+    && movement.selectedFrom == null
+    && drag.live === false
+    && drag.source == null);
+  check('the epoch flag is consumed', local._movementEpochChanged === false);
+
+  const same = classicState();
+  const kept = { armour: 2 };
+  same.loadFromJSON(same.toJSON());
+  check('a same-epoch load does not flag a reset', same._movementEpochChanged !== true);
+  check('a same-epoch load keeps the local selection',
+    applyRemoteMovementReset(same, { resetMovementUi: () => { kept.armour = 0; } }) === false
+    && kept.armour === 2);
+
+  const seat = classicState();
+  const otherSeat = classicState();
+  otherSeat.currentPlayerIndex = 1;
+  seat.loadFromJSON(otherSeat.toJSON());
+  check('a changed player sets the movement-epoch flag', seat._movementEpochChanged === true);
+
+  const buyer = classicState();
+  buyer.turnPhase = TURN_PHASES.PURCHASE;
+  buyer.factoriesAtTurnStart = new Set(['East US']);
+  buyer.playerState.americans.ipcs = 40;
+  const purchaseLog = new ActionLog();
+  purchaseLog.setGameState(buyer);
+  for (let i = 0; i < 3; i += 1) buyer.addToPendingPurchases('infantry', unitDefs);
+  buyer.addToPendingPurchases('armour', unitDefs);
+  purchaseLog.commitPurchaseLine();
+  const purchased = purchaseLog.entries.find((entry) => entry.type === 'purchase');
+  const committed = purchased?.data?.message || '';
+  buyer.turnPhase = TURN_PHASES.MOBILIZE;
+  const placed = buyer.mobilizeUnit('infantry', 'East US', unitDefs);
+  const afterPlace = purchaseLog.entries.find((entry) => entry.type === 'purchase')?.data?.message || '';
+  check('mobilize placement does not shrink the committed purchase line',
+    placed?.success === true && committed.includes('3 Infantry') && committed.includes('1 Tank') && afterPlace === committed,
+    `${committed} -> ${afterPlace} ${JSON.stringify(placed)}`);
+
+  check('a resigned game does not run AI off a null state', canRunLocalAi(null, () => { throw new Error('isMultiplayer'); }) === false);
+  check('a local game still runs AI', canRunLocalAi({ isMultiplayer: false }) === true);
+
+  function warmMs(state, from, selection) {
+    state._destCache = new Map();
+    sharedMoveDestinations(state, from, selection, unitDefs);
+    state._destCache = new Map();
+    const t0 = performance.now();
+    sharedMoveDestinations(state, from, selection, unitDefs);
+    return performance.now() - t0;
+  }
+  const armourMs = warmMs(gs, 'Persia', { armour: 3 });
+  const flyer = classicState();
+  flyer.units.Turkey = [{ type: 'fighter', quantity: 1, owner: 'americans' }];
+  const fighterMs = warmMs(flyer, 'Turkey', { fighter: 1 });
+  check('Persia tanks stay under 2ms warm', armourMs <= 2, armourMs.toFixed(2));
+  check('a Turkey fighter stays under 2ms warm', fighterMs <= 2, fighterMs.toFixed(2));
+  console.log(`perf warm ms: persia armour ${armourMs.toFixed(2)}, turkey fighter ${fighterMs.toFixed(2)}`);
 }
 
 if (failures) {
