@@ -1,12 +1,16 @@
+import { EXPANDED_CARRIERS, playerHasTech } from './techStats.js';
+
 // Shared carrier-load eligibility for setup deploy and mobilize.
 // A&A: new fighters may sit on a friendly carrier in a sea zone
 // adjacent to a factory (mobilize) or an owned coast (setup), up to
 // aircraftCapacity. Used by Classic placement/mobilize chrome and
 // Experimental deploy/mobilize dests.
 
-export function carrierCapacity(unitDefs) {
+export function carrierCapacity(unitDefs, gameState = null, ownerId = null) {
   const cap = Number(unitDefs?.carrier?.aircraftCapacity);
-  return Number.isFinite(cap) && cap > 0 ? cap : 2;
+  const base = Number.isFinite(cap) && cap > 0 ? cap : 2;
+  if (playerHasTech(gameState, ownerId, EXPANDED_CARRIERS)) return Math.max(base, 3);
+  return base;
 }
 
 export function carrierCanCarry(unitDefs, unitType) {
@@ -44,9 +48,9 @@ export function landingCarriersAt(gameState, seaZoneName, playerId) {
     .filter((unit) => isLandingCarrier(gameState, unit, playerId));
 }
 
-export function carrierOpenSlots(carrier, unitDefs) {
+export function carrierOpenSlots(carrier, unitDefs, gameState = null) {
   const aboard = Array.isArray(carrier?.aircraft) ? carrier.aircraft.length : 0;
-  return Math.max(0, carrierCapacity(unitDefs) - aboard);
+  return Math.max(0, carrierCapacity(unitDefs, gameState, carrier?.owner) - aboard);
 }
 
 export function seaZoneCarrierCapacity(gameState, seaZoneName, playerId, unitDefs, unitType = 'fighter', { includeAllies = false } = {}) {
@@ -56,7 +60,7 @@ export function seaZoneCarrierCapacity(gameState, seaZoneName, playerId, unitDef
     : friendlyCarriersAt(gameState, seaZoneName, playerId);
   let slots = 0;
   for (const carrier of carriers) {
-    slots += carrierOpenSlots(carrier, unitDefs);
+    slots += carrierOpenSlots(carrier, unitDefs, gameState);
   }
   return slots;
 }
@@ -111,7 +115,7 @@ export function loadOneAirOntoCarrier(gameState, seaZoneName, unitType, playerId
     return { success: false, error: 'No carrier with capacity to hold this aircraft' };
   }
   for (const carrier of friendlyCarriersAt(gameState, seaZoneName, playerId)) {
-    if (carrierOpenSlots(carrier, unitDefs) <= 0) continue;
+    if (carrierOpenSlots(carrier, unitDefs, gameState) <= 0) continue;
     individualizeCarrier(gameState, carrier);
     carrier.aircraft = carrier.aircraft || [];
     carrier.aircraft.push({ type: unitType, owner: playerId });

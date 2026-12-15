@@ -2,6 +2,7 @@
 // Flow: Click territory first, then click units to place on that territory
 
 import { GAME_PHASES } from '../state/gameState.js';
+import { carrierCapacity } from '../state/carrierPlacement.js';
 import { getUnitIconPath } from '../utils/unitIcons.js';
 
 export class PlacementUI {
@@ -204,7 +205,7 @@ export class PlacementUI {
             if (carrierDef && carrierDef.canCarry?.includes(u.type)) {
               for (const carrier of carriers) {
                 const currentAircraft = carrier.aircraft || [];
-                if (currentAircraft.length < (carrierDef.aircraftCapacity || 2)) {
+                if (currentAircraft.length < carrierCapacity(this.unitDefs, this.gameState, carrier.owner)) {
                   return true;
                 }
               }

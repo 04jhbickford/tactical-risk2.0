@@ -146,14 +146,14 @@ function techBoard(options) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.87', GAME_VERSION === 'V2.81.57-unified.87');
+  check('display stamp is V2.81.57-unified.88', GAME_VERSION === 'V2.81.57-unified.88');
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .87', [
-    'name="tr-game-version" content="V2.81.57-unified.87"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.87'",
-    "var LOCKED = 'V2.81.57-unified.87'",
-    'style.css?v=V2.81.57-unified.87',
-    'src/main.js?v=V2.81.57-unified.87',
+  check('index.html pins .88', [
+    'name="tr-game-version" content="V2.81.57-unified.88"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.88'",
+    "var LOCKED = 'V2.81.57-unified.88'",
+    'style.css?v=V2.81.57-unified.88',
+    'src/main.js?v=V2.81.57-unified.88',
   ].every((pin) => html.includes(pin)));
   check('no .86 pin remains in index or version',
     !html.includes('unified.86') && !readFileSync(join(root, 'src/version.js'), 'utf8').includes('unified.86'));
@@ -308,13 +308,17 @@ console.log('=== battle sphere ===');
   const byId = Object.fromEntries(BATTLE_SPHERE_GROUPS.map((group) => [group.id, group.techIds.slice()]));
   check('Air is the four existing air techs',
     JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar']));
-  check('Naval is Super Submarines', JSON.stringify(byId.naval) === JSON.stringify(['superSubs']));
-  check('Land is empty', JSON.stringify(byId.land) === JSON.stringify([]));
+  check('Naval is Super Submarines, Advanced Naval Range, and Expanded Carriers',
+    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers']));
+  check('Land is Advanced Artillery and Mobile Artillery',
+    JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery']));
   check('Economy is Industrial Technology', JSON.stringify(byId.economy) === JSON.stringify(['industrialTech']));
   const live = battleSphereResearchIds();
-  check('only those existing techs are researchable',
+  check('researchable techs are the live Battle Sphere groups',
     JSON.stringify(live) === JSON.stringify([
-      'longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'superSubs', 'industrialTech',
+      'longRangeAircraft', 'jets', 'heavyBombers', 'radar',
+      'superSubs', 'advancedNavalRange', 'expandedCarriers',
+      'advancedArtillery', 'mobileArtillery', 'industrialTech',
     ]));
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
   const later = [
@@ -326,15 +330,15 @@ console.log('=== battle sphere ===');
     later.every((name) => source.includes(name)) && later.every((name) => !live.includes(name)));
   const rows = battleSphereGroupRows(live);
   const land = rows.find((row) => row.id === 'land');
-  check('an empty group cannot be chosen', land.selectable === false && land.reason === 'None yet');
+  check('Land can be chosen once it has techs', land.selectable === true && land.reason === '');
 
   const sphere = techBoard({ chooseTechnology: false, techSet: 'battleSphere' });
   sphere.playerTechs.British.techTokens = 1;
   let i = 0;
   const script = [6, 1, 2, 3, 4, 5];
   sphere._rollDie = () => script[i++] ?? 1;
-  const refused = sphere.rollTechDice('British', { groupId: 'land' });
-  check('rolling an empty group does not spend the dice or throw',
+  const refused = sphere.rollTechDice('British', { groupId: 'absent' });
+  check('rolling a group that cannot be chosen does not spend the dice or throw',
     refused.error === 'empty-group' && sphere.playerTechs.British.techTokens === 1 && (sphere.playerTechs.British.unlockedTechs || []).length === 0);
   i = 0;
   const naval = sphere.rollTechDice('British', { groupId: 'naval' });

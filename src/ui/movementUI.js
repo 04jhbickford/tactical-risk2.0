@@ -12,6 +12,7 @@ import { listedAircraftMoveLabel } from '../state/airLanding.js';
 import { isLandingCarrier } from '../state/carrierPlacement.js';
 import { moveUnitsWithRaidPrompt } from './raidPrompt.js';
 import { raiderNcmMovementRange } from '../state/strategicBombing.js';
+import { statTechMoveBonus } from '../state/techStats.js';
 
 export class MovementUI {
   constructor() {
@@ -185,7 +186,8 @@ export class MovementUI {
 
     // For ships (individual or grouped), check movementUsed for multi-hop capability
     if (def.isSea || unit.id) {
-      const maxMove = def.movement || 2;
+      const owner = unit.owner || this.gameState?.currentPlayer?.id;
+      const maxMove = (def.movement || 2) + statTechMoveBonus(this.gameState, owner, unit.type, def);
       const used = unit.movementUsed || 0;
       return used < maxMove;
     }
@@ -382,7 +384,8 @@ export class MovementUI {
       const hasCargo = cargoDesc !== 'Empty';
       // Check remaining movement for ships
       const shipDef = this.unitDefs[ship.type];
-      const maxMove = shipDef?.movement || 2;
+      const owner = ship.owner || this.gameState?.currentPlayer?.id;
+      const maxMove = (shipDef?.movement || 2) + statTechMoveBonus(this.gameState, owner, ship.type, shipDef);
       const movementUsed = ship.movementUsed || 0;
       const remainingMove = maxMove - movementUsed;
       const canSelect = ship.id && remainingMove > 0;

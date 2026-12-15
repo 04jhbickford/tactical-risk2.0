@@ -7,6 +7,7 @@
 import { combatAirReturnRange } from '../state/airLanding.js';
 import { landBlitzOptions } from '../state/mechanizedInfantry.js';
 import { sharedMoveDestinations } from '../state/combatMoveEligibility.js';
+import { statTechMoveBonus } from '../state/techStats.js';
 
 export const DRAG_PATH_YELLOW = '#ffeb3b';
 export const DRAG_PATH_OUTLINE = '#000000';
@@ -110,13 +111,16 @@ function landRoute(gameState, from, to, playerId, isCombatMove, land) {
 }
 
 function seaRange(gameState, from, shipIds, sea, unitDefs) {
-  const moves = sea.map((unit) => unit.def.movement || 2);
+  const playerId = gameState?.currentPlayer?.id;
+  const moves = sea.map((unit) => (
+    (unit.def.movement || 2) + statTechMoveBonus(gameState, playerId, unit.type, unit.def)
+  ));
   if (shipIds.length) {
     const here = gameState.getUnitsAt?.(from) || gameState.units?.[from] || [];
     for (const id of shipIds) {
       const ship = here.find((unit) => unit?.id === id);
       const def = unitDefs?.[ship?.type];
-      moves.push(def?.movement || 2);
+      moves.push((def?.movement || 2) + statTechMoveBonus(gameState, playerId, ship?.type, def));
     }
   }
   if (!moves.length) return 0;

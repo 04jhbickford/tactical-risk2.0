@@ -49,6 +49,7 @@ import {
   garrisonHitAllowed,
 } from '../state/garrison.js';
 import { battleBoardStat, formatBattleBoardStat, rollCombatSide } from '../state/combatRoll.js';
+import { artillerySupportPerGun } from '../state/techStats.js';
 import { defendingAaNeed } from '../state/radioDeception.js';
 
 export {
@@ -78,11 +79,11 @@ export function formatCombatForceLine(units, formatName = formatUnitName, statFo
 
 // Attackers only. A paired tactical bomber shows its boosted attack.
 // Defenders keep the plain catalog line.
-export function formatAttackerCombatLine(units, { enabled = true, statFor = null } = {}) {
+export function formatAttackerCombatLine(units, { enabled = true, statFor = null, perGun = 1 } = {}) {
   const pairing = countPairing(units, { enabled: enabled !== false });
   // Same support book the dice consume: infantry take the guns first,
   // then mechanized infantry. One call, not a second copy of the +1.
-  const support = artillerySupportState(units, { applyInfantry: true });
+  const support = artillerySupportState(units, { applyInfantry: true, perGun });
   let pairedLeft = pairing.paired;
   let infantryLeft = support.infantrySupported;
   let mechLeft = support.mechSupported;
@@ -3623,6 +3624,7 @@ export class CombatUI {
     const atk = formatAttackerCombatLine(attackers, {
       enabled: tacticalBombersEnabled(this.gameState?.gameOptions),
       statFor: statForSide(attackers, 'attack', attackerPlayer?.id),
+      perGun: artillerySupportPerGun(this.gameState, attackerPlayer?.id),
     }) || 'none';
     const def = formatCombatForceLine(
       defenders,
@@ -3658,7 +3660,10 @@ export class CombatUI {
       let pairedLeft = pairing.paired;
       let mechLeft = detail === 'defender'
         ? 0
-        : artillerySupportState(detailUnits, { applyInfantry: true }).mechSupported;
+        : artillerySupportState(detailUnits, {
+          applyInfantry: true,
+          perGun: artillerySupportPerGun(this.gameState, attackerPlayer?.id),
+        }).mechSupported;
       const detailLines = [];
       for (const { type, quantity } of rows) {
         const qty = Math.max(0, Number(quantity) || 0);
@@ -3765,15 +3770,25 @@ export class CombatUI {
       ? `<span class="combat-damage-mark" title="Damaged battleship">${n} damaged</span>`
       : '');
 
-    // Calculate artillery support pairing for attackers
+    // Calculate artillery support pairing for attackers.
+    // One gun supports one infantry unless Advanced Artillery supports two.
     const attackerArtillery = qtyOf(attackers, 'artillery');
     const attackerInfantry = qtyOf(attackers, 'infantry');
-    const pairedCount = Math.min(attackerArtillery, attackerInfantry);
+    const attackerOwner = attackerPlayer?.id
+      || (attackers || []).find((unit) => unit?.owner)?.owner
+      || null;
+    const perGun = artillerySupportPerGun(this.gameState, attackerOwner);
+    const support = artillerySupportState(attackers, { applyInfantry: true, perGun });
+    const pairedCount = support.infantrySupported;
     const extraInfantry = attackerInfantry - pairedCount;
-    const extraArtillery = attackerArtillery - pairedCount;
+    const gunsForInfantry = perGun > 0 ? Math.min(attackerArtillery, Math.ceil(pairedCount / perGun) || 0) : 0;
     const attackerMech = qtyOf(attackers, MECHANIZED_INFANTRY);
-    const pairedMech = Math.min(attackerMech, Math.max(0, attackerArtillery - pairedCount));
+    const pairedMech = support.mechSupported;
     const extraMech = attackerMech - pairedMech;
+    // The paired row shows the guns spent on infantry. A gun that only
+    // supports mechanized infantry stays on the artillery row, the same
+    // as one gun per infantry. Every artillery still appears once.
+    const extraArtillery = attackerArtillery - gunsForInfantry;
     const tacPairing = countPairing(attackers, {
       enabled: tacticalBombersEnabled(this.gameState?.gameOptions),
     });
@@ -3799,7 +3814,7 @@ export class CombatUI {
           <div class="combat-unit-side attacker ${showDice ? 'with-dice' : ''}">
             ${showDice ? renderInlineDice(pairedDice) : ''}
             <div class="combat-unit-icons paired-icons" style="--player-color: ${attackerPlayer.color}">
-              <span class="combat-unit-qty">${pairedCount} + ${pairedCount}</span>
+              <span class="combat-unit-qty">${pairedCount} + ${gunsForInfantry}</span>
               ${infantryIcon ? `<img src="${infantryIcon}" class="combat-unit-icon" alt="infantry" title="Infantry (supported): Attack ${battleBoardStat({ unitType: 'infantry', side: 'attack', unitDefs: this.unitDefs, owner: attackerPlayer?.id, gameState: this.gameState, supported: true }).value}">` : ''}
               ${artilleryIcon ? `<img src="${artilleryIcon}" class="combat-unit-icon" alt="artillery" title="Artillery: Attack ${battleBoardStat({ unitType: 'artillery', side: 'attack', unitDefs: this.unitDefs, owner: attackerPlayer?.id, gameState: this.gameState }).value}">` : ''}
             </div>

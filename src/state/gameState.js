@@ -114,6 +114,7 @@ function cloneMoveHistory(rows) {
 import { captureIfAttackerHolds, finalizeAttackerHoldsOnBoard } from './combatFinalize.js';
 import {
   canPlaceAirOnCarrierInSeaZone,
+  carrierCapacity,
   countCarrierAir,
   individualizeCarrier,
   isLandingCarrier,
@@ -121,6 +122,7 @@ import {
   takeAirFromCarriers,
   unloadOneAirFromCarrier,
 } from './carrierPlacement.js';
+import { statTechMoveBonus } from './techStats.js';
 import { destroyIllegalAir, previewNcmAirDestruction as previewNcmAir, ncmAirWarningCopy } from './ncmAirCheck.js';
 import { tacticalBombersEnabled } from './tacticalPairing.js';
 import {
@@ -1618,7 +1620,7 @@ export class GameState {
         let capacity = 0;
         for (const carrier of carriers) {
           const aircraft = carrier.aircraft || [];
-          capacity += Math.max(0, (carrierDef.aircraftCapacity || 2) - aircraft.length);
+          capacity += Math.max(0, carrierCapacity(unitDefs, this, carrier.owner) - aircraft.length);
         }
         if (capacity > 0 && carrierDef.canCarry?.includes(unitType)) {
           validLandings.push({ territory: territory, distance: 0, isCarrier: true });
@@ -1645,7 +1647,7 @@ export class GameState {
           let capacity = 0;
           for (const carrier of carriers) {
             const aircraft = carrier.aircraft || [];
-            capacity += Math.max(0, (carrierDef.aircraftCapacity || 2) - aircraft.length);
+            capacity += Math.max(0, carrierCapacity(unitDefs, this, carrier.owner) - aircraft.length);
           }
           if (capacity > 0 && carrierDef.canCarry?.includes(unitType)) {
             validLandings.push({ territory: destName, distance: info.distance, isCarrier: true });
@@ -1700,7 +1702,7 @@ export class GameState {
       const carrierDef = unitDefs.carrier;
       if (carrierDef?.canCarry?.includes(unitType) && carriersHere.some((carrier) => {
         const aboard = carrier.aircraft || [];
-        return aboard.length < (carrierDef.aircraftCapacity || 2);
+        return aboard.length < carrierCapacity(unitDefs, this, carrier.owner);
       })) {
         return { canLand: true, remainingMovement };
       }
@@ -1927,7 +1929,7 @@ export class GameState {
   // A stack that entered a defended territory has movementUsed set to its
   // maximum, so it contributes nothing.
   landMovementRemaining(territory, type, playerId, unitDef) {
-    const max = Number(unitDef?.movement) || 1;
+    const max = (Number(unitDef?.movement) || 1) + statTechMoveBonus(this, playerId, type, unitDef);
     if (!landUnitTracksMovement(type, unitDef)) return max;
     const stacks = (this.units?.[territory] || []).filter((unit) => (
       unit?.type === type && unit.owner === playerId && !unit.id
@@ -4047,8 +4049,9 @@ export class GameState {
       let maxSeaMovement = 0;
       for (const seaUnit of seaUnits) {
         const def = unitDefs[seaUnit.type];
-        if (def?.movement > maxSeaMovement) {
-          maxSeaMovement = def.movement;
+        const seaMax = (def?.movement || 0) + statTechMoveBonus(this, player.id, seaUnit.type, def);
+        if (seaMax > maxSeaMovement) {
+          maxSeaMovement = seaMax;
         }
       }
       // Check if destination is reachable within movement range
@@ -4083,9 +4086,7 @@ export class GameState {
       const unitDef = unitDefs[landUnit.type];
       if (!unitDef) continue;
 
-      const movementRange = landUnitTracksMovement(landUnit.type, unitDef)
-        ? this.landMovementRemaining(fromTerritory, landUnit.type, player.id, unitDef)
-        : (unitDef.movement || 1);
+      const movementRange = this.landMovementRemaining(fromTerritory, landUnit.type, player.id, unitDef);
       if (landUnitTracksMovement(landUnit.type, unitDef) && movementRange <= 0) {
         return { success: false, error: `${landUnit.type} has no movement remaining` };
       }
@@ -4264,7 +4265,7 @@ export class GameState {
           let availableCapacity = 0;
           for (const carrier of carriers) {
             const currentAircraft = carrier.aircraft || [];
-            const capacity = carrierDef.aircraftCapacity || 2;
+            const capacity = carrierCapacity(unitDefs, this, carrier.owner);
             availableCapacity += Math.max(0, capacity - currentAircraft.length);
           }
           if (availableCapacity >= airUnit.quantity) {
@@ -4296,7 +4297,7 @@ export class GameState {
         const ship = fromUnits[shipIdx];
         priorShipFlags[shipId] = snapshotMoveFlags(ship);
         const shipDef = unitDefs[ship.type];
-        const maxMove = shipDef?.movement || 2;
+        const maxMove = (shipDef?.movement || 2) + statTechMoveBonus(this, player.id, ship.type, shipDef);
         const movementUsed = ship.movementUsed || 0;
 
         if (movementUsed >= maxMove) {
@@ -4402,7 +4403,7 @@ export class GameState {
         if (u.moved) return false;
         // For sea units with multi-hop, check movementUsed
         if (unitDef.isSea && (unitDef.movement || 1) > 1) {
-          const maxMove = unitDef.movement || 1;
+          const maxMove = (unitDef.movement || 1) + statTechMoveBonus(this, player.id, moveUnit.type, unitDef);
           const used = u.movementUsed || 0;
           return used < maxMove;
         }
@@ -4540,7 +4541,7 @@ export class GameState {
         // Moving the hull by quantity used to leave that load behind and
         // then delete it when the stack hit 0.
         if (sourceUnit.type === 'carrier' && Array.isArray(sourceUnit.aircraft)) {
-          const room = (unitDefs?.carrier?.aircraftCapacity || 2) * toTake;
+          const room = carrierCapacity(unitDefs, this, player.id) * toTake;
           const last = sourceUnit.quantity - toTake <= 0;
           carriedAircraft.push(...sourceUnit.aircraft.splice(0, last ? sourceUnit.aircraft.length : room));
         }
@@ -4605,7 +4606,7 @@ export class GameState {
         for (const carrier of individualCarriers) {
           if (remaining <= 0) break;
           carrier.aircraft = carrier.aircraft || [];
-          const capacity = carrierDef?.aircraftCapacity || 2;
+          const capacity = carrierCapacity(unitDefs, this, carrier.owner);
           const available = capacity - carrier.aircraft.length;
           const toLoad = Math.min(remaining, available);
 
@@ -4621,7 +4622,7 @@ export class GameState {
           if (!newCarrier) break;
 
           newCarrier.aircraft = newCarrier.aircraft || [];
-          const capacity = carrierDef?.aircraftCapacity || 2;
+          const capacity = carrierCapacity(unitDefs, this, newCarrier.owner || player.id);
           const available = capacity - newCarrier.aircraft.length;
           const toLoad = Math.min(remaining, available);
 
@@ -4662,7 +4663,7 @@ export class GameState {
       } else {
         // Normal movement - add to destination
         // For sea units with movement > 1, track movementUsed to allow multi-hop
-        const maxMovement = unitDef.movement || 1;
+        const maxMovement = (unitDef.movement || 1) + statTechMoveBonus(this, player.id, moveUnit.type, unitDef);
 
         if (tracksLand) {
           for (const row of landRows) {
@@ -4876,9 +4877,10 @@ export class GameState {
 
     // The retreat origin is the sea zone the ship entered the battle from,
     // not the zone where a multi-step sail started.
-    const seaMove = seaUnits.reduce((max, unit) => (
-      Math.max(max, Number(unitDefs[unit.type]?.movement) || 0)
-    ), 0);
+    const seaMove = seaUnits.reduce((max, unit) => {
+      const def = unitDefs[unit.type];
+      return Math.max(max, (Number(def?.movement) || 0) + statTechMoveBonus(this, player.id, unit.type, def));
+    }, 0);
     const enteredFrom = (seaUnits.length > 0 && toT?.isWater)
       ? this._seaEntryZone(fromTerritory, toTerritory, player.id, isCombatMove, seaMove)
       : null;
@@ -5672,7 +5674,7 @@ export class GameState {
       if (left <= 0) break;
       if (!isLandingCarrier(this, carrier, owner)) continue;
       const hulls = carrier.id ? 1 : Math.max(1, Number(carrier.quantity) || 1);
-      const cap = (Number(carrierDef.aircraftCapacity) || 2) * hulls;
+      const cap = carrierCapacity(unitDefs, this, carrier.owner) * hulls;
       carrier.aircraft = Array.isArray(carrier.aircraft) ? carrier.aircraft : [];
       const room = Math.max(0, cap - carrier.aircraft.length);
       const take = Math.min(room, left);
@@ -6076,7 +6078,6 @@ export class GameState {
   }
 
   _restowCarrierAir(units, unitDefs) {
-    const capacity = unitDefs?.carrier?.aircraftCapacity || 2;
     const allowed = unitDefs?.carrier?.canCarry;
     for (const air of units || []) {
       if (!air?.fromCarrier || (Number(air.quantity) || 0) <= 0) continue;
@@ -6091,7 +6092,7 @@ export class GameState {
         if (left <= 0) break;
         const hulls = carrier.id ? 1 : (Number(carrier.quantity) || 1);
         carrier.aircraft = carrier.aircraft || [];
-        const room = Math.max(0, hulls * capacity - carrier.aircraft.length);
+        const room = Math.max(0, hulls * carrierCapacity(unitDefs, this, carrier.owner) - carrier.aircraft.length);
         const take = Math.min(room, left);
         for (let i = 0; i < take; i++) {
           carrier.aircraft.push({ type: air.type, owner: air.owner });
@@ -8656,7 +8657,7 @@ export class GameState {
 
     // Check capacity
     const currentAircraft = carrier.aircraft || [];
-    if (currentAircraft.length >= carrierDef.aircraftCapacity) {
+    if (currentAircraft.length >= carrierCapacity(unitDefs, this, carrier.owner)) {
       return { success: false, error: 'Carrier is full' };
     }
 
