@@ -48,7 +48,7 @@ import {
   clampGarrisonSelection,
   garrisonHitAllowed,
 } from '../state/garrison.js';
-import { rollCombatSide } from '../state/combatRoll.js';
+import { battleBoardStat, formatBattleBoardStat, rollCombatSide } from '../state/combatRoll.js';
 import { defendingAaNeed } from '../state/radioDeception.js';
 
 export {
@@ -66,18 +66,27 @@ export {
 export const AA_RESULT_PHASE = 'aaResults';
 export const AA_RESULT_AUTO_PAUSE_MS = 600;
 
-export function formatCombatForceLine(units, formatName = formatUnitName) {
+export function formatCombatForceLine(units, formatName = formatUnitName, statFor = null) {
   return summarizeCombatForce(units)
-    .map(({ type, quantity }) => `${quantity} ${String(formatName(type) || type).toLowerCase()}`)
+    .map(({ type, quantity }) => {
+      const name = String(formatName(type) || type).toLowerCase();
+      const extra = typeof statFor === 'function' ? statFor(type) : '';
+      return extra ? `${quantity} ${name} ${extra}` : `${quantity} ${name}`;
+    })
     .join(' · ');
 }
 
 // Attackers only. A paired tactical bomber shows its boosted attack.
 // Defenders keep the plain catalog line.
-export function formatAttackerCombatLine(units, { enabled = true } = {}) {
+export function formatAttackerCombatLine(units, { enabled = true, statFor = null } = {}) {
   const pairing = countPairing(units, { enabled: enabled !== false });
   let pairedLeft = pairing.paired;
   let mechLeft = artillerySupportState(units, { applyInfantry: true }).mechSupported;
+  const mark = (type, flags) => {
+    if (typeof statFor !== 'function') return '';
+    const label = statFor(type, flags) || '';
+    return label ? ` ${label}` : '';
+  };
   const parts = [];
   for (const { type, quantity } of summarizeCombatForce(units)) {
     const qty = Math.max(0, Number(quantity) || 0);
@@ -85,22 +94,45 @@ export function formatAttackerCombatLine(units, { enabled = true } = {}) {
     if (type === 'tacticalBomber' && pairedLeft > 0) {
       const boosted = Math.min(qty, pairedLeft);
       pairedLeft -= boosted;
-      parts.push(`${boosted} ${TACTICAL_PAIR_LABEL}`);
+      parts.push(`${boosted} ${TACTICAL_PAIR_LABEL}${mark(type, { paired: true })}`);
       const rest = qty - boosted;
-      if (rest > 0) parts.push(`${rest} ${formatUnitName(type).toLowerCase()}`);
+      if (rest > 0) parts.push(`${rest} ${formatUnitName(type).toLowerCase()}${mark(type, {})}`);
       continue;
     }
     if (type === MECHANIZED_INFANTRY && mechLeft > 0) {
       const boosted = Math.min(qty, mechLeft);
       mechLeft -= boosted;
-      parts.push(`${boosted} ${MECHANIZED_SUPPORT_LABEL}`);
+      parts.push(`${boosted} ${MECHANIZED_SUPPORT_LABEL}${mark(type, { supported: true })}`);
       const rest = qty - boosted;
-      if (rest > 0) parts.push(`${rest} ${formatUnitName(type).toLowerCase()}`);
+      if (rest > 0) parts.push(`${rest} ${formatUnitName(type).toLowerCase()}${mark(type, {})}`);
       continue;
     }
-    parts.push(`${qty} ${String(formatUnitName(type) || type).toLowerCase()}`);
+    parts.push(`${qty} ${String(formatUnitName(type) || type).toLowerCase()}${mark(type, {})}`);
   }
   return parts.join(' · ');
+}
+
+function boardStatLabel(unitDefs, gameState, unitType, side, owner, flags = {}) {
+  return formatBattleBoardStat(battleBoardStat({
+    unitType,
+    side,
+    unitDefs,
+    owner,
+    gameState,
+    supported: !!flags.supported,
+    paired: !!flags.paired,
+  }), side);
+}
+
+function unitStatTitle(unitDefs, gameState, unitType, owner) {
+  const attack = battleBoardStat({
+    unitType, side: 'attack', unitDefs, owner, gameState,
+  });
+  const defense = battleBoardStat({
+    unitType, side: 'defense', unitDefs, owner, gameState,
+  });
+  const dice = (stat) => (stat.dice > 1 ? `${stat.value} ×${stat.dice}` : String(stat.value));
+  return `Attack ${dice(attack)}, Defense ${dice(defense)}`;
 }
 
 export function resolveCombatNextLine(phase, { winner = null } = {}) {
@@ -3563,10 +3595,19 @@ export class CombatUI {
 
   _renderPhoneCombatSummary(attackerPlayer, defenderPlayer, phase, winner, { compact = false } = {}) {
     const { attackers, defenders } = this.combatState;
+    const statForSide = (units, side, fallbackOwner) => (type, flags = {}) => {
+      const owner = (units || []).find((unit) => unit?.type === type && unit.owner)?.owner || fallbackOwner;
+      return boardStatLabel(this.unitDefs, this.gameState, type, side, owner, flags);
+    };
     const atk = formatAttackerCombatLine(attackers, {
       enabled: tacticalBombersEnabled(this.gameState?.gameOptions),
+      statFor: statForSide(attackers, 'attack', attackerPlayer?.id),
     }) || 'none';
-    const def = formatCombatForceLine(defenders) || 'none';
+    const def = formatCombatForceLine(
+      defenders,
+      formatUnitName,
+      statForSide(defenders, 'defense', defenderPlayer?.id),
+    ) || 'none';
     const next = resolveCombatNextLine(phase, { winner });
     const hero = formatPhoneCombatHeroOdds({
       attackerWinPercent: this._calculateProbability(),
@@ -3738,10 +3779,10 @@ export class CombatUI {
             ${showDice ? renderInlineDice(pairedDice) : ''}
             <div class="combat-unit-icons paired-icons" style="--player-color: ${attackerPlayer.color}">
               <span class="combat-unit-qty">${pairedCount} + ${pairedCount}</span>
-              ${infantryIcon ? `<img src="${infantryIcon}" class="combat-unit-icon" alt="infantry" title="Infantry (supported): Attack 2">` : ''}
-              ${artilleryIcon ? `<img src="${artilleryIcon}" class="combat-unit-icon" alt="artillery" title="Artillery: Attack 2">` : ''}
+              ${infantryIcon ? `<img src="${infantryIcon}" class="combat-unit-icon" alt="infantry" title="Infantry (supported): Attack ${battleBoardStat({ unitType: 'infantry', side: 'attack', unitDefs: this.unitDefs, owner: attackerPlayer?.id, gameState: this.gameState, supported: true }).value}">` : ''}
+              ${artilleryIcon ? `<img src="${artilleryIcon}" class="combat-unit-icon" alt="artillery" title="Artillery: Attack ${battleBoardStat({ unitType: 'artillery', side: 'attack', unitDefs: this.unitDefs, owner: attackerPlayer?.id, gameState: this.gameState }).value}">` : ''}
             </div>
-            <span class="combat-unit-stat supported">A2</span>
+            <span class="combat-unit-stat supported">${boardStatLabel(this.unitDefs, this.gameState, 'infantry', 'attack', attackerPlayer?.id, { supported: true })}</span>
           </div>
           <div class="combat-unit-type">
             <span class="combat-type-name">Inf + Art</span>
@@ -3763,7 +3804,7 @@ export class CombatUI {
               <span class="combat-unit-qty">${pairedTac}</span>
               ${tacIcon ? `<img src="${tacIcon}" class="combat-unit-icon" alt="Tactical bomber">` : ''}
             </div>
-            <span class="combat-unit-stat supported">A4</span>
+            <span class="combat-unit-stat supported">${boardStatLabel(this.unitDefs, this.gameState, 'tacticalBomber', 'attack', attackerPlayer?.id, { paired: true })}</span>
           </div>
           <div class="combat-unit-type">
             <span class="combat-type-name is-paired">${TACTICAL_PAIR_LABEL}</span>
@@ -3785,7 +3826,7 @@ export class CombatUI {
               <span class="combat-unit-qty">${pairedMech}</span>
               ${mechIcon ? `<img src="${mechIcon}" class="combat-unit-icon" alt="Mechanized infantry">` : ''}
             </div>
-            <span class="combat-unit-stat supported">A2</span>
+            <span class="combat-unit-stat supported">${boardStatLabel(this.unitDefs, this.gameState, MECHANIZED_INFANTRY, 'attack', attackerPlayer?.id, { supported: true })}</span>
           </div>
           <div class="combat-unit-type">
             <span class="combat-type-name is-paired">${MECHANIZED_SUPPORT_LABEL}</span>
@@ -3861,7 +3902,8 @@ export class CombatUI {
       // Build attacker HTML
       let attackerHtml = '';
       if (attackQty > 0) {
-        const attackValue = def?.attack || 0;
+        const attackOwner = attackers.find((unit) => unit?.type === unitType)?.owner || attackerPlayer?.id;
+        const attackLabel = boardStatLabel(this.unitDefs, this.gameState, unitType, 'attack', attackOwner);
 
         attackerHtml = `
           <div class="combat-unit-side attacker ${showDice ? 'with-dice' : ''}">
@@ -3869,9 +3911,9 @@ export class CombatUI {
             <div class="combat-unit-icons" style="--player-color: ${attackerPlayer.color}">
               <span class="combat-unit-qty">${attackQty}</span>
               ${damageMark(attackDamaged)}
-              ${attackerIcon ? `<img src="${attackerIcon}" class="combat-unit-icon${attackDamaged ? ' is-damaged' : ''}${unitType === GARRISON ? ' is-garrison' : ''}" alt="${unitType === GARRISON ? formatUnitName(unitType) : unitType}">` : ''}
+              ${attackerIcon ? `<img src="${attackerIcon}" class="combat-unit-icon${attackDamaged ? ' is-damaged' : ''}${unitType === GARRISON ? ' is-garrison' : ''}" alt="${unitType === GARRISON ? formatUnitName(unitType) : unitType}" title="${unitStatTitle(this.unitDefs, this.gameState, unitType, attackOwner)}">` : ''}
             </div>
-            <span class="combat-unit-stat">A${attackValue}</span>
+            <span class="combat-unit-stat">${attackLabel}</span>
           </div>`;
       } else {
         attackerHtml = `<div class="combat-unit-side attacker empty"></div>`;
@@ -3894,9 +3936,9 @@ export class CombatUI {
             </div>
             <div class="combat-unit-side defender ${defendQty > 0 ? '' : 'empty'} ${showDice ? 'with-dice' : ''}">
               ${defendQty > 0 ? `
-                <span class="combat-unit-stat">D${def?.defense || 0}</span>
+                <span class="combat-unit-stat">${boardStatLabel(this.unitDefs, this.gameState, unitType, 'defense', defenders.find((unit) => unit?.type === unitType)?.owner || defenderPlayer?.id)}</span>
                 <div class="combat-unit-icons" style="--player-color: ${defenderPlayer?.color || '#888'}">
-                  ${defenderIcon ? `<img src="${defenderIcon}" class="combat-unit-icon${defendDamaged ? ' is-damaged' : ''}${unitType === GARRISON ? ' is-garrison' : ''}" alt="${unitType === GARRISON ? formatUnitName(unitType) : unitType}">` : ''}
+                  ${defenderIcon ? `<img src="${defenderIcon}" class="combat-unit-icon${defendDamaged ? ' is-damaged' : ''}${unitType === GARRISON ? ' is-garrison' : ''}" alt="${unitType === GARRISON ? formatUnitName(unitType) : unitType}" title="${unitStatTitle(this.unitDefs, this.gameState, unitType, defenders.find((unit) => unit?.type === unitType)?.owner || defenderPlayer?.id)}">` : ''}
                   <span class="combat-unit-qty">${defendQty}</span>
                   ${damageMark(defendDamaged)}
                 </div>
@@ -4033,16 +4075,24 @@ export class CombatUI {
     return units.filter(u => u.quantity > 0).map(u => {
       const def = this.unitDefs[u.type];
       const imageSrc = def?.image ? `assets/units/${def.image}` : null;
-      const stat = side === 'attacker' ? def?.attack : def?.defense;
-      const hitRange = stat > 0 ? (stat === 1 ? '1' : `1-${stat}`) : '-';
+      const boardSide = side === 'attacker' ? 'attack' : 'defense';
+      const stat = battleBoardStat({
+        unitType: u.type,
+        side: boardSide,
+        unitDefs: this.unitDefs,
+        owner: u.owner,
+        gameState: this.gameState,
+      });
+      const shown = stat.dice > 1 ? `${stat.value}×${stat.dice}` : String(stat.value || 0);
+      const hitRange = stat.value > 0 ? (stat.value === 1 ? '1' : `1-${stat.value}`) : '-';
 
       return `
         <div class="combat-unit">
-          ${imageSrc ? `<img src="${imageSrc}" class="combat-unit-icon" alt="${u.type}" title="${u.type}: Attack ${def?.attack || 0}, Defense ${def?.defense || 0}, Cost ${def?.cost || 0}">` : ''}
+          ${imageSrc ? `<img src="${imageSrc}" class="combat-unit-icon" alt="${u.type}" title="${u.type}: ${unitStatTitle(this.unitDefs, this.gameState, u.type, u.owner)}, Cost ${def?.cost || 0}">` : ''}
           <span class="combat-unit-qty">×${u.quantity}</span>
           <span class="combat-unit-name">${u.type}</span>
           <span class="combat-unit-stat" title="Hits on ${hitRange}">
-            ${side === 'attacker' ? '⚔' : '🛡'}${stat || 0}
+            ${side === 'attacker' ? '⚔' : '🛡'}${shown}
           </span>
         </div>
       `;
@@ -4340,7 +4390,7 @@ export class CombatUI {
         html += `
           <div class="casualty-unit ${selectedCount > 0 ? 'has-casualties' : ''}${u.type === GARRISON ? ' is-garrison' : ''}">
             <div class="casualty-unit-info">
-              ${imageSrc ? `<img src="${imageSrc}" class="casualty-icon${u.type === GARRISON ? ' is-garrison' : ''}" alt="${casualtyName}" title="${u.type === GARRISON ? 'Garrison: Defense 2. Lost last.' : `${u.type}: Attack ${def?.attack || 0}, Defense ${def?.defense || 0}, Cost ${def?.cost || 0}`}">` : ''}
+              ${imageSrc ? `<img src="${imageSrc}" class="casualty-icon${u.type === GARRISON ? ' is-garrison' : ''}" alt="${casualtyName}" title="${u.type === GARRISON ? 'Garrison: Defense 2. Lost last.' : `${u.type}: ${unitStatTitle(this.unitDefs, this.gameState, u.type, u.owner)}, Cost ${def?.cost || 0}`}">` : ''}
               <span class="casualty-name">${casualtyName}</span>
               <span class="casualty-avail">(${u.quantity})</span>
             </div>
@@ -4379,7 +4429,7 @@ export class CombatUI {
       return `
         <div class="casualty-unit ${selectedCount > 0 ? 'has-casualties' : ''}">
           <div class="casualty-unit-info">
-            ${imageSrc ? `<img src="${imageSrc}" class="casualty-icon" alt="${u.type}" title="${u.type}: Attack ${def?.attack || 0}, Defense ${def?.defense || 0}, Cost ${def?.cost || 0}">` : ''}
+            ${imageSrc ? `<img src="${imageSrc}" class="casualty-icon" alt="${u.type}" title="${u.type}: ${unitStatTitle(this.unitDefs, this.gameState, u.type, u.owner)}, Cost ${def?.cost || 0}">` : ''}
             <span class="casualty-name">${u.type}</span>
             <span class="casualty-avail">(${u.quantity})</span>
           </div>
@@ -4409,7 +4459,7 @@ export class CombatUI {
       return `
         <div class="casualty-unit ${selectedCount > 0 ? 'has-casualties' : ''}${u.type === GARRISON ? ' is-garrison' : ''}">
           <div class="casualty-unit-info">
-            ${imageSrc ? `<img src="${imageSrc}" class="casualty-icon${u.type === GARRISON ? ' is-garrison' : ''}" alt="${casualtyName}" title="${u.type === GARRISON ? 'Garrison: Defense 2. Lost last.' : `${u.type}: Attack ${def?.attack || 0}, Defense ${def?.defense || 0}, Cost ${def?.cost || 0}`}">` : ''}
+            ${imageSrc ? `<img src="${imageSrc}" class="casualty-icon${u.type === GARRISON ? ' is-garrison' : ''}" alt="${casualtyName}" title="${u.type === GARRISON ? 'Garrison: Defense 2. Lost last.' : `${u.type}: ${unitStatTitle(this.unitDefs, this.gameState, u.type, u.owner)}, Cost ${def?.cost || 0}`}">` : ''}
             <span class="casualty-name">${casualtyName}</span>
             <span class="casualty-avail">(${u.quantity})</span>
           </div>

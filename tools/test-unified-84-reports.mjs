@@ -457,14 +457,14 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const version = readFileSync(join(root, 'src/version.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.85', GAME_VERSION === 'V2.81.57-unified.85');
+  check('display stamp matches the source file', html.includes(GAME_VERSION) && version.includes(`GAME_VERSION = '${GAME_VERSION}'`));
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .85 and not .84',
-    html.includes('content="V2.81.57-unified.85"')
-    && html.includes("window.__TR_GAME_VERSION = 'V2.81.57-unified.85'")
-    && html.includes("var LOCKED = 'V2.81.57-unified.85'")
+  check('index.html pins the current stamp and not .84',
+    html.includes(`content="${GAME_VERSION}"`)
+    && html.includes(`window.__TR_GAME_VERSION = '${GAME_VERSION}'`)
+    && html.includes(`var LOCKED = '${GAME_VERSION}'`)
     && !html.includes('unified.84'));
-  check('version.js is .85', version.includes("GAME_VERSION = 'V2.81.57-unified.85'") && !version.includes('unified.84'));
+  check('version.js matches the current stamp', version.includes(`GAME_VERSION = '${GAME_VERSION}'`) && !version.includes('unified.84'));
   const css = readFileSync(join(root, 'style.css'), 'utf8');
   check('the log scroller still pans', /\.pp-log-entries \{[\s\S]*?touch-action:\s*pan-y/.test(css));
   check('the log scroller is not touch-action none', !/\.pp-log-entries \{[^}]*touch-action:\s*none/.test(css));

@@ -2800,6 +2800,13 @@ async function init() {
     gameState.localPlay = true;
     currentGameCode = null;
 
+    // Past Battles reads this in-memory log. No writer, so a local game
+    // does not append to the synced game doc.
+    unbindGameEventLog();
+    const localEventLog = createGameEventLog({ gameState });
+    bindGameEventLog(localEventLog);
+    attachDiagnosticsConsole(localEventLog);
+
     // Wire up all game components
     wireUpGameComponents();
     if (gameState.phase === GAME_PHASES.PLAYING

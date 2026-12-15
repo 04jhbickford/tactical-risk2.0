@@ -2,6 +2,14 @@
 
 ---
 
+## 12.15.26 — Past Battles newest first, battle board shows the die's stat
+
+Stamp `V2.81.57-unified.86`. Schema stays 12. Past Battles lists the newest battle first: game round, then the player's turn, then that battle's place in the turn. Each battle's combat rounds stay together in order 1, 2, 3. A record with no turn stays in the previous order, after the ones that have a turn. The battle board prints the attack or defence the dice use. A fighter with Jets shows D5. A heavy bomber shows A4×2. Super Subs, artillery support, tactical pairing, and Radar (AA hits on 2) use that same stat. A local game keeps that battle list in memory for this screen and does not write it onto the synced game doc. No unit cost, unit stat, or dice rule changed.
+
+Reports 1578421757587751123, 1579238754445697247. Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-86-reports.mjs`.
+
 ## 12.15.26 — move parity, East Europe–Turkey, purchase log, Resign, own-loss pings
 
 Stamp `V2.81.57-unified.85`. Schema stays 12. A unit press uses the stack's territory, so Persia's tanks are not dragged as the Red Sea Zone polygon underneath them. A stack that can still move is offered the same destinations from the panel, the phone sheet, drag, and the older movement list, and those destinations are the ones `moveUnits` accepts for that selection. A move onto a land that is not lit keeps a sentence that names that land. Destinations are computed from reachability when the selection changes, not on every map frame. When a confirm, drag, or right-click is refused, the move panel says why in one sentence and the events log records `move_refused` once per from, to, and gate in that phase. Loading a remote snapshot clears selection, plot course, pending destination, air-landing choices, and the drag when the round or the current player changed. A captured capital's stack is drawn and hit-tested below the capital plate. East Europe and Turkey are a standard Classic land bridge across the Black Sea Zone: one land step, drawn with the other bridges, closed by an enemy warship when land-bridge blocking is on, and removed when land bridges are off. A human purchase is one line in that turn's Purchase phase (`Bastion purchased 3 Infantry, 1 Tank`); undo rewrites or removes it, and an AI purchase still logs once. Resign archives the log and returns to the main menu. A local game that still has humans stays in My Games and is not deleted. A Discord turn ping lists only the recipient's own unit losses and territories they lost (`-1x Fighter lost Mongolia`, `-Mexico lost to Robert007`). The in-game Log puts combat losses under Conduct Combat and names the owner (`DNE lost 1 Bomber - West Mediterranean Sea Zone`).
