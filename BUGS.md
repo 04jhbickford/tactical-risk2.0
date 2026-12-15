@@ -2,6 +2,14 @@
 
 ---
 
+## 12.15.26 — garrisons no longer respawn; Choose Technology; Battle Sphere groups
+
+Stamp `V2.81.57-unified.87`. Schema stays 12. With Garrisons on, a new game places one garrison when that power's capital is chosen. From round 2, one more free garrison is placed on that capital at the start of Purchase, and only while that power still holds it. A destroyed garrison does not come back on its own. A game saved before this stamp has no garrison marker and keeps the old end-of-turn respawn. Choose Technology is off for a new game: a successful research roll grants a random technology from the tree, or from the chosen Battle Sphere group. On, the player picks, as before. A save that omits the flag still picks. Battle Sphere is a third tech set. Before rolling, the player chooses Air, Naval, Land, or Economy. Air is Long Range Aircraft, Jets, Heavy Bombers, and Radar. Naval is Super Submarines. Land is empty and cannot be chosen. Economy is Industrial Technology. The same seeded roll gives every peer the same technology. No unit cost, unit stat, or dice rule changed.
+
+Reports 1582118787979804793, 1582177906967314495, 1582173624742314076, 1582177560459214931. Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-87-garrison-tech.mjs`.
+
 ## 12.15.26 — Past Battles newest first, battle board shows the die's stat
 
 Stamp `V2.81.57-unified.86`. Schema stays 12. Past Battles lists the newest battle first: game round, then the player's turn, then that battle's place in the turn. Each battle's combat rounds stay together in order 1, 2, 3. A record with no turn stays in the previous order, after the ones that have a turn. The battle board prints the attack or defence the dice use. A fighter with Jets shows D5. A heavy bomber shows A4×2. Super Subs, artillery support, tactical pairing, and Radar (AA hits on 2) use that same stat. The phone Odds attack line splits supported infantry from the rest, using the same artillery-support count the dice use, so 2 infantry and 1 artillery read "1 infantry A2 · 1 infantry A1 · 1 artillery A2". A local game keeps that battle list in memory for this screen and does not write it onto the synced game doc. No unit cost, unit stat, or dice rule changed.

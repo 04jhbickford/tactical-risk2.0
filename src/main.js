@@ -832,7 +832,7 @@ async function init() {
             gameState.turnPhase === TURN_PHASES.DEVELOP_TECH &&
             gameState.gameOptions?.techAcquisition !== 'buy' &&
             ((data.diceCount > 0) || (gameState.playerTechs?.[gameState.currentPlayer?.id]?.techTokens > 0))) {
-          techUI.performInlineRoll(data.diceCount || 0);
+          techUI.performInlineRoll(data.diceCount || 0, { groupId: data.groupId || null });
           camera.dirty = true;
         }
         break;
@@ -2398,6 +2398,7 @@ async function init() {
 
     // Tech UI
     techUI.setGameState(gameState);
+    techUI.actionLog = actionLog;
     techUI.onRevealHidden = () => phaseGuide.sync();
     techUI.setOnComplete(() => {
       camera.dirty = true;

@@ -1,9 +1,10 @@
 // Game Rules Panel - Shows current game rules
 
-import { describe, optionRows } from '../gameOptions.js';
+import { choosesTechnology, describe, optionRows } from '../gameOptions.js';
 import { tacticalBombersEnabled } from '../state/tacticalPairing.js';
 import { mechanizedInfantryEnabled } from '../state/mechanizedInfantry.js';
-import { garrisonsEnabled } from '../state/garrison.js';
+import { garrisonGrantRules, garrisonsEnabled } from '../state/garrison.js';
+import { battleSphereEnabled } from '../state/battleSphere.js';
 import { RADIO_DECEPTION_TECH } from '../state/radioDeception.js';
 
 export const TRANSPORT_RULES_LINE = 'Transports: Can carry 2 infantry OR 1 infantry + 1 other land unit. Transports can not be taken as casualties. Undefended transports are destroyed when an enemy unit can hit them.';
@@ -119,7 +120,7 @@ export class RulesPanel {
           <section class="rules-section" id="rules-phases" data-rules-section="phases">
             <h3>Turn Phases</h3>
             <ol>
-              <li><strong>Develop Tech</strong> - Dice tokens cost 5 IPCs each and are spent on the roll. Roll 6 to unlock a technology. If the host chose Keep tokens until success, a roll with no 6 keeps those tokens for the next turn, and a breakthrough spends them. If the host chose Buy directly, there is no research roll: during Purchase, pick a technology for 20 IPCs.</li>
+              <li><strong>Develop Tech</strong> - Dice tokens cost 5 IPCs each and are spent on the roll. Roll 6 to unlock a technology. <span data-rules-tech-extra></span> If the host chose Keep tokens until success, a roll with no 6 keeps those tokens for the next turn, and a breakthrough spends them. If the host chose Buy directly, there is no research roll: during Purchase, pick a technology for 20 IPCs.</li>
               <li><strong>Purchase Units</strong> - Buy units with IPCs. Units are placed during Mobilize phase. Buy directly also sells technologies here for 20 IPCs.</li>
               <li><strong>Combat Movement</strong> - Move units into enemy territories to attack.</li>
               <li><strong>Combat</strong> - Resolve battles in contested territories.</li>
@@ -246,6 +247,22 @@ export class RulesPanel {
     const garrison = garrisonsEnabled(this.gameState?.gameOptions);
     this.el?.querySelectorAll('[data-rules-garrison]').forEach((el) => {
       el.hidden = !garrison;
+    });
+    const grant = garrisonGrantRules(this.gameState?.gameOptions);
+    const garrisonNote = grant
+      ? 'Placed on the capital when that capital is chosen. From round 2, one more is placed on that capital at the start of Purchase, while that power still holds it. Cannot move or be purchased. Defends like infantry. Lost last.'
+      : 'Placed on the original capital as soon as that capital is placed. Cannot move or be purchased. Defends like infantry. Lost only after every other unit there is gone. Returns for free at the end of the original owner\'s turn if it is missing and they still hold that capital.';
+    this.el?.querySelectorAll('tr[data-rules-garrison] td:last-child').forEach((el) => {
+      el.textContent = garrisonNote;
+    });
+    const choose = choosesTechnology(this.gameState?.gameOptions);
+    const sphere = battleSphereEnabled(this.gameState?.gameOptions);
+    const techExtra = [
+      choose ? 'A breakthrough lets you choose the technology.' : 'A breakthrough grants a random technology.',
+      sphere ? 'Choose Air, Naval, Land, or Economy before the roll.' : '',
+    ].filter(Boolean).join(' ');
+    this.el?.querySelectorAll('[data-rules-tech-extra]').forEach((el) => {
+      el.textContent = techExtra;
     });
     this.el?.querySelectorAll('[data-rules-artillery-note]').forEach((el) => {
       el.textContent = mech

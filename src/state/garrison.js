@@ -16,22 +16,69 @@ export function livingGarrisonCount(units) {
 }
 
 /**
+ * New games set this. An in-progress save that omits it keeps the old
+ * end-of-turn respawn and does not receive the purchase grant.
+ */
+export function garrisonGrantRules(gameOptions) {
+  return gameOptions?.garrisonGrant === true;
+}
+
+function ownedCapital(gameState, playerId) {
+  if (!playerId) return null;
+  const capital = gameState?.playerState?.[playerId]?.capitalTerritory;
+  if (!capital) return null;
+  if (gameState.getOwner?.(capital) !== playerId) return null;
+  return capital;
+}
+
+function addGarrison(gameState, playerId, quantity) {
+  if (!garrisonsEnabled(gameState?.gameOptions)) return false;
+  const amount = Math.max(0, Number(quantity) || 0);
+  if (amount <= 0) return false;
+  const capital = ownedCapital(gameState, playerId);
+  if (!capital) return false;
+  let units = gameState.units?.[capital];
+  if (!Array.isArray(units)) {
+    units = [];
+    gameState.units[capital] = units;
+  }
+  const row = units.find((unit) => unit?.type === GARRISON && unit.owner === playerId);
+  if (row) row.quantity = (Number(row.quantity) || 0) + amount;
+  else units.push({ type: GARRISON, quantity: amount, owner: playerId });
+  return true;
+}
+
+/**
  * One free garrison on this player's original capital, and only there.
- * Skipped when the option is off, the capital is not theirs, or a garrison
- * is already on that territory.
+ * Old games only: skipped when the option is off, the capital is not
+ * theirs, a garrison is already there, or the new grant schedule is on.
  */
 export function respawnOriginalGarrison(gameState, playerId) {
+  if (garrisonGrantRules(gameState?.gameOptions)) return false;
   if (!garrisonsEnabled(gameState?.gameOptions)) return false;
-  if (!playerId) return false;
-  const capital = gameState.playerState?.[playerId]?.capitalTerritory;
-  if (!capital) return false;
-  if (gameState.getOwner?.(capital) !== playerId) return false;
+  if (!ownedCapital(gameState, playerId)) return false;
+  const capital = gameState.playerState[playerId].capitalTerritory;
   const units = gameState.units?.[capital] || [];
   if (livingGarrisonCount(units) > 0) return false;
-  const next = units.filter((unit) => unit?.type !== GARRISON);
-  next.push({ type: GARRISON, quantity: 1, owner: playerId });
-  gameState.units[capital] = next;
-  return true;
+  return addGarrison(gameState, playerId, 1);
+}
+
+/** Capital selection. New games place one. Old games still respawn if missing. */
+export function grantInitialGarrison(gameState, playerId) {
+  if (!garrisonsEnabled(gameState?.gameOptions)) return false;
+  if (garrisonGrantRules(gameState?.gameOptions)) return addGarrison(gameState, playerId, 1);
+  return respawnOriginalGarrison(gameState, playerId);
+}
+
+/**
+ * Start of Purchase, round 2 and after. One more free garrison on the
+ * capital the player still holds. Round 1 does not grant. A lost capital
+ * does not grant. Old games do not grant.
+ */
+export function grantPurchaseGarrison(gameState, playerId) {
+  if (!garrisonGrantRules(gameState?.gameOptions)) return false;
+  if ((Number(gameState?.round) || 1) < 2) return false;
+  return addGarrison(gameState, playerId, 1);
 }
 
 /**

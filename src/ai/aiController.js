@@ -4,6 +4,11 @@
 import { AIPlayer } from './aiPlayer.js';
 import { GAME_PHASES, TURN_PHASES } from '../state/gameState.js';
 import { DIRECT_TECH_IPC_COST, airUnitsEnabled, navalUnitsEnabled, unitFamilyEnabled } from '../gameOptions.js';
+import {
+  battleSphereEnabled,
+  firstSelectableBattleSphereGroup,
+  groupIdForTech,
+} from '../state/battleSphere.js';
 import { tacticalBombersEnabled } from '../state/tacticalPairing.js';
 import { MECHANIZED_INFANTRY, mechanizedInfantryEnabled } from '../state/mechanizedInfantry.js';
 import { capitalChoicePool, pickCapitalFromPool } from './capitalSpacing.js';
@@ -536,7 +541,16 @@ export class AIController {
     await this._delay(this._getActionDelay() / 2);
 
     const ipcs = this.gameState.getIPCs(player.id);
-    const availableTechs = this.gameState.getAvailableTechs?.(player.id) || [];
+    const availableTechs = this.gameState.getAvailableTechs?.(player.id, null) || [];
+    let groupId = null;
+    if (battleSphereEnabled(this.gameState.gameOptions)) {
+      const preferred = preferredTechId(player?.aiSpecialization, availableTechs, this.gameState?.gameOptions);
+      groupId = groupIdForTech(preferred) || firstSelectableBattleSphereGroup(availableTechs);
+      if (!groupId) {
+        this._advancePhase(player);
+        return;
+      }
+    }
 
     // Decide whether to research based on difficulty and resources.
     // A specialization spends earlier only when its named tech is actually
@@ -565,8 +579,17 @@ export class AIController {
       }, player);
       await this._delay(500);
 
-      const result = this.gameState.rollTechDice(player.id);
-      let picks = result.picks ?? (result.success ? 1 : 0);
+      const result = this.gameState.rollTechDice(player.id, { groupId });
+      if (Array.isArray(result?.assigned)) {
+        const lines = result.lines?.length
+          ? result.lines
+          : result.assigned.map((pick) => `${player.name} researched ${pick}`);
+        for (const message of lines) {
+          this._logAction('tech', { message, tech: message }, player);
+          this._updateStatus(message);
+        }
+      }
+      let picks = Array.isArray(result?.assigned) ? 0 : (result.picks ?? (result.success ? 1 : 0));
       while (picks > 0) {
         const next = this.gameState.getAvailableTechs?.(player.id) || [];
         if (next.length === 0) break;

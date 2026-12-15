@@ -4626,6 +4626,61 @@ button.game-log-row:disabled {
   border: 1px solid rgba(255,255,255,0.15);
 }
 
+.pp-tech-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.pp-tech-groups .pp-action-btn {
+  min-height: 44px;
+  margin-bottom: 0;
+  transition: background 180ms ease-out, filter 180ms ease-out, opacity 180ms ease-out;
+}
+
+.pp-tech-groups .pp-action-btn:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.pp-tech-groups .pp-action-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pp-tech-groups .pp-action-btn:disabled:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.pp-tech-groups .pp-action-btn[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px rgba(255, 215, 0, 0.7);
+}
+
+.pp-tech-result {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+html.mobile-shell .pp-tech-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (min-width: 1024px) {
+  .pp-tech-groups {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .pp-tech-groups .pp-action-btn {
+    width: auto;
+    flex: 1 1 120px;
+  }
+}
+
 html.mobile-shell .pp-ncm-return-base {
   min-height: 44px;
   width: 100%;
