@@ -22,6 +22,7 @@ import { tacticalBombersEnabled } from '../state/tacticalPairing.js';
 import { unitFamilyEnabled } from '../gameOptions.js';
 import { renderIncomeCalculator } from './incomeCalculator.js';
 import { landBlitzOptions, mechanizedInfantryEnabled } from '../state/mechanizedInfantry.js';
+import { battleSphereEnabled, battleSphereGroupRows } from '../state/battleSphere.js';
 import { getUnitIconPath } from '../utils/unitIcons.js';
 import { formatUnitName } from '../utils/unitNames.js';
 import { aiLevelLabel } from '../ai/difficulty.js';
@@ -702,6 +703,7 @@ export class PlayerPanel {
 
     // Inline tech state
     this.techDiceCount = 0;
+    this.techGroupId = null;
 
     // Inline movement state
     this.moveSelectedUnits = {};  // { unitType: quantity }
@@ -2285,6 +2287,7 @@ export class PlayerPanel {
     } else if (phase === GAME_PHASES.PLAYING && shouldShowTechResearch(phase, turnPhase)
       && this._techAcquisition() !== 'buy'
       && shouldOfferBottomTechRoll(isMobileShell())
+      && !this._techGroupBlocksRoll()
       && (this.techDiceCount > 0 || this._carriedTechTokens(player) > 0)) {
       const carried = this._carriedTechTokens(player);
       const techCta = resolvePhoneTechCta({
@@ -2425,6 +2428,7 @@ export class PlayerPanel {
         : '';
       warningHtml = '';
       peekRow = this._renderPhonePeekRow(player, phase, turnPhase);
+      if (this._techGroupBlocksRoll()) peekHint = '';
     }
 
     const airLandingCount = Object.keys(this.airLandingSelections || {}).length;
@@ -3484,7 +3488,7 @@ export class PlayerPanel {
       case 'purchase': return data.message || 'Purchased units';
       case 'capital': return `🏛️ Capital: ${data.territory}`;
       case 'income': return `💰 +${data.amount} IPCs`;
-      case 'tech': return data.tech ? `🔬 ${data.tech}` : 'Research failed';
+      case 'tech': return data.message || (data.tech ? data.tech : 'Research failed');
       case 'turn': return `📍 ${data.message}`;
       case 'phase': return data.message;
       case 'cards': return `🃏 +${data.value} IPCs`;
@@ -3733,6 +3737,23 @@ export class PlayerPanel {
     return html;
   }
 
+  _techGroupBlocksRoll() {
+    if (!battleSphereEnabled(this.gameState?.gameOptions)) return false;
+    if (this._techAcquisition() === 'buy') return false;
+    return !this.techGroupId;
+  }
+
+  _techGroupHtml(player, esc) {
+    const available = this.gameState.getAvailableTechs?.(player.id, null) || [];
+    const rows = battleSphereGroupRows(available);
+    const buttons = rows.map((group) => {
+      const on = this.techGroupId === group.id;
+      const reason = group.selectable ? '' : ` · ${group.reason}`;
+      return `<button type="button" class="pp-action-btn ${on ? 'primary' : 'secondary'}" data-action="tech-group" data-group="${esc(group.id)}" aria-pressed="${on ? 'true' : 'false'}" ${group.selectable ? '' : 'disabled'}>${esc(group.label)}${esc(reason)}</button>`;
+    }).join('');
+    return `<div class="pp-tech-groups" role="group" aria-label="Technology group">${buttons}</div>`;
+  }
+
   // Inline Tech Research UI
   _renderInlineTech(player) {
     const ipcs = this.gameState.getIPCs(player.id);
@@ -3754,12 +3775,24 @@ export class PlayerPanel {
     } else if (mode === 'buy') {
       note = `(Buy a technology for ${DIRECT_TECH_IPC_COST} IPCs during Purchase. No dice.)`;
     }
+    const esc = (value) => String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+    const notice = Array.isArray(this.gameState.lastTechNotice) ? this.gameState.lastTechNotice : [];
     let html = `
       <div class="pp-inline-tech">
         <div class="pp-tech-budget">
           <span>IPCs: ${ipcs}</span>
           <span class="pp-tech-cost-note">${note}</span>
         </div>`;
+    if (notice.length) {
+      html += `<div class="pp-tech-result" role="status">${notice.map((line) => `<div>${esc(line)}</div>`).join('')}</div>`;
+    }
+    if (battleSphereEnabled(this.gameState?.gameOptions) && mode !== 'buy' && !this.gameState.mustPickTech?.(player.id)) {
+      html += this._techGroupHtml(player, esc);
+    }
 
     if (mode !== 'buy' && this.gameState.mustPickTech?.(player.id)) {
       const pending = this.gameState.pendingTechPick || {};
@@ -3792,7 +3825,7 @@ export class PlayerPanel {
           <span class="pp-tech-cost">Cost: ${this.techDiceCount * 5} IPCs${carried > 0 ? ` · ${carried} carried` : ''}</span>
         </div>`;
       const rolling = this.techDiceCount > 0 ? this.techDiceCount : carried;
-      if (rolling > 0) {
+      if (rolling > 0 && !this._techGroupBlocksRoll()) {
         const techCta = resolvePhoneTechCta({ diceCount: rolling });
         const label = this.techDiceCount <= 0 && carried > 0
           ? `Roll ${carried} carried`
@@ -4227,6 +4260,13 @@ export class PlayerPanel {
         picks += `<button type="button" class="pp-action-btn primary" data-action="pick-tech" data-tech="${techId}">${tech?.name || techId}</button>`;
       }
       return picks ? `<div class="pp-tech-list">${picks}</div>` : '';
+    } else if (shouldShowTechResearch(phase, turnPhase) && battleSphereEnabled(this.gameState?.gameOptions) && !this.techGroupId) {
+      const esc = (value) => String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+      return this._techGroupHtml(player, esc);
     } else if (shouldShowTechResearch(phase, turnPhase)) {
       const n = this.techDiceCount || 0;
       const ipcs = this.gameState.getIPCs(player.id);
@@ -5895,12 +5935,26 @@ export class PlayerPanel {
         }
 
         // Handle tech roll
+        if (action === 'tech-group') {
+          const groupId = btn.dataset.group;
+          if (!groupId || btn.disabled) return;
+          this.techGroupId = groupId;
+          this._scheduleRender();
+          return;
+        }
+
         if (action === 'roll-tech') {
           const carried = this._carriedTechTokens(this.gameState?.currentPlayer);
+          if (this._techGroupBlocksRoll()) return;
           if (this.onAction && this._techAcquisition() !== 'buy'
             && (this.techDiceCount > 0 || carried > 0)) {
-            this.onAction('roll-tech', { diceCount: this.techDiceCount, carried });
-            this.techDiceCount = 0; // Reset after rolling
+            this.onAction('roll-tech', {
+              diceCount: this.techDiceCount,
+              carried,
+              groupId: this.techGroupId || null,
+            });
+            this.techDiceCount = 0;
+            this.techGroupId = null;
           }
           return;
         }

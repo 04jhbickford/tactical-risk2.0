@@ -6,14 +6,23 @@
 // Wasserfall is the other expanded research id. It is not a save field.
 // An unlocked id on the player is enough. Classic research omits both.
 
+import { TECH_SET_BATTLE_SPHERE, battleSphereResearchIds } from './battleSphere.js';
+
 export const RADIO_DECEPTION = 'radioDeception';
 export const WASSERFALL = 'wasserfall';
 export const RADAR = 'radar';
 export const AA_GUN_DEFEND = 1;
 export const WASSERFALL_DEFEND = 2;
+
+export { TECH_SET_BATTLE_SPHERE };
+
 export const TECH_SET_CLASSIC = 'classic';
 export const TECH_SET_EXPANDED = 'expanded';
-export const TECH_SET_VALUES = Object.freeze([TECH_SET_CLASSIC, TECH_SET_EXPANDED]);
+export const TECH_SET_VALUES = Object.freeze([
+  TECH_SET_CLASSIC,
+  TECH_SET_EXPANDED,
+  TECH_SET_BATTLE_SPHERE,
+]);
 export const DECEPTION_OBFUSCATE = 'obfuscate';
 export const DECEPTION_ILLUSION = 'illusion';
 export const DECEPTION_UNIT_CAP = 2;
@@ -47,12 +56,18 @@ export function expandedTechEnabled(gameOptions) {
 }
 
 export function techSetLabel(value) {
-  return value === TECH_SET_EXPANDED ? 'Expanded tech' : 'Classic tech';
+  if (value === TECH_SET_EXPANDED) return 'Expanded tech';
+  if (value === TECH_SET_BATTLE_SPHERE) return 'Battle Sphere';
+  return 'Classic tech';
 }
 
 export function researchableTechIds(classicIds, gameOptions) {
   const extra = Object.keys(EXPANDED_TECH);
   const ids = (classicIds || []).filter((id) => id && !extra.includes(id));
+  if (gameOptions?.techSet === TECH_SET_BATTLE_SPHERE) {
+    const allowed = new Set(battleSphereResearchIds());
+    return ids.filter((id) => allowed.has(id));
+  }
   if (expandedTechEnabled(gameOptions)) {
     for (const id of extra) {
       if (!ids.includes(id)) ids.push(id);

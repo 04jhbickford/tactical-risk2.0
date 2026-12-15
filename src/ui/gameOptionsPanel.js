@@ -24,7 +24,7 @@ import {
 } from '../gameOptions.js';
 import { formatUnitName } from '../utils/unitNames.js';
 import { CLASSIC_MAP_ID, getMap, listPickerMaps } from '../map/mapRegistry.js';
-import { TECH_SET_CLASSIC, TECH_SET_EXPANDED, techSetLabel } from '../state/radioDeception.js';
+import { TECH_SET_BATTLE_SPHERE, TECH_SET_CLASSIC, TECH_SET_EXPANDED, techSetLabel } from '../state/radioDeception.js';
 
 function esc(value) {
   return String(value ?? '')
@@ -180,15 +180,20 @@ function rowsHtml(options, { editable, teamsToggleId, teamsToggleClass, draftMod
         <span class="go-label">Multiple breakthroughs</span>
         ${shownValue(editable, toggleHtml('multipleTech', o.multipleTech, { editable }), o.multipleTech ? 'On' : 'Off')}
       </div>
-      <div class="go-row" title="Classic tech is today's research list. Expanded tech adds Radio Deception Networks.">
+      <div class="go-row" title="Off: a breakthrough grants a random technology. On: you choose it.">
+        <span class="go-label">Choose Technology</span>
+        ${shownValue(editable, toggleHtml('chooseTechnology', o.chooseTechnology === true, { editable }), o.chooseTechnology === true ? 'On' : 'Off')}
+      </div>
+      <div class="go-row" title="Classic is the standard list. Expanded adds Radio Deception Networks and Wasserfall. Battle Sphere asks for a group before the roll.">
         <span class="go-label">Tech tree</span>
         ${shownValue(editable, enumSelect('techSet', [
           [TECH_SET_CLASSIC, 'Classic tech'],
           [TECH_SET_EXPANDED, 'Expanded tech'],
+          [TECH_SET_BATTLE_SPHERE, 'Battle Sphere'],
         ], o.techSet, {
           editable,
           label: 'Tech tree',
-          title: 'Classic tech is today\'s research list. Expanded tech adds Radio Deception Networks.',
+          title: 'Classic is the standard list. Expanded adds Radio Deception Networks and Wasserfall. Battle Sphere asks for a group before the roll.',
         }), techSetLabel(o.techSet))}
       </div>
     </div>
@@ -222,7 +227,7 @@ function rowsHtml(options, { editable, teamsToggleId, teamsToggleClass, draftMod
         <span class="go-label">Mechanized infantry</span>
         ${shownValue(editable, toggleHtml('mechanizedInfantry', o.mechanizedInfantry, { editable }), o.mechanizedInfantry ? 'On' : 'Off')}
       </div>
-      <div class="go-row" title="Places one garrison on each power's original capital as soon as that power places the capital. It cannot move or be bought. It defends like infantry and is lost last. If it is missing and the original owner still holds that capital at the end of their turn, it comes back for free.">
+      <div class="go-row" title="One garrison on the capital when that capital is chosen. From round 2, one more is placed there at the start of Purchase, while that power still holds the capital. It cannot move or be bought. It defends like infantry and is lost last.">
         <span class="go-label">Garrisons</span>
         ${shownValue(editable, toggleHtml('garrisons', o.garrisons, { editable }), o.garrisons ? 'On' : 'Off')}
       </div>
@@ -396,6 +401,7 @@ export function readGameOptionsFrom(root) {
     maxPlayers: max ? Number(max.value) : undefined,
     unitsPerRound: per ? Number(per.dataset.value || per.textContent) : undefined,
     multipleTech: flag('multipleTech'),
+    chooseTechnology: flag('chooseTechnology'),
     landBridges: flag('landBridges'),
     teams: flag('teams'),
     tacticalBombers: flag('tacticalBombers'),
@@ -577,7 +583,7 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
         mapSelect.value = CLASSIC_MAP_ID;
         if (typeof onMapChange === 'function') onMapChange(CLASSIC_MAP_ID);
       }
-      for (const name of ['multipleTech', 'landBridges', 'landBridgeBlocking', 'teams', 'tacticalBombers', 'mechanizedInfantry', 'extraPacificBridges', 'garrisons', 'nukes', 'navalUnits', 'airUnits', 'startingUnitsEnabled']) {
+      for (const name of ['multipleTech', 'chooseTechnology', 'landBridges', 'landBridgeBlocking', 'teams', 'tacticalBombers', 'mechanizedInfantry', 'extraPacificBridges', 'garrisons', 'nukes', 'navalUnits', 'airUnits', 'startingUnitsEnabled']) {
         const el = panel.querySelector(`[data-go="${name}"]`);
         if (!el) continue;
         const on = !!next[name];

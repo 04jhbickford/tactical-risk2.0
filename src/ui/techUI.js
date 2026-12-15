@@ -1,9 +1,18 @@
 // Tech Research UI - popup for developing technologies during DEVELOP_TECH phase
 
 import { TECHNOLOGIES, shouldShowTechResearch } from '../state/gameState.js';
+import { battleSphereEnabled, battleSphereGroupRows } from '../state/battleSphere.js';
 import { researchableTechIds, resolveTechInfo } from '../state/radioDeception.js';
 import { setShellFlag } from './mobileShell.js';
 import { syncBottomSurfaces } from './bottomSurface.js';
+
+export function escapeTechText(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 export class TechUI {
   constructor() {
@@ -14,6 +23,7 @@ export class TechUI {
     this.breakthrough = false;
     this.picksLeft = 0;
     this.isMinimized = false;
+    this.techGroupId = null;
 
     this._create();
   }
@@ -41,6 +51,7 @@ export class TechUI {
     this.lastRolls = null;
     this.breakthrough = false;
     this.picksLeft = 0;
+    this.techGroupId = null;
     this._render();
     this.el.classList.remove('hidden');
     this._syncSheetFlag();
@@ -141,6 +152,14 @@ export class TechUI {
         </div>
       `;
     } else {
+      if (battleSphereEnabled(this.gameState?.gameOptions)) {
+        const rows = battleSphereGroupRows(this.gameState.getAvailableTechs?.(player.id, null) || []);
+        html += `<div class="pp-tech-groups" role="group" aria-label="Technology group">${rows.map((group) => {
+          const on = this.techGroupId === group.id;
+          const reason = group.selectable ? '' : ` · ${group.reason}`;
+          return `<button type="button" class="pp-action-btn ${on ? 'primary' : 'secondary'}" data-action="tech-group" data-group="${escapeTechText(group.id)}" aria-pressed="${on ? 'true' : 'false'}" ${group.selectable ? '' : 'disabled'}>${escapeTechText(group.label)}${escapeTechText(reason)}</button>`;
+        }).join('')}</div>`;
+      }
       // Show dice selection
       html += `
         <div class="tech-dice-select">
@@ -174,6 +193,7 @@ export class TechUI {
     // Actions
     html += `<div class="tech-actions">`;
 
+    const groupBlocked = battleSphereEnabled(this.gameState?.gameOptions) && !this.techGroupId;
     if (this.breakthrough) {
       // No skip button during breakthrough - must choose
     } else if (this.lastRolls) {
@@ -183,7 +203,7 @@ export class TechUI {
     } else {
       if (this.diceCount > 0) {
         html += `
-          <button class="tech-btn roll" data-action="roll">Roll Research Dice</button>
+          <button class="tech-btn roll" data-action="roll" ${groupBlocked ? 'disabled' : ''}>Roll Research Dice</button>
         `;
       }
       html += `
@@ -203,6 +223,14 @@ export class TechUI {
       this.isMinimized = !this.isMinimized;
       this.el.classList.toggle('minimized', this.isMinimized);
       this._render();
+    });
+
+    this.el.querySelectorAll('[data-action="tech-group"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        this.techGroupId = btn.dataset.group || null;
+        this._render();
+      });
     });
 
     // Dice controls
@@ -256,6 +284,7 @@ export class TechUI {
 
   async _rollDice() {
     if (this.diceCount <= 0) return;
+    if (battleSphereEnabled(this.gameState?.gameOptions) && !this.techGroupId) return;
 
     const player = this.gameState.currentPlayer;
 
@@ -268,9 +297,10 @@ export class TechUI {
     await new Promise(resolve => setTimeout(resolve, 1000));
 
     // Roll
-    const result = this.gameState.rollTechDice(player.id);
+    const result = this.gameState.rollTechDice(player.id, { groupId: this.techGroupId || null });
+    this._logAssigned(player, result);
     this.lastRolls = result.rolls;
-    this.picksLeft = result.picks ?? (result.success ? 1 : 0);
+    this.picksLeft = Array.isArray(result.assigned) ? 0 : (result.picks ?? (result.success ? 1 : 0));
     this.breakthrough = this.picksLeft > 0;
     this.diceCount = 0;
 
@@ -304,6 +334,14 @@ export class TechUI {
     }, 100);
 
     setTimeout(() => clearInterval(animateInterval), 1000);
+  }
+
+  _logAssigned(player, result) {
+    const lines = Array.isArray(result?.lines) ? result.lines : [];
+    if (!lines.length || !this.actionLog?.log) return;
+    for (const message of lines) {
+      this.actionLog.log('tech', { message, tech: message, color: player?.color });
+    }
   }
 
   _breakthroughMessage(rolls) {
@@ -358,7 +396,7 @@ export class TechUI {
   }
 
   // Inline roll - shows centered dice result instead of full modal
-  async performInlineRoll(diceCount) {
+  async performInlineRoll(diceCount, options = {}) {
     if (!shouldShowTechResearch(this.gameState?.phase, this.gameState?.turnPhase)) {
       return;
     }
@@ -382,8 +420,9 @@ export class TechUI {
     await new Promise(resolve => setTimeout(resolve, 1200));
 
     // Perform the actual roll
-    const result = this.gameState.rollTechDice(player.id);
-    this.picksLeft = result.picks ?? (result.success ? 1 : 0);
+    const result = this.gameState.rollTechDice(player.id, { groupId: options.groupId || null });
+    this._logAssigned(player, result);
+    this.picksLeft = Array.isArray(result.assigned) ? 0 : (result.picks ?? (result.success ? 1 : 0));
     this.breakthrough = this.picksLeft > 0;
 
     // Show final result. A breakthrough is chosen in the side pane.
@@ -436,16 +475,22 @@ export class TechUI {
         clearInterval(parseInt(overlay.dataset.animateInterval));
       }
 
-      const hasBreakthrough = result?.success;
+      const lines = Array.isArray(result?.lines) ? result.lines : [];
+      const hasBreakthrough = result?.success && !lines.length;
+      const resultMsg = lines.length
+        ? lines.map((line) => escapeTechText(line)).join('<br>')
+        : (hasBreakthrough
+          ? 'Rolled a 6! Choose your technology...'
+          : (this.gameState?.gameOptions?.techAcquisition === 'keep' ? 'No breakthrough. Dice kept for the next turn.' : 'No breakthrough this time'));
       html += `
-        <div class="tech-dice-result-title">${hasBreakthrough ? '🔬 BREAKTHROUGH!' : 'Research Results'}</div>
+        <div class="tech-dice-result-title">${lines.length ? 'Research Results' : (hasBreakthrough ? 'Breakthrough' : 'Research Results')}</div>
         <div class="dice-display tech-dice-centered">
           ${result.rolls.map(roll => `
             <div class="die ${roll === 6 ? 'hit' : 'miss'}">${roll}</div>
           `).join('')}
         </div>
-        <div class="tech-dice-result-msg ${hasBreakthrough ? 'success' : 'fail'}">
-          ${hasBreakthrough ? 'Rolled a 6! Choose your technology...' : (this.gameState?.gameOptions?.techAcquisition === 'keep' ? 'No breakthrough. Dice kept for the next turn.' : 'No breakthrough this time')}
+        <div class="tech-dice-result-msg ${result?.success ? 'success' : 'fail'}">
+          ${resultMsg}
         </div>
         ${!hasBreakthrough ? `<button class="tech-dice-close-btn">Continue</button>` : ''}
       </div>`;

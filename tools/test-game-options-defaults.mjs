@@ -123,10 +123,16 @@ check(
   'scripted game matches the path that does not pass gameOptions',
   JSON.stringify(strip(without)) === JSON.stringify(strip(withDefaults)),
 );
-check(
-  'saved defaults are today\'s rules',
-  JSON.stringify(normalizeGameOptions(withDefaults.gameOptions)) === JSON.stringify(normalizeGameOptions(null)),
-);
+{
+  const saved = normalizeGameOptions(withDefaults.gameOptions);
+  const { chooseTechnology, garrisonGrant, ...rest } = saved;
+  check(
+    'saved defaults are today\'s rules',
+    JSON.stringify(rest) === JSON.stringify(normalizeGameOptions(null))
+    && chooseTechnology === false
+    && garrisonGrant === true,
+  );
+}
 
 const standardQty = [...RISK_STARTING_UNITS.land, ...RISK_STARTING_UNITS.naval]
   .map((row) => row.quantity).join(',');

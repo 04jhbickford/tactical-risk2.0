@@ -4,7 +4,13 @@
 // extra Pacific bridges off.
 // Old saves omit `gameOptions` and load these defaults. SCHEMA stays 11.
 
-import { TECH_SET_CLASSIC, TECH_SET_EXPANDED, TECH_SET_VALUES } from './state/radioDeception.js';
+import {
+  TECH_SET_BATTLE_SPHERE,
+  TECH_SET_CLASSIC,
+  TECH_SET_EXPANDED,
+  TECH_SET_VALUES,
+  techSetLabel,
+} from './state/radioDeception.js';
 import { formatUnitName } from './utils/unitNames.js';
 
 export const DEFAULT_GAME_OPTIONS = Object.freeze({
@@ -243,6 +249,10 @@ export function normalizeGameOptions(raw, legacy = {}) {
   const startingUnitsRaw = src.startingUnits !== undefined ? src.startingUnits : old.startingUnits;
   const countsRaw = src.startingUnitCounts !== undefined ? src.startingUnitCounts : old.startingUnitCounts;
   const enabledRaw = src.startingUnitsEnabled !== undefined ? src.startingUnitsEnabled : old.startingUnitsEnabled;
+  const hasChoose = src.chooseTechnology !== undefined || old.chooseTechnology !== undefined;
+  const chooseRaw = src.chooseTechnology !== undefined ? src.chooseTechnology : old.chooseTechnology;
+  const hasGrant = src.garrisonGrant !== undefined || old.garrisonGrant !== undefined;
+  const grantRaw = src.garrisonGrant !== undefined ? src.garrisonGrant : old.garrisonGrant;
   const startingUnits = pickOptionalInt(startingUnitsRaw, 0, 20);
   const tacticalBombers = tacRaw === true;
   const mechanizedInfantry = mechRaw === true;
@@ -309,7 +319,42 @@ export function normalizeGameOptions(raw, legacy = {}) {
     startingUnitsEnabled,
     startingUnitCounts: explicitCounts
       || (startingUnitsEnabled && startingUnits != null ? flatStartingUnitCounts(startingUnits) : null),
+    // Absent on an in-progress save: that game still picks the technology.
+    // A new game writes false (random) or true (pick). Do not fill it in here.
+    ...(hasChoose ? { chooseTechnology: chooseRaw === true } : {}),
+    // Absent on an in-progress save: that game still respawns a missing garrison.
+    // A new game writes true and uses the purchase grant instead.
+    ...(hasGrant ? { garrisonGrant: grantRaw === true } : {}),
   };
+}
+
+/**
+ * Brand-new games. An in-progress load must not call this.
+ * Missing Choose Technology becomes random. Missing garrison marker
+ * becomes the purchase grant. An explicit value is kept.
+ */
+export function stampFreshGameOptions(gameState, raw) {
+  if (!gameState) return gameState;
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const next = { ...(gameState.gameOptions || {}) };
+  if (Object.prototype.hasOwnProperty.call(src, 'chooseTechnology')) {
+    next.chooseTechnology = src.chooseTechnology === true;
+  } else if (!Object.prototype.hasOwnProperty.call(next, 'chooseTechnology')) {
+    next.chooseTechnology = false;
+  }
+  if (Object.prototype.hasOwnProperty.call(src, 'garrisonGrant')) {
+    next.garrisonGrant = src.garrisonGrant === true;
+  } else if (!Object.prototype.hasOwnProperty.call(next, 'garrisonGrant')) {
+    next.garrisonGrant = true;
+  }
+  gameState.gameOptions = next;
+  return gameState;
+}
+
+/** True when a breakthrough is chosen. A missing key is an old save and stays pick. */
+export function choosesTechnology(gameOptions) {
+  if (!gameOptions || !Object.prototype.hasOwnProperty.call(gameOptions, 'chooseTechnology')) return true;
+  return gameOptions.chooseTechnology === true;
 }
 
 export function navalUnitsEnabled(gameOptions) {
@@ -503,6 +548,7 @@ export function isStandardRules(raw, legacy) {
     && o.garrisons === DEFAULT_GAME_OPTIONS.garrisons
     && o.nukes === DEFAULT_GAME_OPTIONS.nukes
     && o.techSet === DEFAULT_GAME_OPTIONS.techSet
+    && o.chooseTechnology !== true
     && o.navalUnits === true
     && o.airUnits === true
     && o.landBridgeBlocking === false
@@ -540,6 +586,8 @@ export function describe(raw, legacy) {
   if (o.garrisons) parts.push('garrisons');
   if (o.nukes) parts.push('nukes');
   if (o.techSet === TECH_SET_EXPANDED) parts.push('expanded tech');
+  if (o.techSet === TECH_SET_BATTLE_SPHERE) parts.push('Battle Sphere');
+  if (o.chooseTechnology === true) parts.push('choose technology');
   if (!o.navalUnits) parts.push('no naval');
   if (!o.airUnits) parts.push('no air');
   if (o.landBridgeBlocking) parts.push('land bridges blocked');
@@ -600,6 +648,8 @@ export const PROTECTED_OPTION_KEYS = Object.freeze([
   'garrisons',
   'nukes',
   'techSet',
+  'chooseTechnology',
+  'garrisonGrant',
   'navalUnits',
   'airUnits',
   'landBridgeBlocking',
@@ -681,13 +731,14 @@ export function optionRows(raw, legacy) {
     ['Territories', territorySetupLabel(o.territorySetup)],
     ['Multiple tech breakthroughs', o.multipleTech ? 'On' : 'Off'],
     ['Tech', techAcquisitionLabel(o.techAcquisition)],
+    ['Choose Technology', choosesTechnology(o) ? 'On' : 'Off'],
     ['Land bridges', o.landBridges ? 'On' : 'Off'],
     ['Extra Pacific bridges', o.extraPacificBridges ? 'On' : 'Off'],
     ['Tactical bombers', o.tacticalBombers ? 'On' : 'Off'],
     ['Mechanized infantry', o.mechanizedInfantry ? 'On' : 'Off'],
     ['Garrisons', o.garrisons ? 'On' : 'Off'],
     ['Nukes', o.nukes ? 'On' : 'Off'],
-    ['Tech tree', o.techSet === TECH_SET_EXPANDED ? 'Expanded tech' : 'Classic tech'],
+    ['Tech tree', techSetLabel(o.techSet)],
     ['Naval units', o.navalUnits ? 'On' : 'Off'],
     ['Air units', o.airUnits ? 'On' : 'Off'],
     ['Land-bridge blocking', o.landBridgeBlocking ? 'On' : 'Off'],

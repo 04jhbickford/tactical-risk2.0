@@ -57,9 +57,11 @@ import {
   navalUnitsEnabled,
   capitalIpcValue,
   nonCapitalIpcOverride,
+  choosesTechnology,
   clampStartingUnitOptions,
   normalizeGameOptions,
   resolvedStartingUnits,
+  stampFreshGameOptions,
   stripDisabledUnitRows,
   techPicksFromRolls,
   unitFamilyEnabled,
@@ -129,6 +131,8 @@ import {
 import {
   GARRISON,
   clampGarrisonSelection,
+  grantInitialGarrison,
+  grantPurchaseGarrison,
   respawnOriginalGarrison,
 } from './garrison.js';
 import {
@@ -138,9 +142,15 @@ import {
   expandedTechEnabled,
   normalizeRadioBook,
   researchableTechIds,
+  resolveTechInfo,
   sweepRadioDeception,
   validateRadioPlacement,
 } from './radioDeception.js';
+import {
+  battleSphereEnabled,
+  battleSphereGroupRows,
+  groupTechIds,
+} from './battleSphere.js';
 import {
   applyCasualtySelection,
   airMayUseLandingOption,
@@ -926,6 +936,7 @@ export class GameState {
       this._initRiskMode(selectedPlayers, options);
     }
 
+    stampFreshGameOptions(this, options.gameOptions);
     this._notify();
     this._resetLedgerBaseline();
   }
@@ -1117,7 +1128,7 @@ export class GameState {
         }
         this.units[territory] = units;
       }
-      respawnOriginalGarrison(this, player.id);
+      grantInitialGarrison(this, player.id);
     }
 
     this._stripDisabledUnitFamilies();
@@ -2193,7 +2204,7 @@ export class GameState {
     // This power's garrison lands with the capital, before the seat
     // advances and before that power deploys anything else. Do not hold
     // it until the initial deployment phase ends.
-    respawnOriginalGarrison(this, player.id);
+    grantInitialGarrison(this, player.id);
 
     // Remove factory from units to place (it's been auto-placed on capital)
     const unitsToPlace = this.unitsToPlace[player.id] || [];
@@ -3874,6 +3885,10 @@ export class GameState {
       }
       // Set the phase and break
       this.turnPhase = nextPhase;
+      if (nextPhase === TURN_PHASES.PURCHASE) {
+        grantPurchaseGarrison(this, this.currentPlayer?.id);
+      }
+      if (leavingPhase === TURN_PHASES.DEVELOP_TECH) this.lastTechNotice = null;
       break;
     }
 
@@ -7734,10 +7749,21 @@ export class GameState {
   }
 
   // Roll tech dice - returns { success: bool, rolls: [], tech?: string }
-  rollTechDice(playerId) {
+  // options.groupId is the Battle Sphere group for this roll only.
+  rollTechDice(playerId, options = {}) {
     const techState = this.playerTechs[playerId];
     if (!techState || techState.techTokens <= 0) {
       return { success: false, rolls: [] };
+    }
+
+    const sphere = battleSphereEnabled(this.gameOptions);
+    const groupId = sphere ? (options?.groupId || null) : null;
+    if (sphere) {
+      const open = this.getAvailableTechs(playerId, null);
+      const row = battleSphereGroupRows(open).find((group) => group.id === groupId);
+      if (!row?.selectable) {
+        return { success: false, rolls: [], picks: 0, error: 'empty-group' };
+      }
     }
 
     const rolls = [];
@@ -7764,13 +7790,82 @@ export class GameState {
     if (!kept) techState.techTokens = 0;
     if (!this._techRolledRound) this._techRolledRound = {};
     this._techRolledRound[playerId] = this.round;
-    if (picks > 0 && this.getAvailableTechs(playerId).length > 0) {
-      this.pendingTechPick = { playerId, picks, rolls: rolls.slice() };
+    const pool = this.getAvailableTechs(playerId, groupId);
+    if (picks > 0 && pool.length > 0) {
+      if (!choosesTechnology(this.gameOptions)) {
+        this.pendingTechPick = null;
+        const assigned = [];
+        let left = picks;
+        let drawPool = pool.slice();
+        while (left > 0 && drawPool.length > 0) {
+          const techId = this._pickFromTechPool(drawPool);
+          if (!techId) break;
+          drawPool = drawPool.filter((id) => id !== techId);
+          if (this.unlockTech(playerId, techId)) assigned.push(techId);
+          left -= 1;
+        }
+        const lines = this._noteTechResearch(playerId, assigned);
+        this._notify();
+        flushDiceBuffer(this);
+        return { success: assigned.length > 0, rolls, picks, assigned, lines, kept };
+      }
+      this.pendingTechPick = {
+        playerId,
+        picks,
+        rolls: rolls.slice(),
+        ...(groupId ? { groupId } : {}),
+      };
     }
 
     this._notify();
     flushDiceBuffer(this);
     return { success: picks > 0, rolls, picks, kept };
+  }
+
+  // Shared with the tech dice. A seeded _rollDie (tests, and any peer
+  // that replays the same sequence) draws the same technology.
+  _pickFromTechPool(ids) {
+    const pool = (ids || []).filter(Boolean);
+    if (!pool.length) return null;
+    const span = pool.length;
+    const limit = Math.floor(6 / span) * span;
+    const faceOf = () => this._rollDie({
+      context: 'tech',
+      side: 'attacker',
+      unit: 'tech',
+      need: null,
+    });
+    let guard = 0;
+    while (guard++ < 12) {
+      const zero = (Number(faceOf()) || 1) - 1;
+      if (span >= 6 || zero < limit) return pool[((zero % span) + span) % span];
+    }
+    const zero = (Number(faceOf()) || 1) - 1;
+    return pool[((zero % span) + span) % span];
+  }
+
+  _noteTechResearch(playerId, techIds) {
+    const player = this.getPlayer?.(playerId);
+    const name = player?.name || String(playerId || 'Player');
+    const lines = [];
+    if (!this.turnEvents) this.turnEvents = [];
+    for (const techId of techIds || []) {
+      const info = resolveTechInfo(techId, TECHNOLOGIES, this.gameOptions);
+      const techName = info?.name || techId;
+      const message = `${name} researched ${techName}`;
+      lines.push(message);
+      this.turnEvents.push({
+        type: 'tech',
+        playerId,
+        round: Number(this.round) || 1,
+        turnOwnerId: this.currentPlayer?.id || playerId,
+        timestamp: Date.now(),
+        techId,
+        message,
+      });
+    }
+    this.lastTechNotice = lines;
+    return lines;
   }
 
   // Buy directly: one technology for a fixed IPC cost during Purchase.
@@ -7887,11 +7982,21 @@ export class GameState {
     return { success: true };
   }
 
-  // Get available techs for player (ones they don't have yet)
-  getAvailableTechs(playerId) {
+  // Get available techs for player (ones they don't have yet).
+  // groupId undefined uses the group on an outstanding Battle Sphere pick.
+  // groupId null lists the whole tree for the current tech set.
+  getAvailableTechs(playerId, groupId = undefined) {
     const unlocked = this.playerTechs[playerId]?.unlockedTechs || [];
-    return researchableTechIds(Object.keys(TECHNOLOGIES), this.gameOptions)
+    const researchable = researchableTechIds(Object.keys(TECHNOLOGIES), this.gameOptions)
       .filter((techId) => !unlocked.includes(techId));
+    let group = groupId;
+    if (group === undefined) {
+      const pending = this.pendingTechPick;
+      if (pending && pending.playerId === playerId && pending.groupId) group = pending.groupId;
+    }
+    if (!group) return researchable;
+    const allowed = new Set(researchable);
+    return groupTechIds(group).filter((techId) => allowed.has(techId));
   }
 
   // --- RISK Cards System ---
@@ -9189,6 +9294,7 @@ export class GameState {
           playerId: this.pendingTechPick.playerId,
           picks: Number(this.pendingTechPick.picks) || 0,
           rolls: Array.isArray(this.pendingTechPick.rolls) ? this.pendingTechPick.rolls.slice() : [],
+          ...(this.pendingTechPick.groupId ? { groupId: this.pendingTechPick.groupId } : {}),
         }
         : undefined,
       // Additive (no schema bump). One placement per player. Omitted when
@@ -9347,6 +9453,9 @@ export class GameState {
         playerId: pendingPick.playerId,
         picks: Number(pendingPick.picks) || 0,
         rolls: Array.isArray(pendingPick.rolls) ? pendingPick.rolls.slice() : [],
+        ...(typeof pendingPick.groupId === 'string' && pendingPick.groupId
+          ? { groupId: pendingPick.groupId }
+          : {}),
       }
       : null;
     this.playTurnOrderRolled = data.playTurnOrderRolled === true;
