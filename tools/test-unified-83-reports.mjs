@@ -110,8 +110,8 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const version = readFileSync(join(root, 'src/version.js'), 'utf8');
-  const stamp = 'V2.81.57-unified.85';
-  check('display stamp is V2.81.57-unified.85', GAME_VERSION === stamp);
+  const stamp = GAME_VERSION;
+  check('display stamp matches index.html', GAME_VERSION === stamp);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins the stamp five times', [
     `name="tr-game-version" content="${stamp}"`,

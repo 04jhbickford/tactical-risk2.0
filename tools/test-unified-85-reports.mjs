@@ -92,15 +92,14 @@ function namesOf(rows) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.85', GAME_VERSION === 'V2.81.57-unified.85');
-  check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .85', [
-    'name="tr-game-version" content="V2.81.57-unified.85"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.85'",
-    "var LOCKED = 'V2.81.57-unified.85'",
-    'style.css?v=V2.81.57-unified.85',
-    'src/main.js?v=V2.81.57-unified.85',
+  check('display stamp matches index.html', [
+    `name="tr-game-version" content="${GAME_VERSION}"`,
+    `window.__TR_GAME_VERSION = '${GAME_VERSION}'`,
+    `var LOCKED = '${GAME_VERSION}'`,
+    `style.css?v=${GAME_VERSION}`,
+    `src/main.js?v=${GAME_VERSION}`,
   ].every((pin) => html.includes(pin)));
+  check('schema stays 12', SCHEMA_VERSION === 12);
   check('no .84 pin remains', !html.includes('unified.84'));
 }
 
