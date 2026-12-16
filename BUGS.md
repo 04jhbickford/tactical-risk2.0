@@ -2,6 +2,22 @@
 
 ---
 
+## 12.15.26 — Always On AA, casualty choice, casualty log, Past Battles order
+
+Stamp `V2.81.57-unified.89`. Schema stays 12. Custom rules, Units, has Always On AA. It is off until the host turns it on. A save that omits the field stays off. Off, AA still fires only in the territory being attacked, and in a strategic bombing raid, as before. On, each enemy AA gun an aircraft flies over fires once per aircraft. Those shots wait until the end of Combat Movement or Non-Combat Movement. The seat that ends the phase rolls them with the game's usual die, then keeps those faces on the queued shots so a reload of the open choice does not roll again. Losses come off the board before Conduct Combat. An aircraft that was shot down is not in its attack. The destination's own AA still fires at the start of that combat. Undo of a move before the phase ends drops the shots that move queued.
+
+The synced game doc gains `pendingFlyoverAa` only while those shots are waiting: move id, owner, AA territory, gun owner, and the aircraft counts. After the phase-end roll, that same field also keeps the faces and the hit count until the phase resolves. It is omitted when empty. There is no second synced field.
+
+Before an air move that will actually draw AA, the player is asked "Such movement will incur enemy AA fire -- do you wish to continue?" Yes keeps the move. No leaves the aircraft where it is. With Always On AA on, that is any enemy AA on the path or at the destination. With it off, that is Combat Movement into a territory with enemy AA, or a bomber raid on an enemy factory. A non-combat flight with the toggle off does not ask. The map skull on a flight home is unchanged. The AI answers Yes and does not see the dialog.
+
+The attacker chooses which aircraft an AA hit removes. The cheapest types start selected. A different choice is kept. The AI takes the cheapest. The same choice is used for AA in a battle and for flyover AA. Every AA kill in the log and in the losses popup is one sentence: `AA killed 1 Bomber (Russians) - Ukraine S.S.R.`
+
+The log lists Combat Movement, then Conduct Combat, then Non-Combat Movement. Inside Conduct Combat each territory is AA kills, then Volley 1, then Volley 2. A flyover AA loss stays visible when that round also records aircraft destroyed for lack of a landing. Other seats see the same flyover line on the match log. That order is stored on the combat event that was already written for the battle. Flyover lines are derived from the turn events already on the doc. Past Battles is back to the order from before V2.81.57-unified.86: game round, then combat round, then territory name. The battle-board stat text from .86 is unchanged.
+
+Reports 1582171945103794311, 1582201229227065485, 1578374948014002177, 1582121236492849225, revert-R-14. Approved under standing rule t7642u. The Past Battles revert was approved by Arc on 15 Dec 2026, relaying James.
+
+Receipt: `node tools/test-unified-89-aa-package.mjs`.
+
 ## 12.15.26 — Battle Sphere stat techs
 
 Stamp `V2.81.57-unified.88`. Schema stays 12. Under the Battle Sphere tech set, four technologies can be won and work. Advanced Naval Range: that player's naval units, including transports and submarines, move 1 farther. Expanded Carriers: that player's carriers carry 3 aircraft (fighters and tactical bombers, the types a carrier already carries). Advanced Artillery: each of that player's artillery supports two infantry, or mechanized infantry when that unit is in the game, on attack. One artillery and two infantry both attack at 2. One artillery and three infantry supports exactly two. Two artillery and three infantry supports all three. Defence is unchanged. Without the technology, one artillery still supports one. Mobile Artillery: that player's artillery and AA guns move 2 in the phases they could already move. AA guns still move only in non-combat. They do not blitz. Air and Economy groups are unchanged. Classic and Expanded research does not offer these four. No new field is written on the synced game doc.

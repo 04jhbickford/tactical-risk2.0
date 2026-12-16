@@ -203,7 +203,7 @@ console.log('=== AA result phase is shown (hits and 0-hits) ===');
   ui._rollAAFire();
   Math.random = origRandom;
 
-  check('hits stay on aaResults', ui.combatState.phase === AA_RESULT_PHASE);
+  check('hits open the casualty choice', ui.combatState.phase === 'selectAACasualties');
   check('3 aircraft → 3 hits recorded', ui.combatState.aaResults.hits === 3);
   check('hits paint dice + header',
     ui.el.innerHTML.includes('AA Fire Results: 3 hit(s)') && ui.el.innerHTML.includes('class="die hit"'));
@@ -212,7 +212,8 @@ console.log('=== AA result phase is shown (hits and 0-hits) ===');
     && ui.combatState.selectedAACasualties.bomber === 1);
   check('result names aircraft lost',
     ui.el.innerHTML.includes('Aircraft lost') && ui.el.innerHTML.includes('fighter'));
-  check('no attacker casualty picker', !ui.el.innerHTML.includes('Select 3 Aircraft to Lose'));
+  check('the attacker can choose which aircraft AA kills', ui.el.innerHTML.includes('Select 3 Aircraft to Lose'));
+  ui._applyAACasualties({ proceed: false });
   check('hits log names the losses',
     ui.actionLog.entries[0].data.message.includes('3 hit(s)')
     && ui.actionLog.entries[0].data.message.includes('fighter'));
@@ -477,12 +478,15 @@ console.log('=== V2.81.55 AA wipe fail-close + telemetry ===');
   ui._rollAAFire();
   Math.random = origRandom;
 
-  check('AA wipe removes every aircraft stack (same type does not overwrite)',
-    ui.combatState.selectedAACasualties.fighter === 3
-    && countLivingUnits(ui.combatState.attackers) === 0);
-  check('AA wipe stays on aaResults so the dice are readable',
-    ui.combatState.phase === AA_RESULT_PHASE
+  check('AA wipe preselects every aircraft',
+    ui.combatState.phase === 'selectAACasualties'
+    && ui.combatState.selectedAACasualties.fighter === 3
     && ui.combatState.aaResults.hits === 3);
+  ui._applyAACasualties({ proceed: false });
+  check('AA wipe removes every aircraft stack (same type does not overwrite)',
+    countLivingUnits(ui.combatState.attackers) === 0);
+  check('AA wipe keeps the dice readable until continue',
+    ui.combatState.aaResults.hits === 3);
   check('AA wipe syncs dead air onto the board immediately',
     (game.units['Anglo-Sudan Egypt'] || []).every((u) => u.owner !== 'p1'));
   check('AA wipe records persisted telemetry (rolls + forces + wiped)',

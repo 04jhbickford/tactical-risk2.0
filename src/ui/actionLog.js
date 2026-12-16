@@ -4,7 +4,7 @@
 import { possessivePhrase } from '../utils/possessive.js';
 import { formatUnitName } from '../utils/unitNames.js';
 import { emitGameEvent, mapActionLogTypeToKind, shouldFanOutActionLogType } from '../multiplayer/gameEventLog.js';
-import { formatLogLossLine, ownerLossFacts } from '../state/ownerLosses.js';
+import { chronologicalCasualtyLines, flyoverAaLogLines, formatLogLossLine, ownerLossFacts } from '../state/ownerLosses.js';
 import {
   ACTION_LOG_STORAGE_PREFIX,
   actionLogStorageKey,
@@ -300,30 +300,64 @@ export function lossSectionsForLog(entries, gameState) {
   const localAirRounds = new Set((Array.isArray(entries) ? entries : [])
     .filter((entry) => entry?.type === 'air-destroyed')
     .map((entry) => Math.max(1, Number(entry.round) || 1)));
-  const facts = ownerLossFacts(gameState?.turnEvents, { players: gameState?.players || [] });
+  const players = gameState?.players || [];
+  const events = gameState?.turnEvents;
+  const flyover = flyoverAaLogLines(events, players);
+  const chrono = chronologicalCasualtyLines(events, players);
+  const covered = new Set(chrono.filter((row) => row.phase === 'Conduct Combat').map((row) => `${row.round}\n${row.place}`));
+  const flyoverKeys = new Set(flyover.map((row) => `${row.round}\n${row.place}\n${row.phase}`));
+  const facts = ownerLossFacts(events, { players }).filter((fact) => {
+    if (fact.phase === 'Conduct Combat' && covered.has(`${fact.round}\n${fact.place}`)) return false;
+    if (flyoverKeys.has(`${fact.round}\n${fact.place}\n${fact.phase}`)) return false;
+    return true;
+  });
   const groups = new Map();
-  for (const fact of facts) {
-    if (fact.phase !== 'Conduct Combat' && localAirRounds.has(fact.round)) continue;
-    const line = formatLogLossLine(fact.ownerName, fact.types, fact.place);
-    if (!line || LOG_QUIET_LINES.has(line) || seen.has(line)) continue;
-    const key = `${fact.round}:${fact.turnOwnerId || fact.ownerId}:${fact.phase}`;
+  const sectionFor = (round, turnOwnerId, phase) => {
+    const key = `${round}:${turnOwnerId}:${phase}`;
     let group = groups.get(key);
     if (!group) {
-      const playerId = fact.turnOwnerId || fact.ownerId;
       group = {
-        round: fact.round,
-        playerId,
+        round,
+        playerId: turnOwnerId,
         playerName: logText(
-          (gameState?.players || []).find((player) => player?.id === playerId)?.name || playerId,
+          (gameState?.players || []).find((player) => player?.id === turnOwnerId)?.name || turnOwnerId,
         ) || 'Seat',
-        phase: fact.phase,
+        phase,
         lines: [],
       };
       groups.set(key, group);
     }
-    group.lines.push(line);
+    return group;
+  };
+  for (const row of flyover) {
+    sectionFor(row.round, row.turnOwnerId || '', row.phase).lines.push(row.line);
   }
-  return [...groups.values()].filter((section) => section.lines.length);
+  for (const row of chrono) {
+    sectionFor(row.round, row.turnOwnerId || '', row.phase).lines.push(row.line);
+  }
+  for (const fact of facts) {
+    // Stranded-air lines are already on the local log. Flyover AA is not
+    // one of those facts, so a same-round air-destroyed entry must not hide it.
+    if (fact.phase === 'Non-Combat Movement' && localAirRounds.has(fact.round)) continue;
+    const line = formatLogLossLine(fact.ownerName, fact.types, fact.place);
+    if (!line || LOG_QUIET_LINES.has(line) || seen.has(line)) continue;
+    sectionFor(fact.round, fact.turnOwnerId || fact.ownerId, fact.phase).lines.push(line);
+  }
+  const phaseRank = {
+    'Develop Tech': 0,
+    'Purchase Units': 1,
+    'Combat Movement': 2,
+    'Conduct Combat': 3,
+    'Non-Combat Movement': 4,
+    'Mobilize Units': 5,
+    'Collect Income': 6,
+  };
+  return [...groups.values()]
+    .filter((section) => section.lines.length)
+    .sort((a, b) => (
+      (Number(a.round) || 0) - (Number(b.round) || 0)
+      || (phaseRank[a.phase] ?? 50) - (phaseRank[b.phase] ?? 50)
+    ));
 }
 
 function isMobilizeTitle(title) {
@@ -534,8 +568,22 @@ export function buildLogDisclosure(entries, lossSections = []) {
         title,
         entries: [],
       };
-      const combatMove = turn.phases.findIndex((item) => /combat movement/i.test(item.title));
-      if (title === 'Conduct Combat' && combatMove >= 0) turn.phases.splice(combatMove + 1, 0, phaseRow);
+      const rank = {
+        'Combat Movement': 2,
+        'Conduct Combat': 3,
+        'Non-Combat Movement': 4,
+      }[title];
+      const at = rank == null
+        ? -1
+        : turn.phases.findIndex((item) => {
+          const other = {
+            'Combat Movement': 2,
+            'Conduct Combat': 3,
+            'Non-Combat Movement': 4,
+          }[item.title];
+          return other != null && other > rank;
+        });
+      if (at >= 0) turn.phases.splice(at, 0, phaseRow);
       else turn.phases.push(phaseRow);
     }
     for (const line of section.lines) {

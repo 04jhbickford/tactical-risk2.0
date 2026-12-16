@@ -29,7 +29,7 @@ import {
 import { dequeueResolvedCombatHeads, applyTerritoryCapture } from '../state/combatFinalize.js';
 import { persistableUnit } from '../state/persistState.js';
 import { isRaidMission } from '../state/strategicBombing.js';
-import { aaShotTargets, applyAaRolls } from '../state/aaFire.js';
+import { aaShotTargets, cheapestAaCasualties } from '../state/aaFire.js';
 import { emitGameEvent, getGameEventLog } from '../multiplayer/gameEventLog.js';
 import { flushDiceBuffer } from '../stats/diceTracker.js';
 import { renderCombatBattleList } from './battleOrder.js';
@@ -970,14 +970,16 @@ export class CombatUI {
     this.combatState.aaResults = { rolls, hits, need };
     this.combatState.aaFired = true;
 
-    // Each hit kills the aircraft that die was rolled against.
+    // Hits are a count. Cheapest aircraft are preselected. The attacker
+    // can change them before Confirm. Nothing is removed until then.
     if (hits > 0) {
       this.combatState.pendingAACasualties = hits;
-      this.combatState.selectedAACasualties = applyAaRolls(targets, rolls);
-      this.combatState.aaHitsAlreadyApplied = true;
-      this._applyAACasualties({ proceed: false });
+      this.combatState.selectedAACasualties = cheapestAaCasualties(attackingAir, hits, this.unitDefs);
+      this.combatState.aaHitsAlreadyApplied = false;
+      this.combatState.phase = 'selectAACasualties';
     } else {
       this.combatState.selectedAACasualties = {};
+      this.combatState.phase = AA_RESULT_PHASE;
     }
 
     this.gameState?.recordCombatTelemetry?.({
@@ -991,9 +993,7 @@ export class CombatUI {
       wiped: countLivingUnits(this.combatState.attackers) <= 0,
     });
 
-    // Stay on a readable result step (hits and 0-hits). Continue proceeds.
-    this.combatState.phase = AA_RESULT_PHASE;
-    this._logAAFireResults();
+    if (hits <= 0) this._logAAFireResults();
     this._render();
     flushDiceBuffer(this.gameState);
   }
@@ -1032,6 +1032,19 @@ export class CombatUI {
       }
       this.combatState.attackers = attackers.filter(u => (Number(u.quantity) || 0) > 0);
       this.combatState.aaCasualtiesApplied = true;
+      if (!this.combatState.casualtyOrder) this.combatState.casualtyOrder = [];
+      const aaLosses = {};
+      for (const [type, count] of Object.entries(selectedAACasualties || {})) {
+        if ((Number(count) || 0) > 0) aaLosses[type] = Number(count);
+      }
+      if (Object.keys(aaLosses).length) {
+        this.combatState.casualtyOrder.push({ kind: 'aa', losses: aaLosses });
+      }
+      if (countLivingUnits(this.combatState.attackers) <= 0) {
+        const last = this.gameState?.combatTelemetry?.[this.gameState.combatTelemetry.length - 1];
+        if (last?.kind === 'aa') last.wiped = true;
+      }
+      this._logAAFireResults();
       // Persist the board immediately so a reload cannot resurrect dead air
       // or reopen this fight as Roll Dice with 0 attackers.
       this._syncCombatStateToGame();
@@ -2205,6 +2218,23 @@ export class CombatUI {
     this.combatState.selectedDefenderCasualties = clampGarrisonSelection(defenders, selectedDefenderCasualties);
     const attackerPicks = this.combatState.selectedAttackerCasualties;
     const defenderPicks = this.combatState.selectedDefenderCasualties;
+    const volleyAttack = {};
+    const volleyDefend = {};
+    for (const [type, count] of Object.entries(attackerPicks || {})) {
+      if ((Number(count) || 0) > 0) volleyAttack[type] = Number(count);
+    }
+    for (const [type, count] of Object.entries(defenderPicks || {})) {
+      if ((Number(count) || 0) > 0) volleyDefend[type] = Number(count);
+    }
+    if (Object.keys(volleyAttack).length || Object.keys(volleyDefend).length) {
+      if (!this.combatState.casualtyOrder) this.combatState.casualtyOrder = [];
+      this.combatState.casualtyOrder.push({
+        kind: 'volley',
+        n: this.combatState.combatRound || 1,
+        attackerLosses: volleyAttack,
+        defenderLosses: volleyDefend,
+      });
+    }
 
     const attackerApplied = applyCasualtySelection(
       attackers,
@@ -2533,6 +2563,7 @@ export class CombatUI {
       defenderSurvivors: this._getTotalUnits(this.combatState.defenders),
       attackerLosses: this.combatState.totalAttackerLosses || {},
       defenderLosses: this.combatState.totalDefenderLosses || {},
+      casualtyOrder: this.combatState.casualtyOrder,
     });
     for (const [owner, losses] of Object.entries(extra)) {
       if (!owner || owner === player.id || owner === defenderId) continue;

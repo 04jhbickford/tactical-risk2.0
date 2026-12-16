@@ -243,6 +243,10 @@ function rowsHtml(options, { editable, teamsToggleId, teamsToggleClass, draftMod
         <span class="go-label">Air units</span>
         ${shownValue(editable, toggleHtml('airUnits', o.airUnits, { editable }), o.airUnits ? 'On' : 'Off')}
       </div>
+      <div class="go-row" title="Off: AA fires only in the territory being attacked. On: AA also fires at aircraft that fly over an enemy gun, at the end of that move phase.">
+        <span class="go-label">Always On AA</span>
+        ${shownValue(editable, toggleHtml('alwaysOnAA', o.alwaysOnAA === true, { editable }), o.alwaysOnAA ? 'On' : 'Off')}
+      </div>
       ${startingUnitRows(o, editable)}
     </div>
     <div class="go-group">
@@ -411,6 +415,7 @@ export function readGameOptionsFrom(root) {
     nukes: flag('nukes'),
     navalUnits: flag('navalUnits'),
     airUnits: flag('airUnits'),
+    alwaysOnAA: flag('alwaysOnAA'),
     landBridgeBlocking: flag('landBridgeBlocking'),
     nonCapitalIpc: sliderValue('nonCapitalIpc'),
     capitalIpc: sliderValue('capitalIpc'),
@@ -583,7 +588,7 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
         mapSelect.value = CLASSIC_MAP_ID;
         if (typeof onMapChange === 'function') onMapChange(CLASSIC_MAP_ID);
       }
-      for (const name of ['multipleTech', 'chooseTechnology', 'landBridges', 'landBridgeBlocking', 'teams', 'tacticalBombers', 'mechanizedInfantry', 'extraPacificBridges', 'garrisons', 'nukes', 'navalUnits', 'airUnits', 'startingUnitsEnabled']) {
+      for (const name of ['multipleTech', 'chooseTechnology', 'landBridges', 'landBridgeBlocking', 'teams', 'tacticalBombers', 'mechanizedInfantry', 'extraPacificBridges', 'garrisons', 'nukes', 'navalUnits', 'airUnits', 'alwaysOnAA', 'startingUnitsEnabled']) {
         const el = panel.querySelector(`[data-go="${name}"]`);
         if (!el) continue;
         const on = !!next[name];

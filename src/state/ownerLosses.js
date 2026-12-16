@@ -131,6 +131,22 @@ export function ownerLossFacts(events, { players = [] } = {}) {
       }
       continue;
     }
+    if (ev.type === 'aa_flyover') {
+      const ownerId = clean(ev.attackerId) || clean(ev.playerId);
+      const round = Math.max(1, Number(ev.round) || 1);
+      const place = clean(ev.territory);
+      if (!ownerId || !place) continue;
+      push({
+        round,
+        turnOwnerId: clean(ev.turnOwnerId) || ownerId,
+        ownerId,
+        ownerName: playerName(players, ownerId),
+        place,
+        phase: clean(ev.phaseName) || 'Combat Movement',
+        types: ev.attackerLosses,
+      });
+      continue;
+    }
     if (ev.type !== 'combat') continue;
     const place = clean(ev.territory);
     if (!place) continue;
@@ -197,6 +213,106 @@ export function formatPingTerritoryLine(territory, takerName) {
   if (!name) return '';
   const who = clean(takerName);
   return who ? `-${name} lost to ${who}` : `-${name} lost`;
+}
+
+function lossNameList(types) {
+  const text = formatUnitCountList(types, { marked: false });
+  if (!text) return [];
+  return text.split(', ').filter(Boolean);
+}
+
+export function formatAaKilledLine(types, place, ownerName) {
+  const names = lossNameList(types);
+  if (!names.length) return '';
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
+  const who = clean(ownerName);
+  const owned = who ? `${list} (${who})` : list;
+  const where = clean(place);
+  return where ? `AA killed ${owned} - ${where}` : `AA killed ${owned}`;
+}
+
+export function flyoverAaPhase(event) {
+  const named = clean(event?.phaseName);
+  if (named) return named;
+  return event?.phase === 'non_combat_move' ? 'Non-Combat Movement' : 'Combat Movement';
+}
+
+// Flyover AA uses the same sentence as AA in a battle, with the owner.
+export function flyoverAaLogLines(events, players = []) {
+  const lines = [];
+  for (const ev of Array.isArray(events) ? events : []) {
+    if (!ev || ev.undone === true || ev.type !== 'aa_flyover') continue;
+    const place = clean(ev.territory);
+    const ownerId = clean(ev.attackerId) || clean(ev.playerId);
+    if (!place || !ownerId) continue;
+    const line = formatAaKilledLine(ev.attackerLosses, place, playerName(players, ownerId));
+    if (!line) continue;
+    lines.push({
+      round: Math.max(1, Number(ev.round) || 1),
+      turnOwnerId: clean(ev.turnOwnerId) || ownerId,
+      phase: flyoverAaPhase(ev),
+      place,
+      line,
+    });
+  }
+  return lines;
+}
+
+export function formatVolleyLine(n, sides, place) {
+  const bits = [];
+  for (const side of sides || []) {
+    const counts = formatUnitCountList(side?.types, { marked: false });
+    if (!counts) continue;
+    bits.push(`${clean(side?.name) || 'Player'} lost ${counts}`);
+  }
+  if (!bits.length) return '';
+  const where = clean(place);
+  const body = `Volley ${Math.max(1, Number(n) || 1)}: ${bits.join(' / ')}`;
+  return where ? `${body} - ${where}` : body;
+}
+
+// One territory at a time: AA kills, then each volley, then the next territory.
+export function chronologicalCasualtyLines(events, players = []) {
+  const lines = [];
+  const seen = new Set();
+  for (const ev of Array.isArray(events) ? events : []) {
+    if (!ev || ev.undone === true || ev.type !== 'combat' || !Array.isArray(ev.casualtyOrder)) continue;
+    const place = clean(ev.territory);
+    const round = Math.max(1, Number(ev.round) || 1);
+    const key = `${round}\n${place}`;
+    if (!place || seen.has(key)) continue;
+    seen.add(key);
+    const attackerId = clean(ev.attackerId) || clean(ev.playerId);
+    const defenderId = clean(ev.defenderId);
+    for (const step of ev.casualtyOrder) {
+      let line = '';
+      if (step?.kind === 'aa') {
+        line = formatAaKilledLine(step.losses, place, playerName(players, attackerId));
+      }
+      else if (step?.kind === 'volley') {
+        const sides = [{ name: playerName(players, attackerId), types: step.attackerLosses }];
+        const extra = Array.isArray(step.sides) && step.sides.length
+          ? step.sides
+          : [{ ownerId: defenderId, losses: step.defenderLosses }];
+        for (const side of extra) {
+          sides.push({
+            name: playerName(players, side.ownerId || side.id),
+            types: side.losses || side.types,
+          });
+        }
+        line = formatVolleyLine(step.n, sides, place);
+      }
+      if (!line) continue;
+      lines.push({
+        round,
+        turnOwnerId: clean(ev.turnOwnerId) || attackerId,
+        phase: 'Conduct Combat',
+        place,
+        line,
+      });
+    }
+  }
+  return lines;
 }
 
 // Log: the owner is in the sentence. "DNE lost 1 Bomber - West Mediterranean Sea Zone".

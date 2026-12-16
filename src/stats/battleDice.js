@@ -138,83 +138,11 @@ function legacyOrder(a, b) {
     || String(a.territory).localeCompare(String(b.territory));
 }
 
-function compareGroups(a, b) {
-  if (a.round !== b.round) return b.round - a.round;
-  if (a.turnIndex != null && b.turnIndex != null && a.turnIndex !== b.turnIndex) {
-    return b.turnIndex - a.turnIndex;
-  }
-  if (a.battleOrder != null && b.battleOrder != null && a.battleOrder !== b.battleOrder) {
-    return b.battleOrder - a.battleOrder;
-  }
-  if (a.ts != null && b.ts != null && a.ts !== b.ts) return b.ts - a.ts;
-  if (a.seq != null && b.seq != null && a.seq !== b.seq) return b.seq - a.seq;
-  const seen = (b.seen ?? 0) - (a.seen ?? 0);
-  if (seen) return seen;
-  return String(a.territory).localeCompare(String(b.territory));
-}
-
-function absorbMin(group, field, value) {
-  if (value == null) return;
-  group[field] = group[field] == null ? value : Math.min(group[field], value);
-}
-
-// Newest battle first: game round, then player turn, then the battle's
-// place in that turn. Combat rounds of one battle stay together, 1 then
-// 2 then 3. A record with no turn stays in the old order, after these.
+// Order from main b760678c, before .86 listed the newest battle first.
+// Game round, then combat round, then territory name. Rows stay as .86
+// built them, including two attackers in one territory.
 export function orderPastBattles(rows) {
-  const turned = [];
-  const plain = [];
-  for (const row of rows || []) {
-    if (row?.hasTurn) turned.push(row);
-    else plain.push(row);
-  }
-  const attackersByPlace = new Map();
-  for (const row of turned) {
-    if (!row.attackerId) continue;
-    const place = `${row.territory}|${row.round}`;
-    if (!attackersByPlace.has(place)) attackersByPlace.set(place, new Set());
-    attackersByPlace.get(place).add(row.attackerId);
-  }
-  for (const row of turned) {
-    if (row.attackerId) continue;
-    const ids = attackersByPlace.get(`${row.territory}|${row.round}`);
-    if (ids && ids.size === 1) row.attackerId = [...ids][0];
-  }
-  const groups = new Map();
-  for (const row of turned) {
-    const key = [row.territory, row.round, row.attackerId || ''].join('|');
-    let group = groups.get(key);
-    if (!group) {
-      group = {
-        territory: row.territory,
-        round: row.round,
-        turnIndex: null,
-        battleOrder: null,
-        ts: null,
-        seq: null,
-        seen: null,
-        rows: [],
-      };
-      groups.set(key, group);
-    }
-    group.rows.push(row);
-    if (row.turnIndex != null) {
-      group.turnIndex = group.turnIndex == null ? row.turnIndex : Math.max(group.turnIndex, row.turnIndex);
-    }
-    absorbMin(group, 'battleOrder', row.battleOrder);
-    absorbMin(group, 'ts', row.ts);
-    absorbMin(group, 'seq', row.seq);
-    absorbMin(group, 'seen', row.seen);
-  }
-  const out = [];
-  const ordered = [...groups.values()].sort(compareGroups);
-  for (const group of ordered) {
-    group.rows.sort((a, b) => (a.battleRound - b.battleRound) || ((a.seen ?? 0) - (b.seen ?? 0)));
-    out.push(...group.rows);
-  }
-  plain.sort(legacyOrder);
-  out.push(...plain);
-  return out;
+  return [...(rows || [])].sort(legacyOrder);
 }
 
 export function battlesFromDiceSources({ batches = [], events = [] } = {}) {

@@ -369,6 +369,7 @@ console.log('=== human AA still opens after several battles ===');
       ui.combatState.phase === 'aaFire' && ui.combatState.hasAA === true && ui.combatState.aaFired === false);
     gs._rollDie = () => 1;
     ui._rollAAFire();
+    if (ui.combatState.phase === 'selectAACasualties') ui._applyAACasualties({ proceed: false });
     check(`human battle ${battle} still hits on 1`,
       ui.combatState.aaResults?.need === 1 && ui.combatState.aaResults?.hits === 1
       && !ui.combatState.attackers.some((unit) => unit.type === 'fighter' && unit.quantity > 0));
@@ -407,6 +408,7 @@ console.log('=== human AA fire ===');
       return face;
     };
     ui._rollAAFire();
+    if (ui.combatState.phase === 'selectAACasualties') ui._applyAACasualties({ proceed: false });
     return { ui, seen };
   }
 
