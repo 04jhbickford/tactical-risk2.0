@@ -8,6 +8,7 @@ export function confirmNcmAirWarning({
   title = '',
   lines = [],
   count = 0,
+  note = '',
 } = {}) {
   const doc = typeof document !== 'undefined' ? document : null;
   if (!doc?.body || typeof doc.createElement !== 'function') {
@@ -22,6 +23,7 @@ export function confirmNcmAirWarning({
     root.setAttribute('aria-label', title || 'Aircraft landing');
     root.dataset.ncmAirWarning = '1';
     root.dataset.count = String(count);
+    if (note) root.dataset.carrierWaitNote = '1';
 
     const backdrop = doc.createElement('div');
     backdrop.className = 'tr-confirm-backdrop';
@@ -60,6 +62,14 @@ export function confirmNcmAirWarning({
     actions.appendChild(endBtn);
     panel.appendChild(msg);
     if ((lines || []).length) panel.appendChild(list);
+    const extra = String(note || '').trim();
+    if (extra) {
+      const noteEl = doc.createElement('p');
+      noteEl.className = 'tr-confirm-message';
+      noteEl.dataset.carrierWaitNote = '1';
+      noteEl.textContent = extra;
+      panel.appendChild(noteEl);
+    }
     panel.appendChild(actions);
     root.appendChild(backdrop);
     root.appendChild(panel);

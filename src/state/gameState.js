@@ -140,7 +140,15 @@ import {
   cargoWouldFit,
   LARGE_TRANSPORTS,
 } from './techStats.js';
-import { destroyIllegalAir, previewNcmAirDestruction as previewNcmAir, ncmAirWarningCopy } from './ncmAirCheck.js';
+import {
+  carrierWaitLossCopy,
+  destroyCarrierWaitAir,
+  destroyIllegalAir,
+  embarkWaitingAir,
+  ncmAirWarningCopy,
+  previewNcmAirDestruction as previewNcmAir,
+  restoreWaitingAir,
+} from './ncmAirCheck.js';
 import { tacticalBombersEnabled } from './tacticalPairing.js';
 import {
   landBlitzOptions,
@@ -3081,16 +3089,31 @@ export class GameState {
         this.pendingPurchases.splice(idx, 1);
       }
       const units = this.units[territoryName] || [];
-      units.push({
+      const fresh = {
         type: unitType,
         quantity: 1,
         owner: player.id,
-        ...(unitType === 'carrier' ? { aircraft: [] } : {}),
+        ...(unitType === 'carrier' ? { aircraft: [], placedThisStep: true } : {}),
         ...(unitType === 'transport' ? { cargo: [] } : {}),
-      });
+      };
+      units.push(fresh);
       this.units[territoryName] = units;
+      let placedHull = null;
       if (unitType === 'carrier' || unitType === 'transport') {
-        this._individualizeShip(territoryName, unitType, player.id);
+        placedHull = this._individualizeShip(territoryName, unitType, player.id);
+      }
+      let embarked = [];
+      if (unitType === 'carrier') {
+        const live = (this.units[territoryName] || []).find((unit) => unit?.placedThisStep);
+        if (live) {
+          individualizeCarrier(this, live);
+          placedHull = live;
+        }
+        if (placedHull) delete placedHull.placedThisStep;
+        delete fresh.placedThisStep;
+        if (placedHull) {
+          embarked = embarkWaitingAir(this, territoryName, placedHull, player.id, unitDefs);
+        }
       }
       this.mobilizationHistory.push({
         territory: territoryName,
@@ -3098,6 +3121,7 @@ export class GameState {
         owner: player.id,
         cost,
         sourceFactory: resolved.factory,
+        ...(embarked.length && placedHull?.id ? { placedShipId: placedHull.id, embarked } : {}),
       });
       this._notePurchasesChanged();
       this._notify();
@@ -3258,8 +3282,34 @@ export class GameState {
       return { success: false, error: 'Cannot undo other player placements' };
     }
 
-    if (lastPlacement.onCarrier) {
-      unloadOneAirFromCarrier(this, lastPlacement.territory, lastPlacement.unitType, player.id);
+    if (Array.isArray(lastPlacement.embarked) && lastPlacement.embarked.length) {
+      const seaUnits = this.units[lastPlacement.territory] || [];
+      const hull = seaUnits.find((unit) => unit?.id && unit.id === lastPlacement.placedShipId)
+        || seaUnits.find((unit) => unit?.type === 'carrier' && unit.owner === player.id);
+      restoreWaitingAir(this, lastPlacement.territory, hull, lastPlacement.embarked, player.id);
+      const live = this.units[lastPlacement.territory] || [];
+      const idx = hull ? live.indexOf(hull) : -1;
+      if (idx >= 0) live.splice(idx, 1);
+    } else if (lastPlacement.onCarrier) {
+      const seaUnits = this.units[lastPlacement.territory] || [];
+      let removedCraft = false;
+      for (const carrier of seaUnits) {
+        if (carrier?.type !== 'carrier' || carrier.owner !== player.id) continue;
+        const aircraft = carrier.aircraft || [];
+        const idx = aircraft.findIndex((craft) => (
+          craft?.type === lastPlacement.unitType
+          && (craft.owner || player.id) === player.id
+          && !craft.carrierWait
+        ));
+        if (idx >= 0) {
+          aircraft.splice(idx, 1);
+          removedCraft = true;
+          break;
+        }
+      }
+      if (!removedCraft) {
+        unloadOneAirFromCarrier(this, lastPlacement.territory, lastPlacement.unitType, player.id);
+      }
     } else {
       // Remove unit from territory
       const units = this.units[lastPlacement.territory] || [];
@@ -3719,6 +3769,7 @@ export class GameState {
       return;
     }
     const endingId = this.currentPlayer?.id;
+    this._settleCarrierWait(endingId);
     const partisanLines = spawnPartisans(this, endingId);
     if (partisanLines.length) {
       try { this._rebuildMatchLog(); } catch { /* the log must not block the turn */ }
@@ -7560,6 +7611,7 @@ export class GameState {
             if (!craft) continue;
             delete craft.moved;
             delete craft.movementUsed;
+            delete craft.carrierWait;
           }
         }
         if (Array.isArray(unit.cargo)) {
@@ -9330,6 +9382,35 @@ export class GameState {
     void fromTerritory;
     void targetTerritory;
     return { success: false, error: 'Rockets are not available' };
+  }
+
+  // End of the turn. Planes marked carrierWait at Non-Combat end that
+  // never found a hull are removed once, with the usual loss line.
+  _settleCarrierWait(playerId) {
+    if (!playerId) return [];
+    const removed = destroyCarrierWaitAir(this, playerId);
+    if (!removed.length) return [];
+    const who = this.getPlayer?.(playerId)?.name || playerId;
+    const copy = carrierWaitLossCopy(removed, who);
+    this.turnEvents = this.turnEvents || [];
+    this.turnEvents.push({
+      type: 'air_destroyed',
+      playerId,
+      round: this.round,
+      turnOwnerId: playerId,
+      timestamp: Date.now(),
+      phaseName: 'Mobilize Units',
+      collapsed: copy.collapsed === true,
+      message: copy.lines.join('; '),
+      lines: copy.lines,
+      units: removed.map((row) => ({
+        territory: row.territory,
+        type: row.type,
+        quantity: Number(row.quantity) || 0,
+        owner: row.owner || playerId,
+      })),
+    });
+    return removed;
   }
 
   // NCM end only. Combat exit still rescues or crashes via the two
