@@ -127,6 +127,7 @@ import {
   undoPlotTo,
 } from './plotCourse.js';
 import { moveUnitsWithRaidPrompt } from './raidPrompt.js';
+import { largeTransportRefusal } from '../state/techStats.js';
 import { NO_LEGAL_AIR_LANDING_NOTE } from '../state/combatUnits.js';
 import {
   airCombatMoveMayOccupy,
@@ -1726,7 +1727,13 @@ export class PlayerPanel {
   refuseMove(toName = '') {
     const target = String(toName || '').trim();
     this.moveRefusalTarget = target;
-    this.moveRefusal = moveRefusalSentence(
+    this.moveRefusal = largeTransportRefusal(
+      this.gameState,
+      this.selectedTerritory?.name,
+      this.moveSelectedUnits,
+      this.unitDefs,
+      target,
+    ) || moveRefusalSentence(
       this.selectedTerritory?.name,
       this.moveSelectedUnits,
       this.unitDefs,
@@ -4950,7 +4957,12 @@ export class PlayerPanel {
     // selection or that destination changes. Zero legal lands still uses
     // the "no legal land in range" sentence.
     if (totalSelected > 0 && destinations.length === 0 && !this.moveRefusalTarget) {
-      const sentence = moveRefusalSentence(this.selectedTerritory?.name, this.moveSelectedUnits, this.unitDefs);
+      const sentence = largeTransportRefusal(
+        this.gameState,
+        this.selectedTerritory?.name,
+        this.moveSelectedUnits,
+        this.unitDefs,
+      ) || moveRefusalSentence(this.selectedTerritory?.name, this.moveSelectedUnits, this.unitDefs);
       if (sentence !== this.moveRefusal) {
         this.moveRefusal = sentence;
         noteMoveRefused(this.gameState, {
@@ -6711,7 +6723,13 @@ export class PlayerPanel {
 
     if (totalSelected > 0 && territory?.name && territory.name !== this.selectedTerritory.name) {
       this.moveRefusalTarget = territory.name;
-      this.moveRefusal = moveRefusalSentence(
+      this.moveRefusal = largeTransportRefusal(
+        this.gameState,
+        this.selectedTerritory.name,
+        this.moveSelectedUnits,
+        this.unitDefs,
+        territory.name,
+      ) || moveRefusalSentence(
         this.selectedTerritory.name,
         this.moveSelectedUnits,
         this.unitDefs,

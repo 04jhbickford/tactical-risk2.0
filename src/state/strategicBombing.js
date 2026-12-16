@@ -6,6 +6,7 @@
 // Cap is twice that output. Old saves omit factoryDamage and read as 0.
 
 import { increasedProductionBonus } from './economyTechs.js';
+import { cityStateFactoryBase } from './cityState.js';
 import { factoryProductionLimit } from './mobilizeSource.js';
 
 export const STRATEGIC_BOMBER = 'bomber';
@@ -59,6 +60,8 @@ export function raidPromptApplies({
 }
 
 export function factoryOutput(gameState, territoryName, ownerId) {
+  const city = cityStateFactoryBase(gameState, territoryName, ownerId);
+  if (city != null) return city + increasedProductionBonus(gameState, ownerId);
   const capital = ownerId
     ? (gameState?.playerState?.[ownerId]?.capitalTerritory || null)
     : null;

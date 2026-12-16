@@ -194,6 +194,7 @@ export function pickTransportLoad({
   infantryAtCapital = 0,
   units,
   playerId,
+  maxCargo = 2,
 } = {}) {
   if ((Number(infantryAtCapital) || 0) < 1) return null;
   for (const sea of adjacentSeas(territoryByName, capitalName)) {
@@ -208,7 +209,7 @@ export function pickTransportLoad({
       from: capitalName,
       sea,
       unitType: 'infantry',
-      quantity: Math.min(2, infantryAtCapital),
+      quantity: Math.min(Math.max(1, Number(maxCargo) || 2), infantryAtCapital),
     };
   }
   return null;

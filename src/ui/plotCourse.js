@@ -411,7 +411,7 @@ function unitCanStep(gameState, session, key, to, unitDefs) {
     ));
     return ships.some((ship) => (
       typeof gameState._canLoadOnTransport === 'function'
-        ? gameState._canLoadOnTransport(ship.cargo || [], info.type)
+        ? gameState._canLoadOnTransport(ship.cargo || [], info.type, ship.owner)
         : (ship.cargo || []).length < 2
     ));
   }

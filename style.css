@@ -21335,6 +21335,15 @@ html.mobile-shell.tech-active .tech-popup {
   text-align: left;
 }
 
+.tr-city-state-targets {
+  max-height: min(50vh, 360px);
+  overflow: auto;
+}
+
+.tr-city-state .tr-confirm-btn {
+  min-height: 44px;
+}
+
 @media (min-width: 1024px) {
   .tr-confirm--dialog .tr-confirm-panel {
     width: min(360px, 100%);

@@ -24,7 +24,7 @@ export const BATTLE_SPHERE_GROUPS = Object.freeze([
       'advancedNavalRange', // Advanced Naval Range
       // 'cruiserTransports', // Cruiser Transports
       'expandedCarriers', // Expanded Carriers
-      // 'largeTransports', // Large Transports
+      'largeTransports', // Large Transports
     ]),
   }),
   Object.freeze({
@@ -43,7 +43,7 @@ export const BATTLE_SPHERE_GROUPS = Object.freeze([
       'industrialTech',
       'warBonds', // War Bonds
       'increasedProduction', // Increased Production
-      // 'cityState', // City State
+      'cityState', // City State
       'convoyBlockades', // Convoy Blockades
       'industrialEspionage', // Industrial Espionage
     ]),

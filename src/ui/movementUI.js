@@ -513,11 +513,9 @@ export class MovementUI {
 
       if (ship.type === 'transport') {
         const cargo = ship.cargo || [];
-        // Transport capacity: 2 slots, infantry=1, others=2
-        const used = cargo.reduce((sum, c) => {
-          return sum + (c.type === 'infantry' ? 1 : 2);
-        }, 0);
-        remainingCapacity = 2 - used;
+        remainingCapacity = typeof this.gameState?._countAvailableSlotsForType === 'function'
+          ? this.gameState._countAvailableSlotsForType(cargo, unitType, player.id)
+          : Math.max(0, 2 - cargo.length);
 
         if (cargo.length > 0) {
           const cargoByType = {};

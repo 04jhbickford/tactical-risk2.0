@@ -9,7 +9,7 @@ import {
   firstSelectableBattleSphereGroup,
   groupIdForTech,
 } from '../state/battleSphere.js';
-import { unitMoveRange } from '../state/techStats.js';
+import { transportCargoLimits, unitMoveRange } from '../state/techStats.js';
 import { tacticalBombersEnabled } from '../state/tacticalPairing.js';
 import { MECHANIZED_INFANTRY, mechanizedInfantryEnabled } from '../state/mechanizedInfantry.js';
 import { capitalChoicePool, pickCapitalFromPool } from './capitalSpacing.js';
@@ -1612,6 +1612,7 @@ export class AIController {
         infantryAtCapital: infantry,
         units: this.gameState.units,
         playerId: player.id,
+        maxCargo: transportCargoLimits(this.gameState, player.id).maxUnits,
       });
       if (load) {
         const loaded = this.gameState.moveUnits(

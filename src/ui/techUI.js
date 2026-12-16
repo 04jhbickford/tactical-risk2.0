@@ -1,6 +1,7 @@
 // Tech Research UI - popup for developing technologies during DEVELOP_TECH phase
 
 import { TECHNOLOGIES, shouldShowTechResearch } from '../state/gameState.js';
+import { promptCityState } from './cityStatePrompt.js';
 import { battleSphereEnabled, battleSphereGroupRows } from '../state/battleSphere.js';
 import { researchableTechIds, resolveTechInfo } from '../state/radioDeception.js';
 import { setShellFlag } from './mobileShell.js';
@@ -257,9 +258,12 @@ export class TechUI {
 
     // Tech selection (after breakthrough)
     this.el.querySelectorAll('.tech-option').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const techId = btn.dataset.tech;
-        this.gameState.unlockTech(this.gameState.currentPlayer.id, techId);
+        const territory = await this._cityStateTerritory(techId);
+        if (techId === 'cityState' && territory === null && (this.gameState.cityStateTargetRows?.() || []).length) return;
+        this.gameState.unlockTech(this.gameState.currentPlayer.id, techId, { territory });
+        this._logCityStateLine();
         if (this._consumeTechPick()) return;
       });
     });
@@ -299,6 +303,7 @@ export class TechUI {
     // Roll
     const result = this.gameState.rollTechDice(player.id, { groupId: this.techGroupId || null });
     this._logAssigned(player, result);
+    await this._offerCityState();
     this.lastRolls = result.rolls;
     this.picksLeft = Array.isArray(result.assigned) ? 0 : (result.picks ?? (result.success ? 1 : 0));
     this.breakthrough = this.picksLeft > 0;
@@ -334,6 +339,30 @@ export class TechUI {
     }, 100);
 
     setTimeout(() => clearInterval(animateInterval), 1000);
+  }
+
+  async _cityStateTerritory(techId) {
+    if (techId !== 'cityState') return null;
+    const rows = this.gameState?.cityStateTargetRows?.() || [];
+    if (!rows.length || this.gameState.currentPlayer?.isAI) return null;
+    return promptCityState(this.gameState);
+  }
+
+  _logCityStateLine() {
+    const line = this.gameState?.lastTechNotice?.[0];
+    if (!line || !String(line).startsWith('City State:')) return;
+    const player = this.gameState.currentPlayer;
+    if (this.actionLog?.log) {
+      this.actionLog.log('tech', { message: line, tech: line, color: player?.color });
+    }
+  }
+
+  async _offerCityState() {
+    if (!this.gameState?.needsCityStateChoice?.()) return;
+    const territory = await promptCityState(this.gameState);
+    if (!territory) return;
+    this.gameState.confirmCityState(this.gameState.currentPlayer?.id, territory);
+    this._logCityStateLine();
   }
 
   _logAssigned(player, result) {
@@ -422,6 +451,7 @@ export class TechUI {
     // Perform the actual roll
     const result = this.gameState.rollTechDice(player.id, { groupId: options.groupId || null });
     this._logAssigned(player, result);
+    await this._offerCityState();
     this.picksLeft = Array.isArray(result.assigned) ? 0 : (result.picks ?? (result.success ? 1 : 0));
     this.breakthrough = this.picksLeft > 0;
 
@@ -559,9 +589,12 @@ export class TechUI {
 
     // Bind click events for tech selection
     overlay.querySelectorAll('.tech-select-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const techId = btn.dataset.tech;
-        this.gameState.unlockTech(playerId, techId);
+        const territory = await this._cityStateTerritory(techId);
+        if (techId === 'cityState' && territory === null && (this.gameState.cityStateTargetRows?.() || []).length) return;
+        this.gameState.unlockTech(playerId, techId, { territory });
+        this._logCityStateLine();
         if (this._consumeTechPick({ centered: true, playerId })) return;
       });
     });

@@ -107,7 +107,7 @@ function friendlyTransportCanLoad(gameState, seaName, playerId, landUnits) {
   if (!ships.length || !landUnits.length) return false;
   return ships.some((ship) => landUnits.some((unit) => (
     typeof gameState._canLoadOnTransport === 'function'
-      ? gameState._canLoadOnTransport(ship.cargo || [], unit.type)
+      ? gameState._canLoadOnTransport(ship.cargo || [], unit.type, ship.owner)
       : (ship.cargo || []).length < 2
   )));
 }

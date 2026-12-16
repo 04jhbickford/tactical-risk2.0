@@ -9,6 +9,7 @@ export const WAR_BONDS = 'warBonds';
 export const INCREASED_PRODUCTION = 'increasedProduction';
 export const CONVOY_BLOCKADES = 'convoyBlockades';
 export const INDUSTRIAL_ESPIONAGE = 'industrialEspionage';
+export const CITY_STATE = 'cityState';
 
 export const INCREASED_PRODUCTION_BONUS = 5;
 
@@ -28,6 +29,10 @@ export const BATTLE_SPHERE_ECONOMY_TECH = Object.freeze({
   [INDUSTRIAL_ESPIONAGE]: Object.freeze({
     name: 'Industrial Espionage',
     description: 'After Mobilize, one opponent loses 2d6 IPCs',
+  }),
+  [CITY_STATE]: Object.freeze({
+    name: 'City State',
+    description: 'One territory is worth half a capital, with a factory and an AA gun',
   }),
 });
 

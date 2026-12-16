@@ -220,7 +220,7 @@ export class PlacementUI {
             if (transportDef && transportDef.canCarry?.includes(u.type)) {
               for (const transport of transports) {
                 const currentCargo = transport.cargo || [];
-                if (this._canLoadOnTransport(currentCargo, u.type)) {
+                if (this._canLoadOnTransport(currentCargo, u.type, transport.owner)) {
                   return true;
                 }
               }
@@ -367,19 +367,13 @@ export class PlacementUI {
   }
 
   // Check if a unit can be loaded onto a transport given current cargo
-  _canLoadOnTransport(cargo, unitType) {
-    // Transport capacity: 2 infantry OR 1 infantry + 1 other ground unit
-    const otherCount = cargo.filter(c => c.type !== 'infantry').length;
-    const totalCount = cargo.length;
-
-    if (totalCount >= 2) {
-      return false;
+  _canLoadOnTransport(cargo, unitType, ownerId = null) {
+    if (typeof this.gameState?._canLoadOnTransport === 'function') {
+      return this.gameState._canLoadOnTransport(cargo, unitType, ownerId);
     }
-
-    if (unitType === 'infantry') {
-      return true; // Infantry can always be added if not full
-    } else {
-      return otherCount === 0; // Only add non-infantry if no other tank/artillery
-    }
+    const otherCount = (cargo || []).filter((item) => item.type !== 'infantry').length;
+    if ((cargo || []).length >= 2) return false;
+    if (unitType === 'infantry') return true;
+    return otherCount === 0;
   }
 }
