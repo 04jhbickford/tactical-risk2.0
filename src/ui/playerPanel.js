@@ -127,6 +127,7 @@ import {
   undoPlotTo,
 } from './plotCourse.js';
 import { moveUnitsWithRaidPrompt } from './raidPrompt.js';
+import { largeTransportRefusal } from '../state/techStats.js';
 import { NO_LEGAL_AIR_LANDING_NOTE } from '../state/combatUnits.js';
 import {
   airCombatMoveMayOccupy,
@@ -1723,10 +1724,24 @@ export class PlayerPanel {
     return this._litMoveRows || [];
   }
 
+  showMoveError(message) {
+    const text = String(message || 'Move failed').trim();
+    this.moveRefusal = text;
+    this.moveRefusalTarget = '';
+    this._moveRefusalKey = `${this.selectedTerritory?.name || ''}|${JSON.stringify(this.moveSelectedUnits || {})}`;
+    this._scheduleRender();
+  }
+
   refuseMove(toName = '') {
     const target = String(toName || '').trim();
     this.moveRefusalTarget = target;
-    this.moveRefusal = moveRefusalSentence(
+    this.moveRefusal = largeTransportRefusal(
+      this.gameState,
+      this.selectedTerritory?.name,
+      this.moveSelectedUnits,
+      this.unitDefs,
+      target,
+    ) || moveRefusalSentence(
       this.selectedTerritory?.name,
       this.moveSelectedUnits,
       this.unitDefs,
@@ -4949,8 +4964,15 @@ export class PlayerPanel {
     // A named land that is not lit stays on the status line until the
     // selection or that destination changes. Zero legal lands still uses
     // the "no legal land in range" sentence.
-    if (totalSelected > 0 && destinations.length === 0 && !this.moveRefusalTarget) {
-      const sentence = moveRefusalSentence(this.selectedTerritory?.name, this.moveSelectedUnits, this.unitDefs);
+    const cargoRefusal = largeTransportRefusal(
+      this.gameState,
+      this.selectedTerritory?.name,
+      this.moveSelectedUnits,
+      this.unitDefs,
+    );
+    if (totalSelected > 0 && !this.moveRefusalTarget && (cargoRefusal || destinations.length === 0)) {
+      const sentence = cargoRefusal
+        || moveRefusalSentence(this.selectedTerritory?.name, this.moveSelectedUnits, this.unitDefs);
       if (sentence !== this.moveRefusal) {
         this.moveRefusal = sentence;
         noteMoveRefused(this.gameState, {
@@ -6711,7 +6733,13 @@ export class PlayerPanel {
 
     if (totalSelected > 0 && territory?.name && territory.name !== this.selectedTerritory.name) {
       this.moveRefusalTarget = territory.name;
-      this.moveRefusal = moveRefusalSentence(
+      this.moveRefusal = largeTransportRefusal(
+        this.gameState,
+        this.selectedTerritory.name,
+        this.moveSelectedUnits,
+        this.unitDefs,
+        territory.name,
+      ) || moveRefusalSentence(
         this.selectedTerritory.name,
         this.moveSelectedUnits,
         this.unitDefs,

@@ -131,7 +131,15 @@ import {
   takeAirFromCarriers,
   unloadOneAirFromCarrier,
 } from './carrierPlacement.js';
-import { statTechMoveBonus } from './techStats.js';
+import {
+  cargoSelectionFits,
+  slotsOnTransports,
+  slotsRemainingForType,
+  statTechMoveBonus,
+  transportCargoLimits,
+  cargoWouldFit,
+  LARGE_TRANSPORTS,
+} from './techStats.js';
 import { destroyIllegalAir, previewNcmAirDestruction as previewNcmAir, ncmAirWarningCopy } from './ncmAirCheck.js';
 import { tacticalBombersEnabled } from './tacticalPairing.js';
 import {
@@ -203,6 +211,7 @@ import {
   undamagedPlacement,
 } from './strategicBombing.js';
 import {
+  CITY_STATE,
   CONVOY_BLOCKADES,
   INDUSTRIAL_ESPIONAGE,
   WAR_BONDS,
@@ -214,6 +223,15 @@ import {
   pickEspionageTarget,
   warBondsLogLine,
 } from './economyTechs.js';
+import {
+  cityStateFactoryBase,
+  cityStateIncome,
+  cityStateLogLine,
+  cityStateTargetRows as cityStateRows,
+  cityStateTerritoryName,
+  eligibleCityStateTerritories,
+  pickCityStateTerritory,
+} from './cityState.js';
 
 export const GAME_PHASES = {
   LOBBY: 'lobby',
@@ -852,7 +870,10 @@ export class GameState {
     const cargoPool = Array.isArray(grouped.cargo) ? grouped.cargo : [];
     const lastHull = grouped.quantity <= 0;
     const takeAir = shipType === 'carrier' ? airPool.splice(0, lastHull ? airPool.length : 2) : [];
-    const takeCargo = shipType === 'transport' ? cargoPool.splice(0, lastHull ? cargoPool.length : 2) : [];
+    const cargoRoom = transportCargoLimits(this, playerId).maxUnits;
+    const takeCargo = shipType === 'transport'
+      ? cargoPool.splice(0, lastHull ? cargoPool.length : cargoRoom)
+      : [];
     grouped.aircraft = airPool;
     grouped.cargo = cargoPool;
     const individual = {
@@ -1425,6 +1446,12 @@ export class GameState {
         if (capitalIpc) lines.push({ kind: 'territory', name: territory, ipc: capitalIpc, capital: true });
         continue;
       }
+      const cityIpc = cityStateIncome(this, playerId, territory);
+      if (cityIpc != null) {
+        income += cityIpc;
+        if (cityIpc) lines.push({ kind: 'territory', name: territory, ipc: cityIpc, capital: false });
+        continue;
+      }
       const t = this.territoryByName[territory];
       let prod = 0;
       if (override != null) {
@@ -1483,6 +1510,10 @@ export class GameState {
       return capitalIpcValue(this.gameOptions);
     }
 
+    const holder = this.getOwner(territoryName);
+    const cityIpc = cityStateIncome(this, holder, territoryName);
+    if (cityIpc != null) return cityIpc;
+
     const override = nonCapitalIpcOverride(this.gameOptions);
     if (override != null) return override;
     return t.production || 0;
@@ -1507,10 +1538,13 @@ export class GameState {
     const factory = units.find(u => u.type === 'factory');
     if (!factory) return null;
 
-    const base = this.isCapital(territoryName)
-      ? factoryProductionLimit(territoryName, territoryName, this.gameOptions)
-      : factoryProductionLimit(territoryName, null, this.gameOptions);
     const owner = factory.owner || this.getOwner(territoryName);
+    const city = cityStateFactoryBase(this, territoryName, owner);
+    const base = city != null
+      ? city
+      : (this.isCapital(territoryName)
+        ? factoryProductionLimit(territoryName, territoryName, this.gameOptions)
+        : factoryProductionLimit(territoryName, null, this.gameOptions));
     return base + increasedProductionBonus(this, owner);
   }
 
@@ -2597,7 +2631,7 @@ export class GameState {
           let placed = false;
           for (const transport of transports) {
             const currentCargo = transport.cargo || [];
-            if (transportDef && this._canLoadOnTransport(currentCargo, unitType)) {
+            if (transportDef && this._canLoadOnTransport(currentCargo, unitType, player.id)) {
               if (transportDef.canCarry?.includes(unitType)) {
                 // Place on transport
                 unitEntry.quantity--;
@@ -3820,6 +3854,10 @@ export class GameState {
         console.warn('Cannot leave Develop Tech until the breakthrough is chosen');
         return;
       }
+      if (this.needsCityStateChoice()) {
+        console.warn('Cannot leave Develop Tech until City State is chosen');
+        return;
+      }
     }
     // Keep-mode tokens are rolled every Research phase. A roll already
     // made this turn (the Roll button, or this same leave) is not repeated.
@@ -3829,6 +3867,10 @@ export class GameState {
       this._autoPickPendingTech();
       if (this.mustPickTech()) {
         console.warn('Cannot leave Develop Tech until the breakthrough is chosen');
+        return;
+      }
+      if (this.needsCityStateChoice()) {
+        console.warn('Cannot leave Develop Tech until City State is chosen');
         return;
       }
     }
@@ -4177,14 +4219,8 @@ export class GameState {
           if (transportDef && transportDef.canCarry?.includes(landUnit.type)) {
             // Calculate total slots available for this unit type across all transports
             // NOTE: Grouped transports (quantity > 1) have no cargo, individual transports have IDs
-            let availableSlots = 0;
-            for (const transport of transports) {
-              const currentCargo = transport.cargo || [];
-              const slotsPerShip = this._countAvailableSlotsForType(currentCargo, landUnit.type);
-              // For grouped transports, multiply by quantity (grouped transports have no cargo)
-              const shipCount = transport.id ? 1 : (transport.quantity || 1);
-              availableSlots += slotsPerShip * shipCount;
-            }
+            const limitsFor = (ownerId) => transportCargoLimits(this, ownerId);
+            const availableSlots = slotsOnTransports(transports, landUnit.type, limitsFor);
             if (availableSlots >= landUnit.quantity) {
               loadingOntoTransport = true;
             } else {
@@ -4206,6 +4242,20 @@ export class GameState {
         if (!isAdjacent) {
           return { success: false, error: `${landUnit.type} can only move to adjacent territories` };
         }
+      }
+    }
+
+    if (loadingOntoTransport && toT?.isWater && landUnits.length) {
+      const types = [];
+      for (const unit of landUnits) {
+        for (let i = 0; i < unit.quantity; i += 1) types.push(unit.type);
+      }
+      const ships = (this.units[toTerritory] || []).filter((unit) => (
+        unit.type === 'transport' && unit.owner === player.id && (Number(unit.quantity) || 0) > 0
+      ));
+      const limitsFor = (ownerId) => transportCargoLimits(this, ownerId);
+      if (!cargoSelectionFits(ships, types, limitsFor)) {
+        return { success: false, error: 'Not enough transport capacity' };
       }
     }
 
@@ -4596,7 +4646,8 @@ export class GameState {
           carriedAircraft.push(...sourceUnit.aircraft.splice(0, last ? sourceUnit.aircraft.length : room));
         }
         if (sourceUnit.type === 'transport' && Array.isArray(sourceUnit.cargo)) {
-          const room = (unitDefs?.transport?.transportCapacity || unitDefs?.transport?.capacity || 2) * toTake;
+          const perHull = transportCargoLimits(this, sourceUnit.owner || player.id).maxUnits;
+          const room = perHull * toTake;
           const last = sourceUnit.quantity - toTake <= 0;
           carriedCargo.push(...sourceUnit.cargo.splice(0, last ? sourceUnit.cargo.length : room));
         }
@@ -4694,7 +4745,7 @@ export class GameState {
           if (remaining <= 0) break;
           transport.cargo = transport.cargo || [];
 
-          while (remaining > 0 && this._canLoadOnTransport(transport.cargo, moveUnit.type)) {
+          while (remaining > 0 && this._canLoadOnTransport(transport.cargo, moveUnit.type, transport.owner)) {
             transport.cargo.push({ type: moveUnit.type, owner: player.id });
             remaining--;
           }
@@ -4705,7 +4756,7 @@ export class GameState {
           const newTransport = this._individualizeShip(toTerritory, 'transport', player.id);
           if (!newTransport) break;
 
-          while (remaining > 0 && this._canLoadOnTransport(newTransport.cargo, moveUnit.type)) {
+          while (remaining > 0 && this._canLoadOnTransport(newTransport.cargo, moveUnit.type, newTransport.owner || player.id)) {
             newTransport.cargo.push({ type: moveUnit.type, owner: player.id });
             remaining--;
           }
@@ -8152,6 +8203,11 @@ export class GameState {
     for (const techId of techIds || []) {
       const info = resolveTechInfo(techId, TECHNOLOGIES, this.gameOptions);
       const techName = info?.name || techId;
+      if (techId === CITY_STATE && this._cityStateLine) {
+        lines.push(this._cityStateLine);
+        this._cityStateLine = null;
+        continue;
+      }
       const message = `${name} researched ${techName}`;
       lines.push(message);
       this.turnEvents.push({
@@ -8169,7 +8225,7 @@ export class GameState {
   }
 
   // Buy directly: one technology for a fixed IPC cost during Purchase.
-  buyTech(playerId, techId) {
+  buyTech(playerId, techId, options = {}) {
     if (this.gameOptions?.techAcquisition !== 'buy') return false;
     if (this.phase !== GAME_PHASES.PLAYING || this.turnPhase !== TURN_PHASES.PURCHASE) return false;
     const pState = this.playerState[playerId];
@@ -8182,7 +8238,7 @@ export class GameState {
     if (unlocked.includes(techId)) return false;
     const ipcBefore = ipcMapFromState(this);
     pState.ipcs -= DIRECT_TECH_IPC_COST;
-    if (!this.unlockTech(playerId, techId)) {
+    if (!this.unlockTech(playerId, techId, options)) {
       pState.ipcs += DIRECT_TECH_IPC_COST;
       return false;
     }
@@ -8195,7 +8251,7 @@ export class GameState {
   }
 
   // Unlock a specific tech (called after breakthrough)
-  unlockTech(playerId, techId) {
+  unlockTech(playerId, techId, options = {}) {
     const techState = this.playerTechs[playerId];
     if (!techState) return false;
 
@@ -8203,6 +8259,7 @@ export class GameState {
     if (techState.unlockedTechs.includes(techId)) return false;
 
     techState.unlockedTechs.push(techId);
+    if (techId === CITY_STATE) this._finishCityState(playerId, options?.territory || null);
     const pending = this.pendingTechPick;
     if (pending && pending.playerId === playerId && Number(pending.picks) > 0) {
       pending.picks -= 1;
@@ -8212,6 +8269,91 @@ export class GameState {
     }
     this._notify();
     return true;
+  }
+
+  cityStateTargetRows(playerId = this.currentPlayer?.id) {
+    return cityStateRows(this, playerId);
+  }
+
+  _cityStateClosed(playerId) {
+    return (this.turnEvents || []).some((ev) => (
+      ev?.type === 'tech'
+      && ev.playerId === playerId
+      && ev.techId === CITY_STATE
+      && typeof ev.message === 'string'
+      && ev.message.startsWith('City State:')
+    ));
+  }
+
+  needsCityStateChoice(playerId = this.currentPlayer?.id) {
+    const id = playerId || this.currentPlayer?.id;
+    if (!id || this.getPlayer(id)?.isAI) return false;
+    if (!this.hasTech(id, CITY_STATE)) return false;
+    if (cityStateTerritoryName(this, id)) return false;
+    if (this._cityStateClosed(id)) return false;
+    return eligibleCityStateTerritories(this, id).length > 0;
+  }
+
+  _logCityState(playerId, territoryName) {
+    const message = cityStateLogLine(territoryName);
+    if (!this.turnEvents) this.turnEvents = [];
+    this.turnEvents.push({
+      type: 'tech',
+      playerId,
+      round: Number(this.round) || 1,
+      turnOwnerId: this.currentPlayer?.id || playerId,
+      timestamp: Date.now(),
+      techId: CITY_STATE,
+      territory: territoryName || null,
+      message,
+    });
+    this._cityStateLine = message;
+    this.lastTechNotice = [message];
+    return message;
+  }
+
+  _placeCityState(playerId, territoryName) {
+    if (!this.playerState[playerId]) this.playerState[playerId] = {};
+    this.playerState[playerId].cityStateTerritory = territoryName;
+    const units = this.units[territoryName] || [];
+    const hasFactory = units.some((unit) => unit?.type === 'factory' && (Number(unit.quantity) || 0) > 0);
+    if (!hasFactory) units.push({ type: 'factory', quantity: 1, owner: playerId });
+    const aa = units.find((unit) => unit?.type === 'aaGun' && unit.owner === playerId);
+    if (aa) aa.quantity = (Number(aa.quantity) || 0) + 1;
+    else units.push({ type: 'aaGun', quantity: 1, owner: playerId });
+    this.units[territoryName] = units;
+  }
+
+  // AI picks here. A human pick is confirmCityState, unless the territory
+  // was already chosen in this same unlock.
+  _finishCityState(playerId, territoryName) {
+    if (cityStateTerritoryName(this, playerId) || this._cityStateClosed(playerId)) return;
+    const eligible = eligibleCityStateTerritories(this, playerId);
+    if (!eligible.length) {
+      this._logCityState(playerId, null);
+      return;
+    }
+    const player = this.getPlayer(playerId);
+    let chosen = null;
+    if (player?.isAI) chosen = pickCityStateTerritory(this, playerId);
+    else if (territoryName && eligible.includes(territoryName)) chosen = territoryName;
+    if (!chosen) return;
+    this._placeCityState(playerId, chosen);
+    this._logCityState(playerId, chosen);
+  }
+
+  confirmCityState(playerId, territoryName) {
+    const id = playerId || this.currentPlayer?.id;
+    if (!id || !this.hasTech(id, CITY_STATE)) return { success: false, error: 'No City State' };
+    const existing = cityStateTerritoryName(this, id);
+    if (existing) return { success: true, territory: existing, already: true };
+    if (this._cityStateClosed(id)) return { success: false, error: 'City State is already settled' };
+    const eligible = eligibleCityStateTerritories(this, id);
+    if (!eligible.includes(territoryName)) return { success: false, error: 'Not eligible' };
+    this._placeCityState(id, territoryName);
+    const message = this._logCityState(id, territoryName);
+    this._notify();
+    return { success: true, territory: territoryName, message };
   }
 
   // A breakthrough is still unpicked. End Phase stays in Develop Tech.
@@ -8567,7 +8709,7 @@ export class GameState {
 
     // Check cargo capacity
     const currentCargo = transport.cargo || [];
-    const canLoad = this._canLoadOnTransport(currentCargo, unitType);
+    const canLoad = this._canLoadOnTransport(currentCargo, unitType, transport.owner);
     if (!canLoad) {
       return { success: false, error: 'Transport is full' };
     }
@@ -8593,54 +8735,23 @@ export class GameState {
     return { success: true };
   }
 
-  // Check if a unit can be loaded onto a transport given current cargo
-  _canLoadOnTransport(cargo, unitType) {
-    // Transport capacity: 2 infantry OR 1 infantry + 1 other ground unit
-    // Valid combinations: 2 inf, 1 inf + 1 tank, 1 inf + 1 artillery, or 1 tank/artillery alone
-    const infantryCount = cargo.filter(c => c.type === 'infantry').length;
-    const otherCount = cargo.filter(c => c.type !== 'infantry').length;
-    const totalCount = cargo.length;
-
-    // Transport is full at 2 units
-    if (totalCount >= 2) {
-      return false;
-    }
-
-    if (unitType === 'infantry') {
-      // Infantry can always be added if transport not full
-      // - Empty: start with infantry
-      // - 1 infantry: makes 2 infantry (valid)
-      // - 1 other: makes 1 inf + 1 other (valid)
-      return true;
-    } else {
-      // Non-infantry (tank/artillery) can be added if:
-      // - Empty: 1 tank alone
-      // - 1 infantry only: makes 1 inf + 1 tank (valid)
-      // Cannot add if there's already a non-infantry (no 2 tanks)
-      return otherCount === 0;
-    }
+  // The resulting cargo set is checked, so the loading order does not matter.
+  // Without Large Transports: 2 units, at most 1 not infantry.
+  // With it, on this owner's transports: 3 units, at most 2 not infantry.
+  _canLoadOnTransport(cargo, unitType, ownerId = null) {
+    return cargoWouldFit(cargo, unitType, transportCargoLimits(this, ownerId));
   }
 
-  // Count how many units of a given type can fit on a transport
-  _countAvailableSlotsForType(cargo, unitType) {
-    const totalCount = cargo.length;
-    const otherCount = cargo.filter(c => c.type !== 'infantry').length;
-
-    if (totalCount >= 2) return 0; // Full
-
-    if (unitType === 'infantry') {
-      // Infantry can fill all remaining slots (max 2 total on transport)
-      return 2 - totalCount;
-    } else {
-      // Non-infantry can only be added if no other non-infantry present
-      // And only 1 slot is available for non-infantry per transport
-      return otherCount === 0 ? 1 : 0;
-    }
+  _countAvailableSlotsForType(cargo, unitType, ownerId = null) {
+    return slotsRemainingForType(cargo, unitType, transportCargoLimits(this, ownerId));
   }
 
   // Optimize transport cargo to maximize loading capacity
   // Reorganizes existing cargo to make room for non-infantry units
   _optimizeTransportCargo(transports, unitsToLoad, playerId) {
+    // Large Transports validates the whole set before loading. The classic
+    // rearrange below assumes one non-infantry per hull.
+    if (this.hasTech(playerId, LARGE_TRANSPORTS)) return;
     // unitsToLoad: { infantry: 10, armour: 2, artillery: 1, ... }
     const nonInfantryTypes = Object.keys(unitsToLoad).filter(t => t !== 'infantry');
     const nonInfantryCount = nonInfantryTypes.reduce((sum, t) => sum + unitsToLoad[t], 0);
@@ -9040,7 +9151,7 @@ export class GameState {
     return transports.map((t, i) => ({
       index: i,
       cargo: t.cargo || [],
-      capacity: 2
+      capacity: transportCargoLimits(this, playerId).maxUnits,
     }));
   }
 

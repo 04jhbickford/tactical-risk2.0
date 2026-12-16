@@ -309,21 +309,21 @@ console.log('=== battle sphere ===');
   const byId = Object.fromEntries(BATTLE_SPHERE_GROUPS.map((group) => [group.id, group.techIds.slice()]));
   check('Air is the four existing air techs',
     JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar']));
-  check('Naval is Super Submarines, Advanced Naval Range, and Expanded Carriers',
-    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers']));
+  check('Naval is Super Submarines, Advanced Naval Range, Expanded Carriers, and Large Transports',
+    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
   check('Land is Advanced Artillery and Mobile Artillery',
     JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery']));
-  check('Economy is Industrial Technology, War Bonds, Increased Production, Convoy Blockades, and Industrial Espionage',
+  check('Economy is Industrial Technology, War Bonds, Increased Production, City State, Convoy Blockades, and Industrial Espionage',
     JSON.stringify(byId.economy) === JSON.stringify([
-      'industrialTech', 'warBonds', 'increasedProduction', 'convoyBlockades', 'industrialEspionage',
+      'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
     ]));
   const live = battleSphereResearchIds();
   check('researchable techs are the live Battle Sphere groups',
     JSON.stringify(live) === JSON.stringify([
       'longRangeAircraft', 'jets', 'heavyBombers', 'radar',
-      'superSubs', 'advancedNavalRange', 'expandedCarriers',
+      'superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports',
       'advancedArtillery', 'mobileArtillery',
-      'industrialTech', 'warBonds', 'increasedProduction', 'convoyBlockades', 'industrialEspionage',
+      'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
     ]));
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
   const later = [

@@ -93,6 +93,7 @@ import { clickEndsHumanTurn, shouldResumeLocalDesktopSave } from './state/localD
 import { ncmAirWarningCopy, shouldPromptNcmAirWarning } from './state/ncmAirCheck.js';
 import { confirmNcmAirWarning } from './ui/ncmAirWarning.js';
 import { promptEspionage } from './ui/espionagePrompt.js';
+import { promptCityState } from './ui/cityStatePrompt.js';
 import { presentFlyoverAa } from './ui/aaMoveWarning.js';
 import { moveUnitsWithRaidPrompt, presentStrategicRaid } from './ui/raidPrompt.js';
 import { syncPushPhaseLabel } from './state/placementPass.js';
@@ -812,7 +813,22 @@ async function init() {
 
       case 'buy-tech':
         if (shouldShowPurchase(gameState.phase, gameState.turnPhase) && data?.techId) {
-          gameState.buyTech(gameState.currentPlayer.id, data.techId);
+          let territory = null;
+          if (data.techId === 'cityState' && gameState.currentPlayer?.isAI !== true) {
+            const rows = gameState.cityStateTargetRows?.() || [];
+            if (rows.length) {
+              territory = await promptCityState(gameState);
+              if (!territory) {
+                camera.dirty = true;
+                break;
+              }
+            }
+          }
+          gameState.buyTech(gameState.currentPlayer.id, data.techId, { territory });
+          const bought = gameState.lastTechNotice?.[0];
+          if (data.techId === 'cityState' && bought && actionLog?.log) {
+            actionLog.log('tech', { message: bought, tech: bought, color: gameState.currentPlayer?.color });
+          }
           camera.dirty = true;
         }
         break;
@@ -822,7 +838,22 @@ async function init() {
           && gameState.turnPhase === TURN_PHASES.DEVELOP_TECH
           && data?.techId
           && gameState.mustPickTech?.(gameState.currentPlayer?.id)) {
-          gameState.unlockTech(gameState.currentPlayer.id, data.techId);
+          let territory = null;
+          if (data.techId === 'cityState' && gameState.currentPlayer?.isAI !== true) {
+            const rows = gameState.cityStateTargetRows?.() || [];
+            if (rows.length) {
+              territory = await promptCityState(gameState);
+              if (!territory) {
+                camera.dirty = true;
+                break;
+              }
+            }
+          }
+          gameState.unlockTech(gameState.currentPlayer.id, data.techId, { territory });
+          const picked = gameState.lastTechNotice?.[0];
+          if (data.techId === 'cityState' && picked && actionLog?.log) {
+            actionLog.log('tech', { message: picked, tech: picked, color: gameState.currentPlayer?.color });
+          }
           camera.dirty = true;
         }
         break;
@@ -1032,7 +1063,7 @@ async function init() {
               camera.dirty = true;
               moved = true;
             } else if (!moved) {
-              console.warn('Move failed:', result.error);
+              playerPanel.showMoveError?.(result.error);
             }
           }
 
@@ -1108,6 +1139,22 @@ async function init() {
         break;
 
       case 'next-phase':
+        if (gameState.needsCityStateChoice?.() && gameState.currentPlayer?.isAI !== true) {
+          const territory = await promptCityState(gameState);
+          if (!territory) {
+            camera.dirty = true;
+            break;
+          }
+          const granted = gameState.confirmCityState(gameState.currentPlayer.id, territory);
+          if (granted?.message && actionLog?.log) {
+            actionLog.log('tech', {
+              message: granted.message,
+              tech: granted.message,
+              color: gameState.currentPlayer?.color,
+            });
+          }
+          camera.dirty = true;
+        }
         if (gameState.turnPhase === TURN_PHASES.COMBAT
           && (gameState.combatQueue?.length || 0) > 0) {
           camera.dirty = true;

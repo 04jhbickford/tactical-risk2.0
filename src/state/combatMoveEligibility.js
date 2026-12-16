@@ -1,5 +1,5 @@
 import { hasLegalAirLandingFrom, wasFriendlyAtTurnStart } from './airLanding.js';
-import { statTechMoveBonus } from './techStats.js';
+import { cargoSelectionFits, statTechMoveBonus, transportCargoLimits } from './techStats.js';
 import { landBlitzOptions } from './mechanizedInfantry.js';
 import { enemyFactoryAt } from './strategicBombing.js';
 import { formatUnitName } from '../utils/unitNames.js';
@@ -100,16 +100,24 @@ export function airCombatMoveMayOccupy(gameState, name, playerId) {
   return zoneHasEnemyUnits(gameState, name, playerId);
 }
 
+function landCargoTypes(landUnits) {
+  const types = [];
+  for (const unit of landUnits || []) {
+    const n = Math.max(0, Number(unit?.quantity) || 0);
+    for (let i = 0; i < n; i += 1) types.push(unit.type);
+  }
+  return types;
+}
+
+// The whole selected load, not one unit of one type. A sea zone is a
+// destination only when those units fit the owner's transports there.
 function friendlyTransportCanLoad(gameState, seaName, playerId, landUnits) {
   const ships = (gameState.units?.[seaName] || []).filter((u) => (
     u && u.type === 'transport' && u.owner === playerId && (Number(u.quantity) || 0) > 0
   ));
-  if (!ships.length || !landUnits.length) return false;
-  return ships.some((ship) => landUnits.some((unit) => (
-    typeof gameState._canLoadOnTransport === 'function'
-      ? gameState._canLoadOnTransport(ship.cargo || [], unit.type)
-      : (ship.cargo || []).length < 2
-  )));
+  const types = landCargoTypes(landUnits);
+  if (!ships.length || !types.length) return false;
+  return cargoSelectionFits(ships, types, (ownerId) => transportCargoLimits(gameState, ownerId));
 }
 
 export function combatMoveReachableDests(gameState, fromName, picked = {}, unitDefs = {}) {
