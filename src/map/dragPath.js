@@ -7,6 +7,7 @@
 import { combatAirReturnRange } from '../state/airLanding.js';
 import { landBlitzOptions } from '../state/mechanizedInfantry.js';
 import { sharedMoveDestinations } from '../state/combatMoveEligibility.js';
+import { listParadropDestinations, playerHasParatroopers, pureParadropSelection } from '../state/paratroopers.js';
 import { statTechMoveBonus } from '../state/techStats.js';
 
 export const DRAG_PATH_YELLOW = '#ffeb3b';
@@ -182,6 +183,14 @@ export function dragMovementRoute(gameState, {
     gameState, from, selection, unitDefs,
   ).map((row) => row.name));
   if (!allowed.has(to)) return null;
+  const picked = [...groups.air, ...groups.land].map((unit) => ({ type: unit.type, quantity: unit.quantity }));
+  if (isCombatMove && playerHasParatroopers(gameState, playerId) && pureParadropSelection(picked)) {
+    const drop = listParadropDestinations(gameState, from, playerId, unitDefs)
+      .find((row) => row.name === to);
+    if (drop?.path?.length) {
+      return { names: drop.path.slice(), distance: drop.distance, kind: 'paradrop' };
+    }
+  }
   if (groups.land.length) {
     const route = landRoute(gameState, from, to, playerId, isCombatMove, groups.land);
     if (route) return route;

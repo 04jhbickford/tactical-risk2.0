@@ -130,8 +130,8 @@ console.log('=== stamp and groups ===');
   check('no .89 pin remains',
     !html.includes('unified.89') && !versionFile.includes("GAME_VERSION = 'V2.81.57-unified.89'"));
   const byId = Object.fromEntries(BATTLE_SPHERE_GROUPS.map((group) => [group.id, group.techIds.slice()]));
-  check('Air is unchanged from .88',
-    JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar']));
+  check('Air lists Paratroopers',
+    JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
   check('Naval is Super Subs, Advanced Naval Range, Expanded Carriers, and Large Transports',
     JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
   check('Land is unchanged from .88',
@@ -142,11 +142,13 @@ console.log('=== stamp and groups ===');
     ]));
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
   const live = battleSphereResearchIds();
-  check('later slots stay commented',
-    /\/\/ 'paratroopers'/.test(source)
+  check('Paratroopers is live and Cruiser Transports and Partisans stay commented',
+    /'paratroopers'/.test(source)
+    && !/\/\/ 'paratroopers'/.test(source)
     && /\/\/ 'cruiserTransports'/.test(source)
     && /\/\/ 'partisans'/.test(source)
-    && ['paratroopers', 'cruiserTransports', 'partisans'].every((id) => !live.includes(id)));
+    && live.includes('paratroopers')
+    && ['cruiserTransports', 'partisans'].every((id) => !live.includes(id)));
   const sphere = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'battleSphere' });
   check('Battle Sphere research offers the four economy techs',
     FOUR.every((id) => sphere.includes(id)) && sphere.length === live.length);

@@ -1,4 +1,9 @@
 import { hasLegalAirLandingFrom, wasFriendlyAtTurnStart } from './airLanding.js';
+import {
+  listParadropDestinations,
+  playerHasParatroopers,
+  pureParadropSelection,
+} from './paratroopers.js';
 import { cargoSelectionFits, statTechMoveBonus, transportCargoLimits } from './techStats.js';
 import { landBlitzOptions } from './mechanizedInfantry.js';
 import { enemyFactoryAt } from './strategicBombing.js';
@@ -138,6 +143,8 @@ export function combatMoveReachableDests(gameState, fromName, picked = {}, unitD
   const airUnits = selected.filter((u) => u.def?.isAir);
   const seaUnits = selected.filter((u) => u.def?.isSea);
   const fromT = gameState.territoryByName?.[fromName];
+  const paradrop = paradropDestsForUnits(gameState, fromName, selected, unitDefs);
+  if (paradrop) return paradrop;
 
   if (landUnits.length && !fromT?.isWater && typeof gameState.getReachableTerritoriesForLand === 'function') {
     const minMovement = Math.min(...landUnits.map((u) => (
@@ -366,9 +373,14 @@ export function legalMoveForDestination(gameState, fromName, toName, selected, u
   const amphibiousShipIds = [];
   const cargoUnloads = [];
 
+  const paradropHere = isParadropDestination(gameState, fromName, toName, picked.units, unitDefs);
   for (const unit of picked.units) {
     const def = unitDefs[unit.type];
     if (!def) continue;
+    if (paradropHere && (unit.type === 'bomber' || unit.type === 'infantry')) {
+      units.push(unit);
+      continue;
+    }
     if (def.isAir && airCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isCombatMove)) {
       units.push(unit);
     } else if (def.isLand && landCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isCombatMove)) {
@@ -648,7 +660,47 @@ function moveCandidateReach(gameState, fromName, selection, unitDefs) {
   }
 
   names.delete(fromName);
+  const paradrop = paradropReach(gameState, fromName, selection, unitDefs);
+  if (paradrop) return paradrop;
   return { names, land, air, sea, landUnits };
+}
+
+function paradropUnitsOf(selection, unitDefs) {
+  const picked = decomposeMoveSelection(selection);
+  return picked.units.filter((unit) => unitDefs?.[unit.type]);
+}
+
+// Null when this selection is not a paradrop. An array (possibly empty)
+// when it is, so a too-large load offers no destination.
+function paradropDestsForUnits(gameState, fromName, units, unitDefs) {
+  if (gameState?.turnPhase !== 'combat_move') return null;
+  const playerId = gameState.currentPlayer?.id;
+  if (!playerHasParatroopers(gameState, playerId)) return null;
+  const counts = pureParadropSelection(units);
+  if (!counts) return null;
+  if (counts.infantry > counts.bombers) return [];
+  return listParadropDestinations(gameState, fromName, playerId, unitDefs).map((row) => ({
+    name: row.name,
+    distance: row.distance,
+    via: 'paradrop',
+    attack: true,
+  }));
+}
+
+function isParadropDestination(gameState, fromName, toName, units, unitDefs) {
+  const marked = gameState?._moveReach?.air?.get?.(toName);
+  if (marked?.via === 'paradrop') return true;
+  const rows = paradropDestsForUnits(gameState, fromName, units, unitDefs);
+  return !!rows?.some((row) => row.name === toName);
+}
+
+function paradropReach(gameState, fromName, selection, unitDefs) {
+  const units = paradropUnitsOf(selection, unitDefs);
+  const rows = paradropDestsForUnits(gameState, fromName, units, unitDefs);
+  if (!rows) return null;
+  const names = new Set(rows.map((row) => row.name));
+  const air = new Map(rows.map((row) => [row.name, row]));
+  return { names, land: new Map(), air, sea: new Map(), landUnits: [] };
 }
 
 function computeSharedMoveDestinations(gameState, fromName, selection, unitDefs) {

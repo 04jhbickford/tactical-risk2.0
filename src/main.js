@@ -1060,6 +1060,10 @@ async function init() {
             );
             if (result.success) {
               actionLog.logMove(data.from, data.to, unitsToMove, gameState.currentPlayer);
+              for (const line of result.paradropLines || []) {
+                actionLog.log('paradrop', { message: line, color: gameState.currentPlayer?.color });
+              }
+              if (result.paradropLines?.length) hud._renderClarity?.();
               camera.dirty = true;
               moved = true;
             } else if (!moved) {
@@ -3550,6 +3554,10 @@ async function init() {
             legal.units,
             gameState.currentPlayer,
           );
+          for (const line of result.paradropLines || []) {
+            actionLog.log('paradrop', { message: line, color: gameState.currentPlayer?.color });
+          }
+          if (result.paradropLines?.length) hud._renderClarity?.();
           syncManager?.pushStateNow?.();
           playerPanel.moveSelectedUnits = {};
           playerPanel.movePendingDest = null;
@@ -3729,6 +3737,10 @@ async function init() {
           const plotted = await playerPanel.plotCourseClick(hit);
           if (plotted?.moved) {
             actionLog.logMove(plotted.from, plotted.to, plotted.units, gameState.currentPlayer);
+            for (const line of plotted.paradropLines || []) {
+              actionLog.log('paradrop', { message: line, color: gameState.currentPlayer?.color });
+            }
+            if (plotted.paradropLines?.length) hud._renderClarity?.();
             if (syncManager) await syncManager.pushStateNow();
           }
         }

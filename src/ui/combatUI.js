@@ -30,6 +30,7 @@ import { dequeueResolvedCombatHeads, applyTerritoryCapture } from '../state/comb
 import { persistableUnit } from '../state/persistState.js';
 import { isRaidMission } from '../state/strategicBombing.js';
 import { aaShotTargets, cheapestAaCasualties } from '../state/aaFire.js';
+import { paradropBomberCount, paradropRetreatApplies, removeParadropInfantry } from '../state/paratroopers.js';
 import { emitGameEvent, getGameEventLog } from '../multiplayer/gameEventLog.js';
 import { flushDiceBuffer } from '../stats/diceTracker.js';
 import { renderCombatBattleList } from './battleOrder.js';
@@ -1016,6 +1017,7 @@ export class CombatUI {
   _applyAACasualties({ proceed = true } = {}) {
     const { attackers, selectedAACasualties, totalAttackerLosses } = this.combatState;
     if (selectedAACasualties && !this.combatState.aaCasualtiesApplied) {
+      const beforeBombers = paradropBomberCount(attackers);
       if (!this.combatState.aaHitsAlreadyApplied) {
         for (const [type, count] of Object.entries(selectedAACasualties)) {
           let remaining = Number(count) || 0;
@@ -1026,6 +1028,8 @@ export class CombatUI {
             remaining -= take;
           }
         }
+        const cargo = removeParadropInfantry(attackers, beforeBombers - paradropBomberCount(attackers));
+        if (cargo > 0) selectedAACasualties.infantry = (selectedAACasualties.infantry || 0) + cargo;
       }
       for (const [type, count] of Object.entries(selectedAACasualties)) {
         totalAttackerLosses[type] = (totalAttackerLosses[type] || 0) + count;
@@ -2019,6 +2023,10 @@ export class CombatUI {
 
   _retreatChoiceNote() {
     const water = !!this.gameState?.territoryByName?.[this.currentTerritory]?.isWater;
+    const playerId = this.gameState?.currentPlayer?.id;
+    if (!water && paradropRetreatApplies(this.gameState, this.currentTerritory, playerId)) {
+      return 'Paratroopers can retreat to any adjacent friendly territory. Aircraft stay here and land during Noncombat Move.';
+    }
     const who = water
       ? 'Ships go together to one adjacent sea zone an attacker came from.'
       : 'All land units go to one adjacent friendly territory an attacker came from.';

@@ -6618,6 +6618,7 @@ export class PlayerPanel {
         to: result.to,
         units: result.units,
         steps: result.steps || [],
+        paradropLines: result.paradropLines || [],
       };
     } finally {
       this._plotBusy = false;
@@ -6646,6 +6647,7 @@ export class PlayerPanel {
         to: result.to,
         units: result.units,
         steps: result.steps || [],
+        paradropLines: result.paradropLines || [],
       };
     } finally {
       this._plotBusy = false;
@@ -6681,6 +6683,7 @@ export class PlayerPanel {
         from: result.from,
         to: result.to,
         units: result.units,
+        paradropLines: result.paradropLines || [],
       };
     } finally {
       this._plotBusy = false;

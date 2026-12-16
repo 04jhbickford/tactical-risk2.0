@@ -66,6 +66,7 @@ export function persistableUnit(unit, extras = {}) {
   if (unit.id) out.id = unit.id;
   if (unit.damaged) out.damaged = true;
   if (unit.damagedCount) out.damagedCount = unit.damagedCount;
+  if (unit.paradropTurn) out.paradropTurn = true;
   if (Array.isArray(unit.aircraft)) {
     out.aircraft = unit.aircraft.map((craft) => ({
       type: craft.type,

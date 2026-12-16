@@ -6,6 +6,7 @@
 // Cap is twice that output. Old saves omit factoryDamage and read as 0.
 
 import { increasedProductionBonus } from './economyTechs.js';
+import { paradropBlocksRaid } from './paratroopers.js';
 import { cityStateFactoryBase } from './cityState.js';
 import { factoryProductionLimit } from './mobilizeSource.js';
 
@@ -56,6 +57,7 @@ export function raidPromptApplies({
   if (raidChoice === true || raidChoice === false) return false;
   if (!isCombatMove || !player || player.isAI) return false;
   if (!unitsIncludeStrategicBomber(units)) return false;
+  if (paradropBlocksRaid(gameState, player, units)) return false;
   return enemyFactoryAt(gameState, territory, player.id);
 }
 

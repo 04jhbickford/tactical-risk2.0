@@ -12,6 +12,7 @@ import { listedAircraftMoveLabel } from '../state/airLanding.js';
 import { isLandingCarrier } from '../state/carrierPlacement.js';
 import { moveUnitsWithRaidPrompt } from './raidPrompt.js';
 import { raiderNcmMovementRange } from '../state/strategicBombing.js';
+import { listParadropDestinations, playerHasParatroopers, pureParadropSelection } from '../state/paratroopers.js';
 import { statTechMoveBonus } from '../state/techStats.js';
 
 export class MovementUI {
@@ -1326,6 +1327,25 @@ export class MovementUI {
   // Get air movement visualization data for rendering on map
   getAirMovementVisualization() {
     if (!this.selectedFrom || !this.gameState) return null;
+
+    const picked = Object.entries(this.selectedUnits || {})
+      .filter(([, qty]) => Number(qty) > 0)
+      .map(([type, quantity]) => ({ type, quantity: Number(quantity) }));
+    if (playerHasParatroopers(this.gameState, this.gameState.currentPlayer?.id)
+      && pureParadropSelection(picked)
+      && this.gameState.turnPhase === TURN_PHASES.COMBAT_MOVE) {
+      const rows = listParadropDestinations(
+        this.gameState,
+        this.selectedFrom.name,
+        this.gameState.currentPlayer?.id,
+        this.unitDefs,
+      );
+      const reachable = new Map(rows.map((row) => [row.name, {
+        distance: row.distance,
+        path: row.path,
+      }]));
+      return { source: this.selectedFrom.name, reachable };
+    }
 
     // Check if only air units are selected
     const hasOnlyAirSelected = Object.entries(this.selectedUnits).every(([type, qty]) => {

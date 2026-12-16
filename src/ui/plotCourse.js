@@ -8,6 +8,7 @@ import { seaZoneCarrierCapacity } from '../state/carrierPlacement.js';
 import { landBlitzOptions } from '../state/mechanizedInfantry.js';
 import { enemyFactoryAt } from '../state/strategicBombing.js';
 import { cascadeUndoIndexes } from '../state/moveUndo.js';
+import { listParadropDestinations, playerHasParatroopers, pureParadropSelection } from '../state/paratroopers.js';
 import { cargoSelectionFits, statTechMoveBonus, transportCargoLimits } from '../state/techStats.js';
 
 const COMBAT_MOVE = 'combat_move';
@@ -421,10 +422,33 @@ function unitCanStep(gameState, session, key, to, unitDefs) {
   return !!gameState.canLandUnitReach?.(from, to, 1, id, true, blitz);
 }
 
+function movingUnits(session) {
+  return Object.entries(session?.moving || {}).map(([key, quantity]) => ({
+    type: airSelectionType(key),
+    quantity,
+  }));
+}
+
+function paradropPlotRows(gameState, session, unitDefs) {
+  if (gameState?.turnPhase !== COMBAT_MOVE) return null;
+  const id = playerIdOf(gameState);
+  if (!playerHasParatroopers(gameState, id)) return null;
+  const counts = pureParadropSelection(movingUnits(session));
+  if (!counts) return null;
+  if (counts.infantry > counts.bombers) return [];
+  const from = plotCurrentName(session);
+  return listParadropDestinations(gameState, from, id, unitDefs);
+}
+
 export function plotNextNames(gameState, session, unitDefs) {
   if (session?.active === false) return [];
   const from = plotCurrentName(session);
   if (!from || !gameState) return [];
+  const dropRows = paradropPlotRows(gameState, session, unitDefs);
+  if (dropRows) {
+    const adjacent = new Set(gameState.getConnections?.(from) || []);
+    return dropRows.filter((row) => adjacent.has(row.name)).map((row) => row.name);
+  }
   const keys = Object.keys(session.moving || {});
   if (!keys.length) return [];
   const names = gameState.getConnections?.(from) || [];
@@ -541,6 +565,15 @@ function airPlanRows(gameState, session, unitDefs) {
 }
 
 export function plotDestinationRows(gameState, session, unitDefs) {
+  const dropRows = paradropPlotRows(gameState, session, unitDefs);
+  if (dropRows) {
+    return dropRows.map((row) => ({
+      name: row.name,
+      distance: row.distance,
+      isEnemy: true,
+      path: (row.path || []).slice(1),
+    }));
+  }
   const planned = airPlanRows(gameState, session, unitDefs);
   if (planned) {
     planned.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
@@ -838,12 +871,39 @@ export async function applyPlotStep(gameState, session, toName, unitDefs, moveFn
     from: orders.from,
     to: toName,
     units: orders.units,
+    paradropLines: result.paradropLines || [],
   };
 }
 
 export async function applyPlotRoute(gameState, session, toName, unitDefs, moveFn = defaultMove) {
   const route = plotRouteNames(gameState, session, toName, unitDefs);
   if (!route?.length) return { success: false, error: 'Not a next step' };
+  const drop = paradropPlotRows(gameState, session, unitDefs);
+  if (drop?.some((row) => row.name === toName)) {
+    const orders = moveOrders(session, unitDefs, gameState);
+    const result = await moveFn(gameState, orders.from, toName, orders.units, unitDefs, {});
+    if (!result?.success) return result || { success: false, error: 'Move failed' };
+    const moveId = gameState.moveHistory?.[gameState.moveHistory.length - 1]?.id || null;
+    session.steps.push({
+      id: moveId,
+      territory: toName,
+      number: (session.steps?.length || 0) + 1,
+    });
+    return {
+      success: true,
+      steps: [{
+        id: moveId,
+        from: orders.from,
+        to: toName,
+        units: orders.units,
+        paradropLines: result.paradropLines || [],
+      }],
+      from: orders.from,
+      to: toName,
+      units: orders.units,
+      paradropLines: result.paradropLines || [],
+    };
+  }
   const applied = [];
   for (const name of route) {
     const step = await applyPlotStep(gameState, session, name, unitDefs, moveFn);
