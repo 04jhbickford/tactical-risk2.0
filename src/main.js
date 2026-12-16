@@ -1063,6 +1063,7 @@ async function init() {
               for (const line of result.paradropLines || []) {
                 actionLog.log('paradrop', { message: line, color: gameState.currentPlayer?.color });
               }
+              if (result.paradropLines?.length) hud._renderClarity?.();
               camera.dirty = true;
               moved = true;
             } else if (!moved) {
@@ -3556,6 +3557,7 @@ async function init() {
           for (const line of result.paradropLines || []) {
             actionLog.log('paradrop', { message: line, color: gameState.currentPlayer?.color });
           }
+          if (result.paradropLines?.length) hud._renderClarity?.();
           syncManager?.pushStateNow?.();
           playerPanel.moveSelectedUnits = {};
           playerPanel.movePendingDest = null;
@@ -3738,6 +3740,7 @@ async function init() {
             for (const line of plotted.paradropLines || []) {
               actionLog.log('paradrop', { message: line, color: gameState.currentPlayer?.color });
             }
+            if (plotted.paradropLines?.length) hud._renderClarity?.();
             if (syncManager) await syncManager.pushStateNow();
           }
         }

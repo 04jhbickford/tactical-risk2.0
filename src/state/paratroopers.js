@@ -84,33 +84,86 @@ export function paradropBlocksRaid(gameState, player, units) {
   return !!pureParadropSelection(units);
 }
 
+// Shortest path that never leaves a hostile land territory. Sea, friendly
+// land, and unowned land are crossed. A hostile land territory is a stop:
+// it is recorded, and the search does not continue past it. The player
+// chooses among those stops. Distance is this path's length, not the
+// overall shortest flight.
+export function cleanParadropPaths(gameState, from, playerId, range) {
+  const limit = Math.max(0, Math.floor(Number(range) || 0));
+  const best = new Map();
+  if (!gameState || !from || limit <= 0) return best;
+  const visited = new Set([from]);
+  const queue = [{ name: from, distance: 0, path: [from] }];
+  while (queue.length) {
+    const { name, distance, path } = queue.shift();
+    if (distance >= limit) continue;
+    if (name !== from && isHostileLand(gameState, name, playerId)) continue;
+    const nexts = typeof gameState.getConnections === 'function'
+      ? gameState.getConnections(name)
+      : (gameState.territoryByName?.[name]?.connections || []);
+    for (const next of nexts || []) {
+      if (!next || visited.has(next)) continue;
+      visited.add(next);
+      const stepPath = path.concat(next);
+      const stepDistance = distance + 1;
+      best.set(next, { distance: stepDistance, path: stepPath });
+      queue.push({ name: next, distance: stepDistance, path: stepPath });
+    }
+  }
+  return best;
+}
+
 export function listParadropDestinations(gameState, from, playerId, unitDefs) {
   const range = bomberRange(gameState, playerId, unitDefs);
-  const reachable = gameState?.getReachableTerritoriesForAir?.(from, range, playerId, true);
+  const paths = cleanParadropPaths(gameState, from, playerId, range);
   const out = [];
-  if (!reachable) return out;
-  for (const [name, info] of reachable) {
-    const path = Array.isArray(info?.path) ? info.path : [];
-    let first = null;
-    for (const step of path) {
-      if (isHostileLand(gameState, step, playerId)) {
-        first = step;
-        break;
-      }
-    }
-    if (first !== name) continue;
-    const distance = Number(info?.distance) || Math.max(0, path.length - 1);
+  for (const [name, info] of paths) {
+    if (!isHostileLand(gameState, name, playerId)) continue;
+    const distance = info.distance;
     const remaining = range - distance;
     if (!hasLegalAirLandingFrom(gameState, name, remaining, 'bomber', unitDefs, playerId)) continue;
     out.push({
       name,
       distance,
-      path: path.slice(),
+      path: info.path.slice(),
       via: 'paradrop',
     });
   }
   out.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
   return out;
+}
+
+// The live client keeps unit definitions on the panels, not on the game.
+// These are the land types in data/units.json, used only when a type has
+// no definition on the game. Factory is a building, not a land attacker.
+const LAND_TYPES = new Set([
+  'infantry', 'mechanizedInfantry', 'armour', 'artillery', 'aaGun', 'garrison',
+]);
+
+function isLandAttacker(unit, defs) {
+  if (!unit || unit.type === 'factory') return false;
+  const def = defs?.[unit.type];
+  if (def) return !!def.isLand && !def.isBuilding;
+  return LAND_TYPES.has(unit.type);
+}
+
+// Extra retreat lands are offered only when every land attacker this
+// player still has in the battle was dropped. Other land attackers keep
+// the ordinary origin retreat, and the dropped infantry goes with them.
+export function paradropRetreatApplies(gameState, territory, playerId) {
+  if (!gameState || !territory || !playerId) return false;
+  const defs = gameState._unitDefs || gameState.unitDefs || {};
+  let land = 0;
+  let dropped = 0;
+  for (const unit of gameState.units?.[territory] || []) {
+    if (!unit || unit.owner !== playerId) continue;
+    const n = Math.max(0, Math.floor(Number(unit.quantity) || 0));
+    if (n <= 0 || !isLandAttacker(unit, defs)) continue;
+    land += n;
+    if (unit.type === 'infantry' && unit.paradropTurn) dropped += n;
+  }
+  return land > 0 && land === dropped;
 }
 
 function unmovedInfantry(gameState, from, playerId) {
@@ -164,18 +217,6 @@ export function classifyParadropMove({
     distance: dest.distance,
     path: dest.path,
   };
-}
-
-export function stampParadropStacks(stacks, owner, type, qty) {
-  let left = Math.max(0, Math.floor(Number(qty) || 0));
-  for (const unit of stacks || []) {
-    if (left <= 0) break;
-    if (!unit || unit.type !== type || unit.owner !== owner || unit.id || !unit.moved) continue;
-    const n = Math.max(0, Math.floor(Number(unit.quantity) || 0));
-    if (n <= 0) continue;
-    unit.paradropTurn = true;
-    left -= n;
-  }
 }
 
 export function clearParadropForTurnEnd(units) {

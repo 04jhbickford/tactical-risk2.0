@@ -30,7 +30,7 @@ import { dequeueResolvedCombatHeads, applyTerritoryCapture } from '../state/comb
 import { persistableUnit } from '../state/persistState.js';
 import { isRaidMission } from '../state/strategicBombing.js';
 import { aaShotTargets, cheapestAaCasualties } from '../state/aaFire.js';
-import { paradropBomberCount, removeParadropInfantry } from '../state/paratroopers.js';
+import { paradropBomberCount, paradropRetreatApplies, removeParadropInfantry } from '../state/paratroopers.js';
 import { emitGameEvent, getGameEventLog } from '../multiplayer/gameEventLog.js';
 import { flushDiceBuffer } from '../stats/diceTracker.js';
 import { renderCombatBattleList } from './battleOrder.js';
@@ -2023,6 +2023,10 @@ export class CombatUI {
 
   _retreatChoiceNote() {
     const water = !!this.gameState?.territoryByName?.[this.currentTerritory]?.isWater;
+    const playerId = this.gameState?.currentPlayer?.id;
+    if (!water && paradropRetreatApplies(this.gameState, this.currentTerritory, playerId)) {
+      return 'Paratroopers can retreat to any adjacent friendly territory. Aircraft stay here and land during Noncombat Move.';
+    }
     const who = water
       ? 'Ships go together to one adjacent sea zone an attacker came from.'
       : 'All land units go to one adjacent friendly territory an attacker came from.';

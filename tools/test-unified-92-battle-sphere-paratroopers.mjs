@@ -50,6 +50,9 @@ const { sharedMoveDestinations, combatMoveReachableDests } = await import(pathTo
 const { activeFlyoverShots } = await import(pathToFileURL(join(root, 'src/state/alwaysOnAa.js')));
 const { dragMovementRoute } = await import(pathToFileURL(join(root, 'src/map/dragPath.js')));
 const { AIController } = await import(pathToFileURL(join(root, 'src/ai/aiController.js')));
+const { cleanParadropPaths, isHostileLand, paradropRetreatApplies } = await import(pathToFileURL(join(root, 'src/state/paratroopers.js')));
+const { hasLegalAirLandingFrom } = await import(pathToFileURL(join(root, 'src/state/airLanding.js')));
+const { CombatUI } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')));
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
 const STAMP = 'V2.81.57-unified.92';
@@ -538,6 +541,334 @@ console.log('=== save, turn end, AI ===');
     }
   }
   check('AI leaves no land unit loose in a sea zone', illegal === false);
+}
+
+console.log('=== Y-1 clean path ===');
+{
+  const chain = [
+    { name: 'Home', isWater: false, connections: ['Hostile', 'Sea'] },
+    { name: 'Hostile', isWater: false, connections: ['Home', 'Target'] },
+    { name: 'Sea', isWater: true, connections: ['Home', 'Sea2'] },
+    { name: 'Sea2', isWater: true, connections: ['Sea', 'Target'] },
+    { name: 'Target', isWater: false, connections: ['Hostile', 'Sea2', 'Pad'] },
+    { name: 'Pad', isWater: false, connections: ['Target', 'A'] },
+    { name: 'A', isWater: false, connections: ['Pad', 'B'] },
+    { name: 'B', isWater: false, connections: ['A', 'Far'] },
+    { name: 'Far', isWater: false, connections: ['B'] },
+  ];
+  const gs = new GameState({ risk: { factions: [] } }, chain, []);
+  quiet(gs);
+  gs.players = [
+    { id: 'usa', name: 'Bastion', isAI: false, color: '#2244aa' },
+    { id: 'ger', name: 'Germany', isAI: false, color: '#882222' },
+  ];
+  gs.currentPlayerIndex = 0;
+  gs.phase = GAME_PHASES.PLAYING;
+  gs.turnPhase = TURN_PHASES.COMBAT_MOVE;
+  gs.round = 2;
+  gs.gameOptions = { techSet: 'battleSphere', landBridges: false };
+  gs.playerState = {
+    usa: { ipcs: 40, hasPlacedCapital: true, capitalTerritory: 'Home' },
+    ger: { ipcs: 20, hasPlacedCapital: true, capitalTerritory: 'Hostile' },
+  };
+  gs.playerTechs = {
+    usa: { techTokens: 0, unlockedTechs: ['paratroopers'] },
+    ger: { techTokens: 0, unlockedTechs: [] },
+  };
+  gs.territoryState = {};
+  gs.units = {};
+  for (const row of chain) {
+    const owner = row.isWater ? null : (row.name === 'Hostile' || row.name === 'Target' ? 'ger' : 'usa');
+    gs.territoryState[row.name] = { owner };
+    gs.units[row.name] = [];
+  }
+  gs.unitDefs = unitDefs;
+  gs._unitDefs = unitDefs;
+  gs.turnEvents = [];
+  gs.friendlyTerritoriesAtTurnStart = new Set(['Home', 'Pad', 'A', 'B', 'Far']);
+  put(gs, 'Home', 'bomber', 1, 'usa');
+  put(gs, 'Home', 'infantry', 1, 'usa');
+  const offered = sharedMoveDestinations(gs, 'Home', { bomber: 1, infantry: 1 }, unitDefs);
+  const target = offered.find((row) => row.name === 'Target');
+  check('Target is offered on the sea path, not the hostile shortcut', target && target.distance === 3, offered);
+  const moved = gs.moveUnits('Home', 'Target', [
+    { type: 'bomber', quantity: 1 },
+    { type: 'infantry', quantity: 1 },
+  ], unitDefs);
+  check('the sea-path drop lands', moved.success === true, moved.error);
+  check('spent movement is the clean distance 3', gs.airUnitOrigins?.Target?.bomber?.distance === 3, gs.airUnitOrigins?.Target?.bomber);
+  gs.nextPhase();
+  check('an empty drop with no other battle reaches Non-Combat Move', gs.turnPhase === TURN_PHASES.NON_COMBAT_MOVE, gs.turnPhase);
+  const near = gs.moveUnits('Target', 'Pad', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('the bomber lands within the movement it has left', near.success === true, near.error);
+  const beyond = gs.moveUnits('Pad', 'Far', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('the bomber is refused past the movement it has left', beyond.success === false, beyond.error);
+  const parked = qty(gs, 'Pad', 'bomber', 'usa');
+  gs.nextPhase();
+  check('the landed bomber is not destroyed when Non-Combat Move ends', qty(gs, 'Pad', 'bomber', 'usa') === parked && parked === 1);
+
+  const busy = new GameState({ risk: { factions: [] } }, chain, []);
+  quiet(busy);
+  busy.players = gs.players;
+  busy.currentPlayerIndex = 0;
+  busy.phase = GAME_PHASES.PLAYING;
+  busy.turnPhase = TURN_PHASES.COMBAT_MOVE;
+  busy.round = 2;
+  busy.gameOptions = gs.gameOptions;
+  busy.playerState = gs.playerState;
+  busy.playerTechs = { usa: { techTokens: 0, unlockedTechs: ['paratroopers'] }, ger: { techTokens: 0, unlockedTechs: [] } };
+  busy.territoryState = {};
+  busy.units = {};
+  for (const row of chain) {
+    const owner = row.isWater ? null : (row.name === 'Hostile' || row.name === 'Target' ? 'ger' : 'usa');
+    busy.territoryState[row.name] = { owner };
+    busy.units[row.name] = [];
+  }
+  busy.unitDefs = unitDefs;
+  busy._unitDefs = unitDefs;
+  busy.friendlyTerritoriesAtTurnStart = new Set(['Home', 'Pad', 'A', 'B', 'Far']);
+  put(busy, 'Home', 'bomber', 1, 'usa');
+  put(busy, 'Home', 'infantry', 1, 'usa');
+  put(busy, 'Pad', 'infantry', 1, 'usa');
+  put(busy, 'A', 'infantry', 1, 'ger');
+  busy.moveUnits('Home', 'Target', [
+    { type: 'bomber', quantity: 1 },
+    { type: 'infantry', quantity: 1 },
+  ], unitDefs);
+  busy.moveUnits('Pad', 'A', [{ type: 'infantry', quantity: 1 }], unitDefs);
+  busy.nextPhase();
+  check('another battle keeps Conduct Combat', busy.turnPhase === TURN_PHASES.COMBAT, busy.turnPhase);
+  busy._rollDie = () => 1;
+  let guard = 0;
+  while ((busy.combatQueue || []).length && guard < 12) {
+    busy.resolveCombat(busy.combatQueue[0], unitDefs);
+    guard += 1;
+  }
+  busy.nextPhase();
+  check('after the other battle, Non-Combat Move still lets the bomber land',
+    busy.turnPhase === TURN_PHASES.NON_COMBAT_MOVE
+    && busy.moveUnits('Target', 'Pad', [{ type: 'bomber', quantity: 1 }], unitDefs).success === true,
+    busy.turnPhase);
+}
+
+console.log('=== Y-3 flag stays on the carried units ===');
+{
+  const lands = [
+    { name: 'Home', isWater: false, connections: ['X'] },
+    { name: 'X', isWater: false, connections: ['Home'] },
+  ];
+  function mixBoard() {
+    const gs = new GameState({ risk: { factions: [] } }, lands, []);
+    quiet(gs);
+    gs.players = [
+      { id: 'usa', name: 'Bastion', isAI: false, color: '#2244aa' },
+      { id: 'ger', name: 'Germany', isAI: false, color: '#882222' },
+    ];
+    gs.currentPlayerIndex = 0;
+    gs.phase = GAME_PHASES.PLAYING;
+    gs.turnPhase = TURN_PHASES.COMBAT_MOVE;
+    gs.round = 2;
+    gs.gameOptions = { techSet: 'battleSphere', landBridges: false };
+    gs.playerState = {
+      usa: { ipcs: 40, hasPlacedCapital: true, capitalTerritory: 'Home' },
+      ger: { ipcs: 20, hasPlacedCapital: true, capitalTerritory: 'X' },
+    };
+    gs.playerTechs = {
+      usa: { techTokens: 0, unlockedTechs: ['paratroopers'] },
+      ger: { techTokens: 0, unlockedTechs: [] },
+    };
+    gs.territoryState = { Home: { owner: 'usa' }, X: { owner: 'ger' } };
+    gs.units = { Home: [], X: [] };
+    gs.unitDefs = unitDefs;
+    gs._unitDefs = unitDefs;
+    gs.friendlyTerritoriesAtTurnStart = new Set(['Home']);
+    gs.turnEvents = [];
+    return gs;
+  }
+  function flaggedCount(gs, type) {
+    return (gs.units.X || []).filter((unit) => unit.owner === 'usa' && unit.type === type && unit.paradropTurn)
+      .reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0);
+  }
+  function runOrder(dropFirst) {
+    const gs = mixBoard();
+    put(gs, 'Home', 'bomber', 2, 'usa');
+    put(gs, 'Home', 'infantry', 2, 'usa');
+    put(gs, 'X', 'aaGun', 1, 'ger');
+    put(gs, 'X', 'infantry', 1, 'ger');
+    const drop = () => gs.moveUnits('Home', 'X', [
+      { type: 'bomber', quantity: 1 },
+      { type: 'infantry', quantity: 1 },
+    ], unitDefs);
+    const plain = () => {
+      gs.moveUnits('Home', 'X', [{ type: 'bomber', quantity: 1 }], unitDefs);
+      gs.moveUnits('Home', 'X', [{ type: 'infantry', quantity: 1 }], unitDefs);
+    };
+    if (dropFirst) {
+      drop();
+      plain();
+    } else {
+      plain();
+      drop();
+    }
+    return gs;
+  }
+  for (const dropFirst of [true, false]) {
+    const gs = runOrder(dropFirst);
+    check(`order ${dropFirst ? 'drop then walk' : 'walk then drop'} flags exactly one of each`,
+      flaggedCount(gs, 'bomber') === 1 && flaggedCount(gs, 'infantry') === 1
+      && qty(gs, 'X', 'bomber', 'usa') === 2 && qty(gs, 'X', 'infantry', 'usa') === 2,
+      { bombers: flaggedCount(gs, 'bomber'), infantry: flaggedCount(gs, 'infantry') });
+    const spare = runOrder(dropFirst);
+    spare.units.X.sort((a, b) => (a.paradropTurn ? 1 : 0) - (b.paradropTurn ? 1 : 0));
+    let rolls = 0;
+    spare._rollDie = () => {
+      rolls += 1;
+      return rolls === 1 ? 1 : 6;
+    };
+    spare.resolveCombat('X', unitDefs);
+    check(`losing the non-carrying bomber removes no infantry (${dropFirst ? 'drop first' : 'walk first'})`,
+      flaggedCount(spare, 'infantry') === 1 && qty(spare, 'X', 'infantry', 'usa') === 2);
+    const hit = runOrder(dropFirst);
+    hit.units.X.sort((a, b) => (a.paradropTurn ? 0 : 1) - (b.paradropTurn ? 0 : 1));
+    rolls = 0;
+    hit._rollDie = () => {
+      rolls += 1;
+      return rolls === 1 ? 1 : 6;
+    };
+    hit.resolveCombat('X', unitDefs);
+    check(`losing the carrying bomber removes one dropped infantry (${dropFirst ? 'drop first' : 'walk first'})`,
+      flaggedCount(hit, 'infantry') === 0 && qty(hit, 'X', 'infantry', 'usa') === 1);
+  }
+}
+
+console.log('=== Y-4 retreat together ===');
+{
+  const lands = [
+    { name: 'Home', isWater: false, connections: ['Battle', 'Wing'] },
+    { name: 'Wing', isWater: false, connections: ['Home', 'Battle'] },
+    { name: 'Battle', isWater: false, connections: ['Home', 'Wing', 'Nest'] },
+    { name: 'Nest', isWater: false, connections: ['Battle'] },
+  ];
+  function retreatBoard() {
+    const gs = new GameState({ risk: { factions: [] } }, lands, []);
+    quiet(gs);
+    gs.players = [
+      { id: 'usa', name: 'Bastion', isAI: false, color: '#2244aa', alliance: 'allies' },
+      { id: 'ger', name: 'Germany', isAI: false, color: '#882222', alliance: 'axis' },
+    ];
+    gs.alliancesEnabled = true;
+    gs.currentPlayerIndex = 0;
+    gs.phase = GAME_PHASES.PLAYING;
+    gs.turnPhase = TURN_PHASES.COMBAT_MOVE;
+    gs.round = 2;
+    gs.gameOptions = { techSet: 'battleSphere', landBridges: false };
+    gs.playerState = {
+      usa: { ipcs: 40, hasPlacedCapital: true, capitalTerritory: 'Home' },
+      ger: { ipcs: 20, hasPlacedCapital: true, capitalTerritory: 'Battle' },
+    };
+    gs.playerTechs = {
+      usa: { techTokens: 0, unlockedTechs: ['paratroopers'] },
+      ger: { techTokens: 0, unlockedTechs: [] },
+    };
+    gs.territoryState = {
+      Home: { owner: 'usa' },
+      Wing: { owner: 'usa' },
+      Nest: { owner: 'usa' },
+      Battle: { owner: 'ger' },
+    };
+    gs.units = { Home: [], Wing: [], Nest: [], Battle: [] };
+    gs.unitDefs = unitDefs;
+    gs._unitDefs = unitDefs;
+    gs.friendlyTerritoriesAtTurnStart = new Set(['Home', 'Wing', 'Nest']);
+    return gs;
+  }
+  const mixed = retreatBoard();
+  put(mixed, 'Nest', 'bomber', 1, 'usa');
+  put(mixed, 'Nest', 'infantry', 1, 'usa');
+  put(mixed, 'Home', 'armour', 1, 'usa');
+  put(mixed, 'Battle', 'infantry', 2, 'ger');
+  mixed.moveUnits('Nest', 'Battle', [
+    { type: 'bomber', quantity: 1 },
+    { type: 'infantry', quantity: 1 },
+  ], unitDefs);
+  mixed.moveUnits('Home', 'Battle', [{ type: 'armour', quantity: 1 }], unitDefs);
+  const mixedDests = mixed.getRetreatDestinations('Battle');
+  check('a mixed battle retreats only to where a land attacker came from',
+    mixedDests.includes('Home') && mixedDests.includes('Nest') && !mixedDests.includes('Wing'), mixedDests);
+  const refused = mixed.retreatToTerritory('Battle', 'Wing');
+  check('a non-origin retreat is refused while armour is in the battle', refused.success === false, refused.error);
+  check('the armour is still in the battle', qty(mixed, 'Battle', 'armour', 'usa') === 1);
+  const pure = retreatBoard();
+  put(pure, 'Nest', 'bomber', 1, 'usa');
+  put(pure, 'Nest', 'infantry', 1, 'usa');
+  put(pure, 'Battle', 'infantry', 1, 'ger');
+  pure.moveUnits('Nest', 'Battle', [
+    { type: 'bomber', quantity: 1 },
+    { type: 'infantry', quantity: 1 },
+  ], unitDefs);
+  const pureDests = pure.getRetreatDestinations('Battle');
+  check('a pure drop lists adjacent friendly land', pureDests.includes('Home') && pureDests.includes('Wing'), pureDests);
+  const note = (territory, state) => CombatUI.prototype._retreatChoiceNote.call({
+    gameState: state,
+    currentTerritory: territory,
+  });
+  check('the mixed note keeps the ordinary sentence',
+    note('Battle', mixed) === 'All land units go to one adjacent friendly territory an attacker came from. Aircraft stay here and land during Noncombat Move.');
+  check('the pure-drop note names Paratroopers',
+    note('Battle', pure) === 'Paratroopers can retreat to any adjacent friendly territory. Aircraft stay here and land during Noncombat Move.');
+  check('the helper matches the picker', paradropRetreatApplies(pure, 'Battle', 'usa') === true
+    && paradropRetreatApplies(mixed, 'Battle', 'usa') === false);
+  // The live client keeps the catalog on the panels, not on the game.
+  pure.unitDefs = null;
+  pure._unitDefs = null;
+  mixed.unitDefs = null;
+  mixed._unitDefs = null;
+  const barePure = pure.getRetreatDestinations('Battle');
+  const bareMixed = mixed.getRetreatDestinations('Battle');
+  check('a pure drop still lists adjacent land when the game has no unit catalog',
+    paradropRetreatApplies(pure, 'Battle', 'usa') === true && barePure.includes('Wing'), barePure);
+  check('a mixed battle still retreats to origins only when the game has no unit catalog',
+    paradropRetreatApplies(mixed, 'Battle', 'usa') === false && !bareMixed.includes('Wing'), bareMixed);
+}
+
+console.log('=== Y-1 real map ===');
+{
+  const setup = JSON.parse(readFileSync(join(root, 'data/setup.json'), 'utf8'));
+  const territories = JSON.parse(readFileSync(join(root, 'data/territories.json'), 'utf8'));
+  const continents = JSON.parse(readFileSync(join(root, 'data/continents.json'), 'utf8'));
+  const gs = new GameState(setup, territories, continents);
+  const players = setup.risk.factions.slice(0, 2).map((faction) => ({ ...faction, isAI: false }));
+  gs.initGame('risk', players, { gameOptions: { techSet: 'battleSphere', chooseTechnology: false, garrisons: false, landBridges: true } });
+  quiet(gs);
+  gs.unitDefs = unitDefs;
+  gs._unitDefs = unitDefs;
+  gs.turnPhase = TURN_PHASES.COMBAT_MOVE;
+  const player = gs.currentPlayer;
+  gs.playerTechs[player.id].unlockedTechs = ['paratroopers'];
+  const own = Object.entries(gs.territoryState)
+    .filter(([name, row]) => row?.owner === player.id && gs.territoryByName[name] && !gs.territoryByName[name].isWater)
+    .map(([name]) => name);
+  let missed = 0;
+  let extra = 0;
+  let checked = 0;
+  for (const from of own) {
+    const range = 6;
+    const clean = cleanParadropPaths(gs, from, player.id, range);
+    const expect = [];
+    for (const [name, info] of clean) {
+      if (!isHostileLand(gs, name, player.id)) continue;
+      if (!hasLegalAirLandingFrom(gs, name, range - info.distance, 'bomber', unitDefs, player.id)) continue;
+      expect.push(name);
+    }
+    const offered = new Set(sharedMoveDestinations(gs, from, { bomber: 1, infantry: 1 }, unitDefs).map((row) => row.name));
+    // The selection list also needs an infantry and a bomber present, or the
+    // destination function still answers from the tech and the map.
+    for (const name of expect) if (!offered.has(name)) missed += 1;
+    for (const name of offered) if (!expect.includes(name)) extra += 1;
+    checked += 1;
+  }
+  check('every clean hostile landing within bomber range is offered, and nothing else',
+    missed === 0 && extra === 0, { origins: checked, missed, extra });
 }
 
 if (failures) {
