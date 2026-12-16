@@ -311,8 +311,15 @@ export class MovementUI {
         this.onMoveComplete(moveInfo);
       }
     } else {
-      // Show error
-      console.warn('Move failed:', result.error);
+      const text = String(result.error || 'Move failed');
+      let note = this.el?.querySelector?.('.mp-move-error');
+      if (!note && this.el?.insertBefore && typeof document !== 'undefined') {
+        note = document.createElement('p');
+        note.className = 'mp-move-error';
+        note.setAttribute('role', 'status');
+        this.el.insertBefore(note, this.el.firstChild);
+      }
+      if (note) note.textContent = text;
     }
   }
 

@@ -3151,55 +3151,6 @@ export class GameState {
       this._notePurchasesChanged();
       this._notify();
       return { success: true };
-    } else if (unitDef.isLand && this.territoryByName[territoryName]?.isWater) {
-      // Mobilize onto a transport in a factory sea zone. Same cargo rule as movement.
-      const transportDef = unitDefs.transport;
-      if (!transportDef?.canCarry?.includes(unitType)) {
-        return { success: false, error: `Transports cannot carry ${unitType}` };
-      }
-      const resolved = resolveSeaMobilizeFactory(
-        this, territoryName, player.id, options.sourceFactory || null,
-      );
-      if (!resolved.ok) {
-        return {
-          success: false,
-          error: resolved.error || 'No factory can produce into this sea zone',
-          factories: resolved.factories,
-          ambiguous: !!resolved.ambiguous,
-        };
-      }
-      const seaLimit = this.getFactoryPlacementLimit(resolved.factory, player.id);
-      const seaUsed = factoryProductionUsed(this.mobilizationHistory, resolved.factory, player.id);
-      if (seaUsed >= seaLimit) {
-        return { success: false, error: `Factory production limit reached (${seaLimit} units per turn)` };
-      }
-      const seaUnits = this.units[territoryName] || [];
-      const transports = seaUnits.filter((unit) => unit.type === 'transport' && unit.owner === player.id);
-      const transport = transports.find((unit) => (
-        this._canLoadOnTransport(unit.cargo || [], unitType, unit.owner)
-      ));
-      if (!transport) {
-        return { success: false, error: 'No transport with capacity to hold this unit' };
-      }
-      const cost = pending.cost || unitDef.cost;
-      pending.quantity--;
-      if (pending.quantity <= 0) {
-        const idx = this.pendingPurchases.indexOf(pending);
-        this.pendingPurchases.splice(idx, 1);
-      }
-      transport.cargo = transport.cargo || [];
-      transport.cargo.push({ type: unitType, owner: player.id });
-      this.mobilizationHistory.push({
-        territory: territoryName,
-        unitType,
-        owner: player.id,
-        cost,
-        onTransport: true,
-        sourceFactory: resolved.factory,
-      });
-      this._notePurchasesChanged();
-      this._notify();
-      return { success: true, sourceFactory: resolved.factory };
     } else if (unitDef.isBuilding) {
       // Factories: placed on owned land territories without a factory
       // CRITICAL: Cannot place on territories captured this turn
@@ -3297,17 +3248,6 @@ export class GameState {
 
     if (lastPlacement.onCarrier) {
       unloadOneAirFromCarrier(this, lastPlacement.territory, lastPlacement.unitType, player.id);
-    } else if (lastPlacement.onTransport) {
-      const seaUnits = this.units[lastPlacement.territory] || [];
-      const transports = seaUnits.filter((unit) => unit.type === 'transport' && unit.owner === player.id);
-      for (const transport of transports) {
-        const cargo = transport.cargo || [];
-        const idx = cargo.findIndex((item) => item.type === lastPlacement.unitType && item.owner === player.id);
-        if (idx >= 0) {
-          cargo.splice(idx, 1);
-          break;
-        }
-      }
     } else {
       // Remove unit from territory
       const units = this.units[lastPlacement.territory] || [];

@@ -1063,7 +1063,7 @@ async function init() {
               camera.dirty = true;
               moved = true;
             } else if (!moved) {
-              console.warn('Move failed:', result.error);
+              playerPanel.showMoveError?.(result.error);
             }
           }
 

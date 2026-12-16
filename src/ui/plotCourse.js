@@ -8,7 +8,7 @@ import { seaZoneCarrierCapacity } from '../state/carrierPlacement.js';
 import { landBlitzOptions } from '../state/mechanizedInfantry.js';
 import { enemyFactoryAt } from '../state/strategicBombing.js';
 import { cascadeUndoIndexes } from '../state/moveUndo.js';
-import { statTechMoveBonus } from '../state/techStats.js';
+import { cargoSelectionFits, statTechMoveBonus, transportCargoLimits } from '../state/techStats.js';
 
 const COMBAT_MOVE = 'combat_move';
 const NON_COMBAT_MOVE = 'non_combat_move';
@@ -409,11 +409,13 @@ function unitCanStep(gameState, session, key, to, unitDefs) {
     const ships = (gameState.units?.[to] || []).filter((unit) => (
       unit?.type === 'transport' && unit.owner === id && positive(unit.quantity) > 0
     ));
-    return ships.some((ship) => (
-      typeof gameState._canLoadOnTransport === 'function'
-        ? gameState._canLoadOnTransport(ship.cargo || [], info.type, ship.owner)
-        : (ship.cargo || []).length < 2
-    ));
+    const types = [];
+    for (const unit of landUnitsOf(session, unitDefs)) {
+      const n = Math.max(0, Number(unit.quantity) || 0);
+      for (let i = 0; i < n; i += 1) types.push(unit.type);
+    }
+    if (!types.length) types.push(info.type);
+    return cargoSelectionFits(ships, types, (ownerId) => transportCargoLimits(gameState, ownerId));
   }
   const blitz = landBlitzOptions(landUnitsOf(session, unitDefs), { isCombatMove: true });
   return !!gameState.canLandUnitReach?.(from, to, 1, id, true, blitz);

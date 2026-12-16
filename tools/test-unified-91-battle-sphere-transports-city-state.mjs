@@ -46,6 +46,8 @@ const { BATTLE_SPHERE_GROUPS, battleSphereResearchIds } = await import(pathToFil
 const { researchableTechIds, resolveTechInfo } = await import(pathToFileURL(join(root, 'src/state/radioDeception.js')));
 const { factoryOutput } = await import(pathToFileURL(join(root, 'src/state/strategicBombing.js')));
 const { applyTerritoryCapture } = await import(pathToFileURL(join(root, 'src/state/combatFinalize.js')));
+const { sharedMoveDestinations } = await import(pathToFileURL(join(root, 'src/state/combatMoveEligibility.js')));
+const { cargoSelectionFits, largeTransportRefusal, transportCargoLimits } = await import(pathToFileURL(join(root, 'src/state/techStats.js')));
 const { promptCityState } = await import(pathToFileURL(join(root, 'src/ui/cityStatePrompt.js')));
 const { AIController } = await import(pathToFileURL(join(root, 'src/ai/aiController.js')));
 
@@ -221,20 +223,29 @@ console.log('=== large transports cargo ===');
 console.log('=== placement, movement, split, unload ===');
 {
   const gs = board({ techs: ['largeTransports'] });
-  gs.turnPhase = TURN_PHASES.MOBILIZE;
-  gs.pendingPurchases = [
-    { type: 'infantry', quantity: 2, owner: 'usa', cost: 3 },
-    { type: 'armour', quantity: 1, owner: 'usa', cost: 6 },
-  ];
+  gs.phase = GAME_PHASES.UNIT_PLACEMENT;
+  gs.unitsPlacedThisRound = 0;
+  gs.unitsToPlace = {
+    usa: [
+      { type: 'infantry', quantity: 4 },
+      { type: 'armour', quantity: 1 },
+    ],
+  };
   gs.units.Sea.push({ type: 'transport', quantity: 1, owner: 'usa', id: 't1', cargo: [] });
-  const a = gs.mobilizeUnit('infantry', 'Sea', unitDefs);
-  const b = gs.mobilizeUnit('armour', 'Sea', unitDefs);
-  const c = gs.mobilizeUnit('infantry', 'Sea', unitDefs);
+  const a = gs.placeInitialUnit('Sea', 'infantry', unitDefs);
+  const b = gs.placeInitialUnit('Sea', 'armour', unitDefs);
+  const c = gs.placeInitialUnit('Sea', 'infantry', unitDefs);
   const ship = gs.units.Sea.find((unit) => unit.id === 't1');
-  check('mobilize places three units on the transport', a.success && b.success && c.success && ship.cargo.length === 3, ship?.cargo);
-  gs.pendingPurchases.push({ type: 'infantry', quantity: 1, owner: 'usa', cost: 3 });
-  const fourth = gs.mobilizeUnit('infantry', 'Sea', unitDefs);
-  check('mobilize refuses a fourth unit', fourth.success === false);
+  check('setup placement puts three units on the transport', a.success && b.success && c.success && ship.cargo.length === 3, { a, b, c, cargo: ship?.cargo });
+  const fourth = gs.placeInitialUnit('Sea', 'infantry', unitDefs);
+  check('setup placement refuses a fourth unit', fourth.success === false, fourth.error);
+
+  const mob = board({ techs: ['largeTransports'] });
+  mob.turnPhase = TURN_PHASES.MOBILIZE;
+  mob.pendingPurchases = [{ type: 'infantry', quantity: 1, owner: 'usa', cost: 3 }];
+  mob.units.Sea.push({ type: 'transport', quantity: 1, owner: 'usa', id: 't1', cargo: [] });
+  const refusedMob = mob.mobilizeUnit('infantry', 'Sea', unitDefs);
+  check('mobilize does not place land units onto a transport', refusedMob.success === false, refusedMob.error);
 
   function sail(phase, types) {
     const move = board({ techs: ['largeTransports'] });
@@ -288,6 +299,75 @@ console.log('=== placement, movement, split, unload ===');
   const unloaded = drop.unloadTransport('Sea', 0, 'EnemyLand');
   const ashore = (drop.units.EnemyLand || []).reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0);
   check('amphibious unload lands all 3', loaded && unloaded.success === true && ashore === 3, { loaded, unloaded, ashore });
+}
+
+console.log('=== destination list matches the cargo set ===');
+{
+  function namesFor(techs, picked) {
+    const gs = board({ techs });
+    gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+    gs.units.Home.push({ type: 'armour', quantity: 2, owner: 'usa' });
+    gs.units.Home.push({ type: 'artillery', quantity: 1, owner: 'usa' });
+    gs.units.Home.push({ type: 'infantry', quantity: 1, owner: 'usa' });
+    gs.units.Sea.push({ type: 'transport', quantity: 1, owner: 'usa', id: 'hull', cargo: [] });
+    return sharedMoveDestinations(gs, 'Home', picked, unitDefs).map((row) => row.name);
+  }
+  const illegal = namesFor(['largeTransports'], { armour: 2, artillery: 1 });
+  const legal = namesFor(['largeTransports'], { infantry: 1, armour: 1, artillery: 1 });
+  check('two tanks and artillery are not offered a transport sea', !illegal.includes('Sea'), illegal);
+  check('infantry, tank, and artillery are offered the transport sea', legal.includes('Sea'), legal);
+  const plainIllegal = namesFor([], { armour: 1, artillery: 1 });
+  const plainLegal = namesFor([], { infantry: 1, armour: 1 });
+  check('without the tech a tank and artillery are not offered', !plainIllegal.includes('Sea'), plainIllegal);
+  check('without the tech infantry and a tank are offered', plainLegal.includes('Sea'), plainLegal);
+  const shown = board({ techs: ['largeTransports'] });
+  shown.units.Sea.push({ type: 'transport', quantity: 1, owner: 'usa', cargo: [] });
+  check('the refusal line names the three-unit rule',
+    largeTransportRefusal(shown, 'Home', { armour: 2, artillery: 1 }, unitDefs, 'Sea')
+      === 'Transports carry 3 units, and one must be infantry');
+
+  const fleet = board({ techs: ['largeTransports'] });
+  const twoHulls = [
+    { type: 'transport', owner: 'usa', quantity: 1, id: 'a', cargo: [] },
+    { type: 'transport', owner: 'usa', quantity: 1, id: 'b', cargo: [] },
+  ];
+  const six = ['infantry', 'infantry', 'infantry', 'armour', 'armour', 'armour'];
+  check('three infantry and three tanks fit two large transports',
+    cargoSelectionFits(twoHulls, six, () => transportCargoLimits(fleet, 'usa')));
+
+  const group = board({ techs: ['largeTransports'] });
+  group.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  group.territoryByName.Next = { name: 'Next', isWater: true, connections: ['Sea'], production: 0 };
+  group.territoryByName.Sea.connections = [...(group.territoryByName.Sea.connections || []), 'Next'];
+  group.units.Sea.push({
+    type: 'transport',
+    quantity: 2,
+    owner: 'usa',
+    cargo: Array.from({ length: 6 }, () => ({ type: 'infantry', owner: 'usa' })),
+  });
+  const moved = group.moveUnits('Sea', 'Next', [{ type: 'transport', quantity: 1 }], unitDefs);
+  const arrived = (group.units.Next || []).find((unit) => unit.type === 'transport');
+  check('moving one hull of a loaded group carries 3', moved.success === true && arrived?.cargo?.length === 3, {
+    error: moved.error,
+    cargo: arrived?.cargo?.length,
+  });
+}
+
+console.log('=== AI ferry loads 3 ===');
+{
+  const gs = board({ techs: ['largeTransports'], ai: true });
+  gs.turnPhase = TURN_PHASES.COMBAT_MOVE;
+  gs.units.Home.push({ type: 'infantry', quantity: 4, owner: 'usa' });
+  gs.units.Sea.push({ type: 'transport', quantity: 1, owner: 'usa', id: 'ferry', cargo: [], moved: false });
+  const ai = new AIController();
+  ai.gameState = gs;
+  ai.unitDefs = unitDefs;
+  ai.skipMode = true;
+  ai._delay = async () => {};
+  ai._logMove = () => {};
+  await ai._projectIslandNavy(gs.currentPlayer, 'combat');
+  const hull = (gs.units.Sea || []).find((unit) => unit.type === 'transport' && unit.owner === 'usa');
+  check('the AI load plan puts 3 infantry on the transport', (hull?.cargo || []).length === 3, hull?.cargo);
 }
 
 console.log('=== city state ===');

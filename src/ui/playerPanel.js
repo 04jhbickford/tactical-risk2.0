@@ -1724,6 +1724,14 @@ export class PlayerPanel {
     return this._litMoveRows || [];
   }
 
+  showMoveError(message) {
+    const text = String(message || 'Move failed').trim();
+    this.moveRefusal = text;
+    this.moveRefusalTarget = '';
+    this._moveRefusalKey = `${this.selectedTerritory?.name || ''}|${JSON.stringify(this.moveSelectedUnits || {})}`;
+    this._scheduleRender();
+  }
+
   refuseMove(toName = '') {
     const target = String(toName || '').trim();
     this.moveRefusalTarget = target;
@@ -4956,13 +4964,15 @@ export class PlayerPanel {
     // A named land that is not lit stays on the status line until the
     // selection or that destination changes. Zero legal lands still uses
     // the "no legal land in range" sentence.
-    if (totalSelected > 0 && destinations.length === 0 && !this.moveRefusalTarget) {
-      const sentence = largeTransportRefusal(
-        this.gameState,
-        this.selectedTerritory?.name,
-        this.moveSelectedUnits,
-        this.unitDefs,
-      ) || moveRefusalSentence(this.selectedTerritory?.name, this.moveSelectedUnits, this.unitDefs);
+    const cargoRefusal = largeTransportRefusal(
+      this.gameState,
+      this.selectedTerritory?.name,
+      this.moveSelectedUnits,
+      this.unitDefs,
+    );
+    if (totalSelected > 0 && !this.moveRefusalTarget && (cargoRefusal || destinations.length === 0)) {
+      const sentence = cargoRefusal
+        || moveRefusalSentence(this.selectedTerritory?.name, this.moveSelectedUnits, this.unitDefs);
       if (sentence !== this.moveRefusal) {
         this.moveRefusal = sentence;
         noteMoveRefused(this.gameState, {

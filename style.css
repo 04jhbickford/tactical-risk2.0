@@ -21359,6 +21359,10 @@ html.mobile-shell.tech-active .tech-popup {
     padding: 0 12px;
     font-size: 13px;
   }
+
+  .tr-confirm--dialog.tr-city-state .tr-confirm-btn {
+    min-height: 44px;
+  }
 }
 
 .tr-confirm--sheet {
