@@ -113,6 +113,26 @@ export function ownerLossFacts(events, { players = [] } = {}) {
       const ownerId = clean(ev.playerId);
       const round = Math.max(1, Number(ev.round) || 1);
       const turnOwnerId = clean(ev.turnOwnerId) || ownerId;
+      const phase = clean(ev.phaseName) || 'Non-Combat Movement';
+      if (ev.collapsed) {
+        const types = {};
+        for (const row of ev.units || []) {
+          const type = clean(row?.type);
+          const qty = Number(row?.quantity) || 0;
+          if (!type || qty <= 0) continue;
+          types[type] = (types[type] || 0) + qty;
+        }
+        push({
+          round,
+          turnOwnerId,
+          ownerId,
+          ownerName: playerName(players, ownerId),
+          place: '',
+          phase,
+          types,
+        });
+        continue;
+      }
       for (const row of ev.units || []) {
         const place = clean(row?.territory);
         const type = clean(row?.type);
@@ -125,7 +145,7 @@ export function ownerLossFacts(events, { players = [] } = {}) {
           ownerId: owner,
           ownerName: playerName(players, owner),
           place,
-          phase: 'Non-Combat Movement',
+          phase,
           types: { [type]: qty },
         });
       }

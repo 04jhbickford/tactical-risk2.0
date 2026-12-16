@@ -52,7 +52,7 @@ const { promptCityState } = await import(pathToFileURL(join(root, 'src/ui/citySt
 const { AIController } = await import(pathToFileURL(join(root, 'src/ai/aiController.js')));
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
-const STAMP = 'V2.81.57-unified.93';
+const STAMP = 'V2.81.57-unified.94';
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -135,9 +135,9 @@ console.log('=== stamp and groups ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.93', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.94', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .93', [
+  check('index.html pins .94', [
     `name="tr-game-version" content="${STAMP}"`,
     `window.__TR_GAME_VERSION = '${STAMP}'`,
     `var LOCKED = '${STAMP}'`,

@@ -2,6 +2,14 @@
 
 ---
 
+## 12.16.26 — Carrier-purchase Non-Combat landing
+
+Stamp `V2.81.57-unified.94`. Schema stays 12. All versions. If the player bought at least one carrier this turn, Non-Combat Move lets that player's fighters and tactical bombers end in a sea zone where they can still place a carrier, even when no carrier is there yet or the one there is short of space. They stay loose. A fighter or tactical bomber that ends Non-Combat Move in that sea zone is not destroyed yet. The end-of-Non-Combat warning still lists those planes and adds "Air units not placed on a carrier at the end of the turn will be destroyed." A carrier placed in that same sea zone during Mobilize picks them up, up to the carrier's existing capacity. Tactical bombers fill before fighters. The same type keeps the earlier stack. A carrier placed in another sea zone does not help. Planes still without space at the end of the turn are destroyed, one loss line each, or one count when more than 8 places are involved. Bombers are never eligible. A sea zone that is not a legal carrier placement, and a turn with no carrier purchase, keep the previous destruction. The synced mark is `carrierWait` on the waiting stack. A plane that boards keeps that mark until the end of the turn, so undo puts that plane back and does not remove it when a purchased fighter is undone. The mark is cleared at the end of the turn. A reload between Non-Combat and Mobilize keeps the planes. Old saves have no mark and load unchanged.
+
+Report 1582808083191701736. Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-94-carrier-wait.mjs`.
+
 ## 12.16.26 — Per-plane AA, Partisans, City State capture, NCM Paratroopers
 
 Stamp `V2.81.57-unified.93`. Schema stays 12. Four Battle Sphere corrections from Rob.
