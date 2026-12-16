@@ -1701,12 +1701,13 @@ export class TerritoryRenderer {
       ctx.fillText(t.name, cx, nameY);
 
       // Show IPC value below name when zoomed in
-      if (zoom > 0.6 && t.production > 0) {
+      const ipcLabel = this.gameState?.getEffectiveIpc?.(t.name) ?? (t.production || 0);
+      if (zoom > 0.6 && ipcLabel > 0) {
         const smallSize = fontSize * 0.75;
         ctx.font = `${smallSize}px 'Segoe UI', sans-serif`;
-        ctx.strokeText(`${t.production} IPC`, cx, nameY + fontSize + 2);
+        ctx.strokeText(`${ipcLabel} IPC`, cx, nameY + fontSize + 2);
         ctx.fillStyle = '#ffd700';
-        ctx.fillText(`${t.production} IPC`, cx, nameY + fontSize + 2);
+        ctx.fillText(`${ipcLabel} IPC`, cx, nameY + fontSize + 2);
         ctx.font = `bold ${fontSize}px 'Segoe UI', sans-serif`;
       }
     }

@@ -197,7 +197,8 @@ export class RulesPanel {
               <li><strong>Tanks:</strong> Can "blitz" through empty enemy territories during combat movement.</li>
               <li data-rules-mechanized hidden><strong>Mechanized infantry:</strong> Must stop when it enters an enemy territory. With a tank, during combat movement, it can enter an empty enemy territory, capture it, and continue. The next territory can be friendly, hostile, or the one it left. An antiaircraft gun or factory in the first territory stops the move.</li>
               <li><strong>Air Movement:</strong> Air units can fly over any terrain within their movement range.</li>
-              <li data-rules-paratroopers hidden><strong>Paratroopers:</strong> Each bomber drops one infantry in the first hostile territory it enters and cannot strategic-bomb that turn. The infantry may retreat to any adjacent friendly land territory.</li>
+              <li data-rules-paratroopers hidden><strong>Paratroopers:</strong> Each bomber drops one infantry in the first hostile territory it enters and cannot strategic-bomb that turn. In non-combat the same bomber can carry one infantry to a friendly land territory if neither moved in combat. The infantry may retreat to any adjacent friendly land territory.</li>
+              <li data-rules-partisans hidden><strong>Partisans:</strong> At the end of your turn, each land territory you hold with only 0, 1, or 2 infantry gains 1 infantry, up to 3.</li>
               <li><strong>Land Bridges:</strong> Some territories are connected across water (e.g., straits).</li>
             </ul>
           </section>
@@ -258,7 +259,7 @@ export class RulesPanel {
     });
     const choose = choosesTechnology(this.gameState?.gameOptions);
     const sphere = battleSphereEnabled(this.gameState?.gameOptions);
-    this.el?.querySelectorAll('[data-rules-paratroopers]').forEach((el) => {
+    this.el?.querySelectorAll('[data-rules-paratroopers], [data-rules-partisans]').forEach((el) => {
       el.hidden = !sphere;
     });
     const techExtra = [

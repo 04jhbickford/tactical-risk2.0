@@ -311,8 +311,8 @@ console.log('=== battle sphere ===');
     JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
   check('Naval is Super Submarines, Advanced Naval Range, Expanded Carriers, and Large Transports',
     JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
-  check('Land is Advanced Artillery and Mobile Artillery',
-    JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery']));
+  check('Land is Advanced Artillery, Mobile Artillery, and Partisans',
+    JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery', 'partisans']));
   check('Economy is Industrial Technology, War Bonds, Increased Production, City State, Convoy Blockades, and Industrial Espionage',
     JSON.stringify(byId.economy) === JSON.stringify([
       'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
@@ -322,7 +322,7 @@ console.log('=== battle sphere ===');
     JSON.stringify(live) === JSON.stringify([
       'longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers',
       'superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports',
-      'advancedArtillery', 'mobileArtillery',
+      'advancedArtillery', 'mobileArtillery', 'partisans',
       'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
     ]));
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');

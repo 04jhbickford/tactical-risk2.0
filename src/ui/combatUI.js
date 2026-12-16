@@ -29,7 +29,7 @@ import {
 import { dequeueResolvedCombatHeads, applyTerritoryCapture } from '../state/combatFinalize.js';
 import { persistableUnit } from '../state/persistState.js';
 import { isRaidMission } from '../state/strategicBombing.js';
-import { aaShotTargets, cheapestAaCasualties } from '../state/aaFire.js';
+import { aaPlaneShots, applyAaRolls } from '../state/aaFire.js';
 import { paradropBomberCount, paradropRetreatApplies, removeParadropInfantry } from '../state/paratroopers.js';
 import { emitGameEvent, getGameEventLog } from '../multiplayer/gameEventLog.js';
 import { flushDiceBuffer } from '../stats/diceTracker.js';
@@ -947,15 +947,15 @@ export class CombatUI {
       return def && def.isAir;
     });
 
-    const targets = aaShotTargets(attackingAir, this.unitDefs);
+    const shots = aaPlaneShots(attackingAir, this.unitDefs);
 
-    // One die per aircraft, bound to that aircraft. Classic AA hits on 1.
-    // Wasserfall hits on 2 or less.
+    // One die per aircraft, bound to that aircraft. A hit kills that
+    // aircraft. Classic AA hits on 1. Wasserfall hits on 2 or less.
     const rolls = [];
     let hits = 0;
     const aaSeat = (this.combatState.defenders || []).find((u) => u.type === 'aaGun')?.owner || null;
     const need = defendingAaNeed(this.gameState, this.combatState.defenders);
-    for (let i = 0; i < targets.length; i++) {
+    for (const shot of shots) {
       const roll = this._rollD6({
         context: 'aa',
         side: 'defender',
@@ -964,24 +964,21 @@ export class CombatUI {
         playerSeat: aaSeat,
       });
       const hit = roll <= need;
-      rolls.push({ roll, hit });
-      if (hit) hits++;
+      rolls.push({ roll, hit, planeId: shot.id, type: shot.type });
+      if (hit) hits += 1;
     }
 
-    this.combatState.aaResults = { rolls, hits, need };
+    const beforeBombers = paradropBomberCount(attackers);
+    const losses = applyAaRolls(shots, rolls, this.unitDefs);
+    const cargo = removeParadropInfantry(attackers, beforeBombers - paradropBomberCount(attackers));
+    if (cargo > 0) losses.infantry = (losses.infantry || 0) + cargo;
+
+    this.combatState.aaResults = { rolls, hits, need, losses };
     this.combatState.aaFired = true;
-
-    // Hits are a count. Cheapest aircraft are preselected. The attacker
-    // can change them before Confirm. Nothing is removed until then.
-    if (hits > 0) {
-      this.combatState.pendingAACasualties = hits;
-      this.combatState.selectedAACasualties = cheapestAaCasualties(attackingAir, hits, this.unitDefs);
-      this.combatState.aaHitsAlreadyApplied = false;
-      this.combatState.phase = 'selectAACasualties';
-    } else {
-      this.combatState.selectedAACasualties = {};
-      this.combatState.phase = AA_RESULT_PHASE;
-    }
+    this.combatState.selectedAACasualties = losses;
+    this.combatState.pendingAACasualties = 0;
+    this.combatState.aaHitsAlreadyApplied = true;
+    this.combatState.phase = AA_RESULT_PHASE;
 
     this.gameState?.recordCombatTelemetry?.({
       kind: 'aa',
@@ -994,7 +991,9 @@ export class CombatUI {
       wiped: countLivingUnits(this.combatState.attackers) <= 0,
     });
 
-    if (hits <= 0) this._logAAFireResults();
+    if (hits > 0) this._applyAACasualties({ proceed: false });
+    else this._logAAFireResults();
+    this.combatState.phase = AA_RESULT_PHASE;
     this._render();
     flushDiceBuffer(this.gameState);
   }
@@ -2704,6 +2703,8 @@ export class CombatUI {
           this._confirmAAResults();
           await new Promise(r => setTimeout(r, 150));
         }
+        // An in-progress battle saved on .89 can still be in this phase.
+        // A new roll never enters it. Confirm applies the saved selection.
         if (this.combatState.phase === 'selectAACasualties') {
           this._applyAACasualties();
           await new Promise(r => setTimeout(r, 150));

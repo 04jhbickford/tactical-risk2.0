@@ -8,7 +8,13 @@ import { seaZoneCarrierCapacity } from '../state/carrierPlacement.js';
 import { landBlitzOptions } from '../state/mechanizedInfantry.js';
 import { enemyFactoryAt } from '../state/strategicBombing.js';
 import { cascadeUndoIndexes } from '../state/moveUndo.js';
-import { listParadropDestinations, playerHasParatroopers, pureParadropSelection } from '../state/paratroopers.js';
+import {
+  listNcmParadropDestinations,
+  listParadropDestinations,
+  ncmCarryReady,
+  playerHasParatroopers,
+  pureParadropSelection,
+} from '../state/paratroopers.js';
 import { cargoSelectionFits, statTechMoveBonus, transportCargoLimits } from '../state/techStats.js';
 
 const COMBAT_MOVE = 'combat_move';
@@ -430,14 +436,19 @@ function movingUnits(session) {
 }
 
 function paradropPlotRows(gameState, session, unitDefs) {
-  if (gameState?.turnPhase !== COMBAT_MOVE) return null;
+  const combat = gameState?.turnPhase === COMBAT_MOVE;
+  const ncm = gameState?.turnPhase === NON_COMBAT_MOVE;
+  if (!combat && !ncm) return null;
   const id = playerIdOf(gameState);
   if (!playerHasParatroopers(gameState, id)) return null;
   const counts = pureParadropSelection(movingUnits(session));
   if (!counts) return null;
   if (counts.infantry > counts.bombers) return [];
   const from = plotCurrentName(session);
-  return listParadropDestinations(gameState, from, id, unitDefs);
+  if (ncm && !ncmCarryReady(gameState, from, id, counts)) return [];
+  return combat
+    ? listParadropDestinations(gameState, from, id, unitDefs)
+    : listNcmParadropDestinations(gameState, from, id, unitDefs);
 }
 
 export function plotNextNames(gameState, session, unitDefs) {
@@ -567,10 +578,11 @@ function airPlanRows(gameState, session, unitDefs) {
 export function plotDestinationRows(gameState, session, unitDefs) {
   const dropRows = paradropPlotRows(gameState, session, unitDefs);
   if (dropRows) {
+    const combat = gameState?.turnPhase === COMBAT_MOVE;
     return dropRows.map((row) => ({
       name: row.name,
       distance: row.distance,
-      isEnemy: true,
+      isEnemy: combat,
       path: (row.path || []).slice(1),
     }));
   }

@@ -1,9 +1,11 @@
-// Battle Sphere Paratroopers. One bomber carries one infantry during
-// Combat Move and must drop it in the first hostile land territory.
+// Battle Sphere Paratroopers. One bomber carries one infantry.
+// Combat Move drops it in the first hostile land territory.
+// Non-Combat Move carries it to a friendly land territory when neither
+// unit moved in Combat Move, and the path does not enter hostile land.
 // The only extra field on the synced doc is paradropTurn, on the
-// carrying bomber and the dropped infantry, cleared at turn end.
+// carrying bomber and the carried infantry, cleared at turn end.
 
-import { hasLegalAirLandingFrom } from './airLanding.js';
+import { hasLegalAirLandingFrom, wasFriendlyAtTurnStart } from './airLanding.js';
 import { battleSphereEnabled } from './battleSphere.js';
 import { playerHasTech } from './techStats.js';
 
@@ -13,7 +15,7 @@ export const PARADROP_FLAG = 'paradropTurn';
 export const BATTLE_SPHERE_PARATROOPERS_TECH = Object.freeze({
   [PARATROOPERS]: Object.freeze({
     name: 'Paratroopers',
-    description: 'Each bomber drops one infantry in the first hostile territory and cannot raid that turn',
+    description: 'Each bomber carries one infantry into the first hostile territory, or to a friendly territory in non-combat if neither has moved',
   }),
 });
 
@@ -114,6 +116,55 @@ export function cleanParadropPaths(gameState, from, playerId, range) {
   return best;
 }
 
+// Non-combat carry. Hostile land is recorded and not crossed. Sea,
+// friendly land, and unowned land are crossed. The destination list is
+// friendly land the bomber may end on.
+export function cleanNcmCarryPaths(gameState, from, playerId, range) {
+  const limit = Math.max(0, Math.floor(Number(range) || 0));
+  const best = new Map();
+  if (!gameState || !from || limit <= 0) return best;
+  const visited = new Set([from]);
+  const queue = [{ name: from, distance: 0, path: [from] }];
+  while (queue.length) {
+    const { name, distance, path } = queue.shift();
+    if (distance >= limit) continue;
+    if (name !== from && isHostileLand(gameState, name, playerId)) continue;
+    const nexts = typeof gameState.getConnections === 'function'
+      ? gameState.getConnections(name)
+      : (gameState.territoryByName?.[name]?.connections || []);
+    for (const next of nexts || []) {
+      if (!next || visited.has(next)) continue;
+      const zone = gameState.territoryByName?.[next];
+      if (zone?.impassable) continue;
+      visited.add(next);
+      const stepPath = path.concat(next);
+      const stepDistance = distance + 1;
+      best.set(next, { distance: stepDistance, path: stepPath });
+      if (isHostileLand(gameState, next, playerId)) continue;
+      queue.push({ name: next, distance: stepDistance, path: stepPath });
+    }
+  }
+  return best;
+}
+
+export function listNcmParadropDestinations(gameState, from, playerId, unitDefs) {
+  const range = bomberRange(gameState, playerId, unitDefs);
+  const paths = cleanNcmCarryPaths(gameState, from, playerId, range);
+  const out = [];
+  for (const [name, info] of paths) {
+    if (!isFriendlyLand(gameState, name, playerId)) continue;
+    if (!wasFriendlyAtTurnStart(gameState, name, playerId)) continue;
+    out.push({
+      name,
+      distance: info.distance,
+      path: info.path.slice(),
+      via: 'paradrop',
+    });
+  }
+  out.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
+  return out;
+}
+
 export function listParadropDestinations(gameState, from, playerId, unitDefs) {
   const range = bomberRange(gameState, playerId, unitDefs);
   const paths = cleanParadropPaths(gameState, from, playerId, range);
@@ -166,36 +217,46 @@ export function paradropRetreatApplies(gameState, territory, playerId) {
   return land > 0 && land === dropped;
 }
 
-function unmovedInfantry(gameState, from, playerId) {
+function stackMovedThisTurn(gameState, from, stack) {
+  if (!stack) return true;
+  if (stack.moved || stack.paradropTurn) return true;
+  if ((Number(stack.movementUsed) || 0) > 0) return true;
+  if (stack.type !== 'bomber') return false;
+  const zone = gameState?.territoryByName?.[from];
+  const friendly = zone && !zone.isWater && wasFriendlyAtTurnStart(gameState, from, stack.owner);
+  if (friendly) return false;
+  const spent = Number(gameState?.airUnitOrigins?.[from]?.bomber?.distance) || 0;
+  return spent > 0 && spent < 999;
+}
+
+function carryStacks(gameState, from, playerId, type) {
   let unmoved = 0;
   let moved = 0;
   for (const stack of gameState?.units?.[from] || []) {
-    if (stack?.type !== 'infantry' || stack.owner !== playerId || stack.id) continue;
+    if (stack?.type !== type || stack.owner !== playerId || stack.id) continue;
     const n = Math.max(0, Math.floor(Number(stack.quantity) || 0));
-    if (stack.moved) moved += n;
+    if (n <= 0) continue;
+    if (stackMovedThisTurn(gameState, from, stack)) moved += n;
     else unmoved += n;
   }
   return { unmoved, moved };
 }
 
+function unmovedInfantry(gameState, from, playerId) {
+  return carryStacks(gameState, from, playerId, 'infantry');
+}
+
+export function ncmCarryReady(gameState, from, playerId, counts) {
+  if (!counts) return false;
+  const infantry = carryStacks(gameState, from, playerId, 'infantry');
+  const bombers = carryStacks(gameState, from, playerId, 'bomber');
+  return infantry.unmoved >= counts.infantry && bombers.unmoved >= counts.bombers;
+}
+
 // none: not a paradrop attempt, so the caller keeps the normal move.
 // refuse: it is an attempt and the whole move is illegal.
 // drop: bomber and infantry both go to the first hostile land territory.
-export function classifyParadropMove({
-  gameState,
-  playerId,
-  isCombatMove = false,
-  units = [],
-  from = '',
-  to = '',
-  unitDefs = {},
-} = {}) {
-  if (!isCombatMove || !playerHasParatroopers(gameState, playerId)) return { kind: 'none' };
-  const counts = pureParadropSelection(units);
-  if (!counts) return { kind: 'none' };
-  if (counts.infantry > counts.bombers) {
-    return { kind: 'refuse', error: 'A bomber carries one infantry' };
-  }
+function classifyCombatParadrop({ gameState, playerId, from, to, unitDefs, counts }) {
   const have = unmovedInfantry(gameState, from, playerId);
   if (have.unmoved < counts.infantry) {
     if (have.moved > 0) return { kind: 'refuse', error: 'Infantry has already moved' };
@@ -217,6 +278,60 @@ export function classifyParadropMove({
     distance: dest.distance,
     path: dest.path,
   };
+}
+
+function classifyNcmParadrop({ gameState, playerId, from, to, unitDefs, counts }) {
+  const infantry = carryStacks(gameState, from, playerId, 'infantry');
+  if (infantry.unmoved < counts.infantry) {
+    if (infantry.moved > 0) return { kind: 'refuse', error: 'Infantry has already moved' };
+    return { kind: 'refuse', error: 'Infantry must start with the bomber' };
+  }
+  const bombers = carryStacks(gameState, from, playerId, 'bomber');
+  if (bombers.unmoved < counts.bombers) {
+    if (bombers.moved > 0) return { kind: 'refuse', error: 'Bomber has already moved' };
+    return { kind: 'refuse', error: 'Bomber must start with the infantry' };
+  }
+  const zone = gameState?.territoryByName?.[to];
+  if (!zone || zone.isWater || isHostileLand(gameState, to, playerId) || !isFriendlyLand(gameState, to, playerId)) {
+    return { kind: 'refuse', error: 'Paratroopers land only in a friendly territory' };
+  }
+  const dest = listNcmParadropDestinations(gameState, from, playerId, unitDefs)
+    .find((row) => row.name === to);
+  if (!dest) {
+    return { kind: 'refuse', error: 'Paratroopers cannot cross hostile land' };
+  }
+  return {
+    kind: 'drop',
+    bombers: counts.bombers,
+    infantry: counts.infantry,
+    distance: dest.distance,
+    path: dest.path,
+  };
+}
+
+// none: not a paradrop attempt, so the caller keeps the normal move.
+// refuse: it is an attempt and the whole move is illegal.
+// drop: bomber and infantry both go to the destination.
+export function classifyParadropMove({
+  gameState,
+  playerId,
+  isCombatMove = false,
+  isNonCombatMove = false,
+  units = [],
+  from = '',
+  to = '',
+  unitDefs = {},
+} = {}) {
+  if ((!isCombatMove && !isNonCombatMove) || !playerHasParatroopers(gameState, playerId)) {
+    return { kind: 'none' };
+  }
+  const counts = pureParadropSelection(units);
+  if (!counts) return { kind: 'none' };
+  if (counts.infantry > counts.bombers) {
+    return { kind: 'refuse', error: 'A bomber carries one infantry' };
+  }
+  const args = { gameState, playerId, from, to, unitDefs, counts };
+  return isCombatMove ? classifyCombatParadrop(args) : classifyNcmParadrop(args);
 }
 
 export function clearParadropForTurnEnd(units) {

@@ -33,7 +33,7 @@ export const BATTLE_SPHERE_GROUPS = Object.freeze([
     techIds: Object.freeze([
       'advancedArtillery', // Advanced Artillery
       'mobileArtillery', // Mobile Artillery
-      // 'partisans', // Partisans
+      'partisans', // Partisans
     ]),
   }),
   Object.freeze({
