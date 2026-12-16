@@ -146,6 +146,7 @@ import {
   destroyIllegalAir,
   embarkWaitingAir,
   ncmAirWarningCopy,
+  ncmPurchasedCarrierLanding,
   previewNcmAirDestruction as previewNcmAir,
   restoreWaitingAir,
 } from './ncmAirCheck.js';
@@ -4355,6 +4356,7 @@ export class GameState {
     // For air units, check if destination is within movement range
     // Also check if landing on carrier is allowed during non-combat
     let landingOnCarrier = false;
+    let deferCarrierLanding = false;
     const hasLongRangeAircraft = this.hasTech(player.id, 'longRangeAircraft');
     for (const airUnit of airUnits) {
       const unitDef = unitDefs[airUnit.type];
@@ -4463,7 +4465,13 @@ export class GameState {
             availableCapacity += Math.max(0, capacity - currentAircraft.length);
           }
           if (availableCapacity >= airUnit.quantity) {
-            landingOnCarrier = true;
+            if (!deferCarrierLanding) landingOnCarrier = true;
+          } else if (isNonCombatMove && ncmPurchasedCarrierLanding(
+            this, toTerritory, airUnit.type, unitDefs, player.id,
+          )) {
+            // Bought a carrier this turn. End here loose. Mobilize loads them.
+            landingOnCarrier = false;
+            deferCarrierLanding = true;
           } else {
             return { success: false, error: 'Not enough carrier capacity for aircraft' };
           }

@@ -17,7 +17,7 @@
 
 import { formatUnitName } from '../utils/unitNames.js';
 import { formatLogLossLine } from './ownerLosses.js';
-import { isAirUnitType, wasFriendlyAtTurnStart } from './airLanding.js';
+import { isAirUnitType, registerPurchasedCarrierLanding, wasFriendlyAtTurnStart } from './airLanding.js';
 import {
   carrierCapacity,
   carrierOpenSlots,
@@ -29,28 +29,6 @@ import { factoryProductionUsed, resolveSeaMobilizeFactory } from './mobilizeSour
 
 export const CARRIER_WAIT_NOTE = 'Air units not placed on a carrier at the end of the turn will be destroyed.';
 export const CARRIER_WAIT_LOG_COLLAPSE = 8;
-
-export function carrierAllowsAirType(unitDefs, type) {
-  const list = unitDefs?.carrier?.canCarry;
-  if (Array.isArray(list)) return list.includes(type);
-  return type === 'fighter' || type === 'tacticalBomber';
-}
-
-function craftOwner(craft, carrier) {
-  return craft?.owner || carrier?.owner || null;
-}
-
-function note(rows, territory, type, quantity, owner, extra) {
-  const qty = Math.max(0, Number(quantity) || 0);
-  if (!territory || !type || qty <= 0) return;
-  const existing = rows.find((row) => row.territory === territory && row.type === type && row.owner === owner);
-  if (existing) {
-    existing.quantity += qty;
-    if (extra?.carrierWait) existing.carrierWait = true;
-  } else {
-    rows.push({ territory, type, quantity: qty, owner, ...(extra || {}) });
-  }
-}
 
 export function carrierPurchasedThisTurn(gameState, playerId) {
   if (!gameState || !playerId) return false;
@@ -83,6 +61,41 @@ export function seaZoneCanReceivePurchasedCarrier(gameState, seaZone, playerId) 
   if (!factories.length) return false;
   if (!resolved.ok && !resolved.ambiguous) return false;
   return factories.some((name) => placementRoom(gameState, name, playerId) > 0);
+}
+
+// Non-Combat only. This player's fighter or tactical bomber may end here
+// with no hull yet. Another player's purchase does not count.
+export function ncmPurchasedCarrierLanding(gameState, seaZone, unitType, unitDefs, playerId) {
+  if (!gameState || gameState.turnPhase !== 'non_combat_move') return false;
+  if (unitType !== 'fighter' && unitType !== 'tacticalBomber') return false;
+  const list = unitDefs?.carrier?.canCarry;
+  if (Array.isArray(list) && !list.includes(unitType)) return false;
+  if (!carrierPurchasedThisTurn(gameState, playerId)) return false;
+  return seaZoneCanReceivePurchasedCarrier(gameState, seaZone, playerId);
+}
+
+registerPurchasedCarrierLanding(ncmPurchasedCarrierLanding);
+
+export function carrierAllowsAirType(unitDefs, type) {
+  const list = unitDefs?.carrier?.canCarry;
+  if (Array.isArray(list)) return list.includes(type);
+  return type === 'fighter' || type === 'tacticalBomber';
+}
+
+function craftOwner(craft, carrier) {
+  return craft?.owner || carrier?.owner || null;
+}
+
+function note(rows, territory, type, quantity, owner, extra) {
+  const qty = Math.max(0, Number(quantity) || 0);
+  if (!territory || !type || qty <= 0) return;
+  const existing = rows.find((row) => row.territory === territory && row.type === type && row.owner === owner);
+  if (existing) {
+    existing.quantity += qty;
+    if (extra?.carrierWait) existing.carrierWait = true;
+  } else {
+    rows.push({ territory, type, quantity: qty, owner, ...(extra || {}) });
+  }
 }
 
 function canWaitForPurchasedCarrier(unitDefs, unit) {

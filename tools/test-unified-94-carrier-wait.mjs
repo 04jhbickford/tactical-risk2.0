@@ -474,6 +474,98 @@ console.log('=== AI ===');
     crashed?.stack || `${gs.phase} ${gs.turnPhase} steps=${steps}`);
 }
 
+console.log('=== move into the sea ===');
+{
+  const fly = makeGs();
+  buyCarrier(fly);
+  fly.units['East US'].push({ type: 'fighter', quantity: 1, owner: 'usa' });
+  const moved = fly.moveUnits('East US', 'East US Sea Zone', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  check('NCM move into the empty factory sea zone is accepted',
+    moved.success === true && loose(fly, 'East US Sea Zone', 'fighter') === 1, moved);
+  fly.nextPhase();
+  check('that fighter is marked and still there in Mobilize',
+    fly.turnPhase === TURN_PHASES.MOBILIZE
+    && loose(fly, 'East US Sea Zone', 'fighter') === 1
+    && (fly.units['East US Sea Zone'] || []).some((unit) => unit.type === 'fighter' && unit.carrierWait));
+  fly.mobilizeUnit('carrier', 'East US Sea Zone', unitDefs);
+  fly.nextPhase();
+  check('the fighter that flew there survives on the placed carrier',
+    aboard(fly, 'East US Sea Zone', 'fighter') === 1
+    && mobilizeLoss(fly).length === 0);
+
+  const tac = makeGs();
+  buyCarrier(tac);
+  tac.gameOptions = { tacticalBombers: true };
+  tac.units['East US'].push({ type: 'tacticalBomber', quantity: 1, owner: 'usa' });
+  const tacMove = tac.moveUnits('East US', 'East US Sea Zone', [{ type: 'tacticalBomber', quantity: 1 }], unitDefs);
+  check('a tactical bomber can make the same Non-Combat move',
+    tacMove.success === true && loose(tac, 'East US Sea Zone', 'tacticalBomber') === 1, tacMove);
+
+  const partial = makeGs();
+  buyCarrier(partial);
+  partial.units['East US'].push({ type: 'fighter', quantity: 3, owner: 'usa' });
+  partial.units['East US Sea Zone'] = [{
+    type: 'carrier', quantity: 1, owner: 'usa', id: 'old', aircraft: [{ type: 'fighter', owner: 'usa' }],
+  }];
+  const three = partial.moveUnits('East US', 'East US Sea Zone', [{ type: 'fighter', quantity: 3 }], unitDefs);
+  check('three fighters may enter a sea zone whose carrier has one free slot',
+    three.success === true
+    && loose(partial, 'East US', 'fighter') === 1
+    && loose(partial, 'East US Sea Zone', 'fighter') === 3, three);
+
+  const bare = makeGs();
+  bare.units['East US'].push({ type: 'fighter', quantity: 1, owner: 'usa' });
+  const noBuy = bare.moveUnits('East US', 'East US Sea Zone', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  check('no carrier bought: the sea move is still refused',
+    noBuy.success === false && noBuy.error === 'Not enough carrier capacity for aircraft', noBuy);
+
+  const far = makeGs();
+  buyCarrier(far);
+  far.territories.push({ name: 'Inland', isWater: false, connections: ['Far Sea'] });
+  far.territoryByName.Inland = far.territories[far.territories.length - 1];
+  far.territories.push({ name: 'Far Sea', isWater: true, connections: ['Inland'] });
+  far.territoryByName['Far Sea'] = far.territories[far.territories.length - 1];
+  far.territoryState.Inland = { owner: 'usa' };
+  far.units.Inland = [{ type: 'fighter', quantity: 1, owner: 'usa' }];
+  const farMove = far.moveUnits('Inland', 'Far Sea', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  check('a sea zone that is not next to the factory still refuses the move',
+    farMove.success === false && farMove.error === 'Not enough carrier capacity for aircraft', farMove);
+
+  const bomb = makeGs();
+  buyCarrier(bomb);
+  bomb.units['East US'].push({ type: 'bomber', quantity: 1, owner: 'usa' });
+  const bombMove = bomb.moveUnits('East US', 'East US Sea Zone', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('a bomber is still refused',
+    bombMove.success === false && bombMove.error === 'Aircraft cannot land on water without a carrier', bombMove);
+
+  const combat = makeGs();
+  buyCarrier(combat);
+  combat.turnPhase = TURN_PHASES.COMBAT_MOVE;
+  combat.units['East US'].push({ type: 'fighter', quantity: 1, owner: 'usa' });
+  const combatMove = combat.moveUnits('East US', 'East US Sea Zone', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  check('Combat Move into an empty sea zone is still refused',
+    combatMove.success === false && combatMove.error === 'Not enough carrier capacity for aircraft', combatMove);
+
+  const full = makeGs();
+  buyCarrier(full);
+  full.factoryDamage = { 'East US': 20 };
+  full.units['East US'].push({ type: 'fighter', quantity: 1, owner: 'usa' });
+  full.units['East US Sea Zone'] = [{ type: 'fighter', quantity: 1, owner: 'usa', id: 'stuck' }];
+  const fullMove = full.moveUnits('East US', 'East US Sea Zone', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  full.nextPhase();
+  check('a factory with no production left does not qualify its sea zone',
+    fullMove.success === false
+    && fullMove.error === 'Not enough carrier capacity for aircraft'
+    && loose(full, 'East US Sea Zone', 'fighter') === 0, fullMove);
+
+  const other = makeGs();
+  other.pendingPurchases = [{ type: 'carrier', quantity: 1, owner: 'ger', cost: 14 }];
+  other.units['East US'].push({ type: 'fighter', quantity: 1, owner: 'usa' });
+  const otherMove = other.moveUnits('East US', 'East US Sea Zone', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  check('another player\'s pending carrier does not open the move',
+    otherMove.success === false && otherMove.error === 'Not enough carrier capacity for aircraft', otherMove);
+}
+
 if (failures) {
   console.error(`\n${failures} failed`);
   process.exit(1);

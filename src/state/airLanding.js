@@ -1,5 +1,11 @@
 import { carrierCapacity, individualizeCarrier, seaZoneCarrierCapacity } from './carrierPlacement.js';
 
+// Filled by ncmAirCheck after both modules load. Avoids an import cycle.
+let purchasedCarrierLanding = () => false;
+export function registerPurchasedCarrierLanding(fn) {
+  purchasedCarrierLanding = typeof fn === 'function' ? fn : () => false;
+}
+
 // Post-combat air landing plan + board apply.
 // Selections must live on GameState (not only the combat overlay) so a
 // Confirm, a phase advance, or a multiplayer reload still lands the aircraft.
@@ -460,7 +466,10 @@ export function hasLegalAirLandingFrom(gameState, origin, remaining, unitType, u
   const left = Number(remaining);
   if (!Number.isFinite(left) || left < 0) return false;
   const here = gameState.territoryByName?.[origin];
-  if (here?.isWater && carrierRoom(gameState, origin, playerId, unitType, unitDefs)) return true;
+  if (here?.isWater && (
+    carrierRoom(gameState, origin, playerId, unitType, unitDefs)
+    || purchasedCarrierLanding(gameState, origin, unitType, unitDefs, playerId)
+  )) return true;
   if (!here?.isWater && wasFriendlyAtTurnStart(gameState, origin, playerId)) return true;
   if (left <= 0 || typeof gameState.getReachableTerritoriesForAir !== 'function') return false;
   const reachable = gameState.getReachableTerritoriesForAir(origin, left, playerId, false);
@@ -468,7 +477,8 @@ export function hasLegalAirLandingFrom(gameState, origin, remaining, unitType, u
     if ((info?.distance || 0) > left) continue;
     const dest = gameState.territoryByName?.[name];
     if (dest?.isWater) {
-      if (carrierRoom(gameState, name, playerId, unitType, unitDefs)) return true;
+      if (carrierRoom(gameState, name, playerId, unitType, unitDefs)
+        || purchasedCarrierLanding(gameState, name, unitType, unitDefs, playerId)) return true;
     } else if (wasFriendlyAtTurnStart(gameState, name, playerId)) {
       return true;
     }
