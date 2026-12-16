@@ -21324,6 +21324,17 @@ html.mobile-shell.tech-active .tech-popup {
   outline-offset: 2px;
 }
 
+.tr-espionage-targets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tr-espionage-targets .tr-espionage-target {
+  width: 100%;
+  text-align: left;
+}
+
 @media (min-width: 1024px) {
   .tr-confirm--dialog .tr-confirm-panel {
     width: min(360px, 100%);

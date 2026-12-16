@@ -313,13 +313,17 @@ console.log('=== battle sphere ===');
     JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers']));
   check('Land is Advanced Artillery and Mobile Artillery',
     JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery']));
-  check('Economy is Industrial Technology', JSON.stringify(byId.economy) === JSON.stringify(['industrialTech']));
+  check('Economy is Industrial Technology, War Bonds, Increased Production, Convoy Blockades, and Industrial Espionage',
+    JSON.stringify(byId.economy) === JSON.stringify([
+      'industrialTech', 'warBonds', 'increasedProduction', 'convoyBlockades', 'industrialEspionage',
+    ]));
   const live = battleSphereResearchIds();
   check('researchable techs are the live Battle Sphere groups',
     JSON.stringify(live) === JSON.stringify([
       'longRangeAircraft', 'jets', 'heavyBombers', 'radar',
       'superSubs', 'advancedNavalRange', 'expandedCarriers',
-      'advancedArtillery', 'mobileArtillery', 'industrialTech',
+      'advancedArtillery', 'mobileArtillery',
+      'industrialTech', 'warBonds', 'increasedProduction', 'convoyBlockades', 'industrialEspionage',
     ]));
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
   const later = [

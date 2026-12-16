@@ -5,6 +5,7 @@
 // is a factory that places 20 with 17 damage, which places 3.
 // Cap is twice that output. Old saves omit factoryDamage and read as 0.
 
+import { increasedProductionBonus } from './economyTechs.js';
 import { factoryProductionLimit } from './mobilizeSource.js';
 
 export const STRATEGIC_BOMBER = 'bomber';
@@ -61,7 +62,8 @@ export function factoryOutput(gameState, territoryName, ownerId) {
   const capital = ownerId
     ? (gameState?.playerState?.[ownerId]?.capitalTerritory || null)
     : null;
-  return factoryProductionLimit(territoryName, capital, gameState?.gameOptions);
+  const base = factoryProductionLimit(territoryName, capital, gameState?.gameOptions);
+  return base + increasedProductionBonus(gameState, ownerId);
 }
 
 export function maxFactoryDamage(output) {

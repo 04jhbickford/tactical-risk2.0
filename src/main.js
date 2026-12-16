@@ -92,6 +92,7 @@ import { GameState, GAME_PHASES, TURN_PHASES, shouldShowPurchase } from './state
 import { clickEndsHumanTurn, shouldResumeLocalDesktopSave } from './state/localDesktopResume.js';
 import { ncmAirWarningCopy, shouldPromptNcmAirWarning } from './state/ncmAirCheck.js';
 import { confirmNcmAirWarning } from './ui/ncmAirWarning.js';
+import { promptEspionage } from './ui/espionagePrompt.js';
 import { presentFlyoverAa } from './ui/aaMoveWarning.js';
 import { moveUnitsWithRaidPrompt, presentStrategicRaid } from './ui/raidPrompt.js';
 import { syncPushPhaseLabel } from './state/placementPass.js';
@@ -1132,6 +1133,16 @@ async function init() {
             }
           }
         }
+        if (gameState.currentPlayer?.isAI !== true
+          && clickEndsHumanTurn(gameState)
+          && gameState.needsEspionageChoice?.()) {
+          const targetId = await promptEspionage(gameState);
+          if (!targetId) {
+            camera.dirty = true;
+            break;
+          }
+          gameState.armEspionageChoice(targetId);
+        }
         const prevPlayer = gameState.currentPlayer;
         const prevRound = gameState.round;
         const endingHumanTurn = gameState.isMultiplayer
@@ -1403,6 +1414,9 @@ async function init() {
       // Initialize game state
       gameState = new GameState(setup, territories, continents);
       gameState.isMultiplayer = true;
+      gameState.onEconomyLog = (message) => {
+        actionLog.log('tech', { message });
+      };
 
     // Create sync manager
     syncManager = createSyncManager(gameId, gameState);
@@ -2762,6 +2776,9 @@ async function init() {
     // Initialize game state for local game
     gameState = new GameState(setup, territories, continents);
     gameState.isMultiplayer = false;
+    gameState.onEconomyLog = (message) => {
+      actionLog.log('tech', { message });
+    };
 
     // Check if loading from save
     if (options.loadFromSave) {

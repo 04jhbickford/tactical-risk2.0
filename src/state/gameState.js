@@ -202,6 +202,18 @@ import {
   sumDice,
   undamagedPlacement,
 } from './strategicBombing.js';
+import {
+  CONVOY_BLOCKADES,
+  INDUSTRIAL_ESPIONAGE,
+  WAR_BONDS,
+  convoyBlockadeIpc,
+  convoyLogLine,
+  espionageLogLine,
+  espionageTargets,
+  increasedProductionBonus,
+  pickEspionageTarget,
+  warBondsLogLine,
+} from './economyTechs.js';
 
 export const GAME_PHASES = {
   LOBBY: 'lobby',
@@ -571,9 +583,15 @@ function matchLogLines(events, actorId, players) {
   const flyover = flyoverAaLogLines(events, players).map((row) => row.line);
   const chrono = chronologicalCasualtyLines(events, players).map((row) => row.line);
   const body = [...flyover, ...chrono];
-  if (!body.length) return ping;
-  const tail = ping.filter((line) => /Lost/.test(line) || /lost to/.test(line));
-  return [...body, ...(tail.length ? tail : ['-No territories lost'])];
+  let lines = ping;
+  if (body.length) {
+    const tail = ping.filter((line) => /Lost/.test(line) || /lost to/.test(line));
+    lines = [...body, ...(tail.length ? tail : ['-No territories lost'])];
+  }
+  const economy = (events || [])
+    .filter((ev) => ev && ev.undone !== true && ev.type === 'economy' && ev.message)
+    .map((ev) => String(ev.message));
+  return economy.length ? lines.concat(economy) : lines;
 }
 
 export class GameState {
@@ -1486,14 +1504,14 @@ export class GameState {
   // Returns null if no factory present
   getFactoryCapacity(territoryName) {
     const units = this.units[territoryName] || [];
-    const hasFactory = units.some(u => u.type === 'factory');
-    if (!hasFactory) return null;
+    const factory = units.find(u => u.type === 'factory');
+    if (!factory) return null;
 
-    if (this.isCapital(territoryName)) {
-      return factoryProductionLimit(territoryName, territoryName, this.gameOptions);
-    }
-
-    return factoryProductionLimit(territoryName, null, this.gameOptions);
+    const base = this.isCapital(territoryName)
+      ? factoryProductionLimit(territoryName, territoryName, this.gameOptions)
+      : factoryProductionLimit(territoryName, null, this.gameOptions);
+    const owner = factory.owner || this.getOwner(territoryName);
+    return base + increasedProductionBonus(this, owner);
   }
 
   getCapital(playerId) {
@@ -2836,8 +2854,9 @@ export class GameState {
     const capacity = this.getMobilizationCapacity(player.id);
     const currentPurchases = this.getPendingPurchaseCount(player.id);
     if (currentPurchases >= capacity) {
-      const capitalLimit = factoryProductionLimit('capital', 'capital', this.gameOptions);
-      const factoryLimit = factoryProductionLimit('factory', null, this.gameOptions);
+      const bonus = increasedProductionBonus(this, player.id);
+      const capitalLimit = factoryProductionLimit('capital', 'capital', this.gameOptions) + bonus;
+      const factoryLimit = factoryProductionLimit('factory', null, this.gameOptions) + bonus;
       return { success: false, error: `Mobilization capacity reached (${capacity} units max - capital: ${capitalLimit}, factories: ${factoryLimit} each)` };
     }
 
@@ -3889,6 +3908,10 @@ export class GameState {
             console.warn('Cannot advance: must place all purchased units first');
             return; // Don't advance, stay in mobilize phase
           }
+        }
+        if (!this._resolveEspionageBeforeTurnEnd()) {
+          console.warn('Cannot end the turn until an opponent is chosen');
+          return;
         }
         landLooseAirIfLeavingAirPhase();
         // Income was paid at the start of this turn. Do not pay it again.
@@ -7202,7 +7225,9 @@ export class GameState {
     this._collectIncome({ owners: this.incomeHoldingsSnapshot.owners });
   }
 
-  // Collect income from territories
+  // Collect income from territories, then War Bonds and Convoy Blockades.
+  // The dice are rolled here, once, and the IPC total is what gets saved.
+  // lastIncomeRound blocks a second payout, including a reload.
   _collectIncome({ owners = null } = {}) {
     const player = this.currentPlayer;
     if (!player) return;
@@ -7213,17 +7238,139 @@ export class GameState {
     // Repair damaged battleships when income is paid.
     this._repairPlayerBattleships(player.id);
 
-    const income = this.incomePayout(player.id, owners ? { owners } : {}).amount;
-    if (income > 0 && this.playerState[player.id]) {
-      const ipcBefore = ipcMapFromState(this);
-      this.playerState[player.id].ipcs += income;
+    const payout = this.incomePayout(player.id, owners ? { owners } : {});
+    let gained = payout.capitalLost ? 0 : (Number(payout.amount) || 0);
+    const lines = [];
+    if (!payout.capitalLost) {
+      if (this.hasTech(player.id, WAR_BONDS)) {
+        const bonus = (Number(this._rollDie('warBonds')) || 0) + (Number(this._rollDie('warBonds')) || 0);
+        const amount = Math.max(0, Math.floor(bonus));
+        gained += amount;
+        lines.push({ kind: WAR_BONDS, message: warBondsLogLine(amount) });
+      }
+      if (this.hasTech(player.id, CONVOY_BLOCKADES)) {
+        const bonus = convoyBlockadeIpc(this, player.id);
+        if (bonus > 0) {
+          gained += bonus;
+          lines.push({ kind: CONVOY_BLOCKADES, message: convoyLogLine(bonus) });
+        }
+      }
+    }
+    const ipcBefore = ipcMapFromState(this);
+    if (gained > 0 && this.playerState[player.id]) {
+      this.playerState[player.id].ipcs += gained;
+    }
+    this.lastIncomeRound[player.id] = round;
+    for (const line of lines) this._noteEconomy(player.id, line.kind, line.message);
+    if (gained > 0) {
       this._emitLedger('ui', {
         playerId: player.id,
         ipcBefore,
-        payload: { action: 'collectIncome', ipcDelta: income },
+        payload: { action: 'collectIncome', ipcDelta: gained },
       });
     }
-    this.lastIncomeRound[player.id] = round;
+  }
+
+  _economyMarked(playerId, kind) {
+    const round = Number(this.round) || 1;
+    return (this.turnEvents || []).some((ev) => (
+      ev
+      && ev.type === 'economy'
+      && ev.kind === kind
+      && ev.playerId === playerId
+      && Number(ev.round) === round
+      && ev.undone !== true
+    ));
+  }
+
+  _noteEconomy(playerId, kind, message, extra = {}) {
+    if (!this.turnEvents) this.turnEvents = [];
+    const row = {
+      type: 'economy',
+      kind,
+      playerId,
+      round: Number(this.round) || 1,
+      turnOwnerId: this.currentPlayer?.id || playerId,
+      timestamp: Date.now(),
+      message: String(message ?? ''),
+    };
+    if (extra.targetId) row.targetId = String(extra.targetId);
+    if (Number.isFinite(extra.lost)) row.lost = extra.lost;
+    this.turnEvents.push(row);
+    try { this._rebuildMatchLog(); } catch { /* the log must not block the payout */ }
+    try { this.onEconomyLog?.(row.message); } catch { /* the panel may be absent */ }
+  }
+
+  // Living non-allied opponents. Empty means the tech does nothing this turn.
+  espionageTargetRows() {
+    const player = this.currentPlayer;
+    if (!player) return [];
+    return espionageTargets(this, player.id).map((target) => ({
+      id: target.id,
+      name: String(target.name || target.id),
+      ipcs: Math.max(0, Math.floor(Number(this.playerState?.[target.id]?.ipcs) || 0)),
+    }));
+  }
+
+  needsEspionageChoice() {
+    const player = this.currentPlayer;
+    if (!player || player.isAI) return false;
+    if (this.phase !== GAME_PHASES.PLAYING) return false;
+    if (!this.hasTech(player.id, INDUSTRIAL_ESPIONAGE)) return false;
+    if (this._economyMarked(player.id, 'espionage')) return false;
+    return espionageTargets(this, player.id).length > 0;
+  }
+
+  // A human choice, held in memory until the turn actually ends.
+  // A reload before that roll has not rolled yet.
+  armEspionageChoice(targetId) {
+    const id = String(targetId || '');
+    const ok = espionageTargets(this, this.currentPlayer?.id).some((player) => player.id === id);
+    this._espionageChoice = ok ? id : null;
+    return !!this._espionageChoice;
+  }
+
+  // False means a human still has to pick. The turn does not end.
+  // The AI picks here and never opens the picker.
+  _resolveEspionageBeforeTurnEnd() {
+    const player = this.currentPlayer;
+    if (!player || !this.hasTech(player.id, INDUSTRIAL_ESPIONAGE)) return true;
+    if (this._economyMarked(player.id, 'espionage')) return true;
+    const targets = espionageTargets(this, player.id);
+    if (!targets.length) return true;
+    if (player.isAI) {
+      const pick = pickEspionageTarget(this, player.id, targets);
+      if (!pick) return true;
+      this._applyEspionage(player, pick);
+      return true;
+    }
+    const chosen = targets.find((row) => row.id === this._espionageChoice);
+    if (!chosen) return false;
+    this._espionageChoice = null;
+    this._applyEspionage(player, chosen);
+    return true;
+  }
+
+  _applyEspionage(actor, target) {
+    if (!actor || !target || !this.playerState?.[target.id]) return;
+    if (this._economyMarked(actor.id, 'espionage')) return;
+    const rolled = (Number(this._rollDie('espionage')) || 0) + (Number(this._rollDie('espionage')) || 0);
+    const state = this.playerState[target.id];
+    const before = Math.max(0, Math.floor(Number(state.ipcs) || 0));
+    const lost = Math.min(before, Math.max(0, Math.floor(rolled)));
+    const ipcBefore = ipcMapFromState(this);
+    state.ipcs = before - lost;
+    this._noteEconomy(
+      actor.id,
+      'espionage',
+      espionageLogLine(actor.name || actor.id, lost),
+      { targetId: target.id, lost },
+    );
+    this._emitLedger('ui', {
+      playerId: actor.id,
+      ipcBefore,
+      payload: { action: 'espionage', targetId: target.id, ipcDelta: -lost },
+    });
   }
 
   // A moved air stack with no movementUsed is a finished normal flight.
@@ -7805,7 +7952,7 @@ export class GameState {
     const groups = new Map();
     for (const ev of this.turnEvents || []) {
       if (!ev || ev.undone === true) continue;
-      if (ev.type !== 'combat' && ev.type !== 'territory_captured' && ev.type !== 'aa_flyover') continue;
+      if (ev.type !== 'combat' && ev.type !== 'territory_captured' && ev.type !== 'aa_flyover' && ev.type !== 'economy') continue;
       const round = Number(ev.round) || 1;
       const playerId = ev.turnOwnerId || ev.attackerId || ev.playerId || ev.toPlayer || '';
       if (!playerId) continue;

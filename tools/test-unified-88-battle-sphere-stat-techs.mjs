@@ -157,12 +157,13 @@ console.log('=== stamp and groups ===');
     JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers']));
   check('Land is Advanced Artillery and Mobile Artillery',
     JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery']));
-  check('Economy is unchanged',
-    JSON.stringify(byId.economy) === JSON.stringify(['industrialTech']));
+  check('Economy is Industrial Technology plus the four economy techs',
+    JSON.stringify(byId.economy) === JSON.stringify([
+      'industrialTech', 'warBonds', 'increasedProduction', 'convoyBlockades', 'industrialEspionage',
+    ]));
   const live = battleSphereResearchIds();
   check('later slots stay out of the research list', [
-    'paratroopers', 'cruiserTransports', 'largeTransports', 'partisans',
-    'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
+    'paratroopers', 'cruiserTransports', 'largeTransports', 'partisans', 'cityState',
   ].every((id) => !live.includes(id)));
   const sphereIds = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'battleSphere' });
   check('Battle Sphere research includes the four new techs',
