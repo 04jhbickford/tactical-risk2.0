@@ -6,7 +6,7 @@
 
 Stamp `V2.81.57-unified.93`. Schema stays 12. Four Battle Sphere corrections from Rob.
 
-AA, every tech set: each AA die is rolled against one specific aircraft, in board order, and a hit kills that aircraft. Battles and Always On AA flyovers both work this way. The number of dice is unchanged (one per aircraft, no per-gun cap). There is no casualty chooser and the AI does not pick the cheapest. The popup still lists what AA killed. The log still uses one line per loss. A carrying bomber destroyed by AA still loses its infantry.
+AA, every tech set: each AA die is rolled against one specific aircraft, in board order, and a hit kills that aircraft. Battles and Always On AA flyovers both work this way. A flyover hit removes the plane that die was rolled against, from the territory that plane ended in, even when another plane of the same type crossed the same gun. The number of dice is unchanged (one per aircraft, no per-gun cap). There is no casualty chooser and the AI does not pick the cheapest. The popup still lists what AA killed. The log still uses one line per loss. A carrying bomber destroyed by AA still loses its infantry.
 
 Partisans, Battle Sphere Land group: at the end of the owner's turn, each land territory they hold with only 0, 1, or 2 of their infantry gains 1 infantry, up to 3. A factory, an AA gun, or any other non-infantry unit blocks. A garrison does not. The log line is `Partisans: Bastion +1 infantry in Ukraine`, or one collapsed line when more than 8 territories qualify. The infantry on the board are the synced result. A `turnEvents` row of type `partisans` stops a reload or another client from spawning them again. No new field is written. Cruiser Transports stays commented.
 

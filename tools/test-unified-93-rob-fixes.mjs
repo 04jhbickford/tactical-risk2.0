@@ -211,6 +211,124 @@ console.log('=== AA per plane ===');
     summary);
 }
 
+console.log('=== flyover hits the plane that ended in that territory ===');
+{
+  const LAND = [
+    { name: 'H1', isWater: false, connections: ['G'] },
+    { name: 'H2', isWater: false, connections: ['G'] },
+    { name: 'H3', isWater: false, connections: ['G'] },
+    { name: 'G', isWater: false, connections: ['H1', 'H2', 'H3', 'D1', 'D2', 'D3'] },
+    { name: 'D1', isWater: false, connections: ['G'] },
+    { name: 'D2', isWater: false, connections: ['G'] },
+    { name: 'D3', isWater: false, connections: ['G'] },
+  ];
+  function crossBoard() {
+    const board = new GameState({ risk: { factions: [] } }, LAND, []);
+    quiet(board);
+    board.players = [
+      { id: 'usa', name: 'Bastion', isAI: false },
+      { id: 'ger', name: 'Germany', isAI: true },
+    ];
+    board.currentPlayerIndex = 0;
+    board.phase = GAME_PHASES.PLAYING;
+    board.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+    board.round = 2;
+    board.gameOptions = { alwaysOnAA: true };
+    board.playerState = {
+      usa: { ipcs: 20, capitalTerritory: 'H1', hasPlacedCapital: true },
+      ger: { ipcs: 20, capitalTerritory: 'G', hasPlacedCapital: true },
+    };
+    board.playerTechs = { usa: { unlockedTechs: [] }, ger: { unlockedTechs: [] } };
+    board.territoryState = {};
+    board.units = {};
+    for (const row of LAND) {
+      const owner = row.name === 'G' ? 'ger' : 'usa';
+      board.territoryState[row.name] = { owner };
+      board.units[row.name] = [];
+    }
+    board.units.G = [{ type: 'aaGun', quantity: 1, owner: 'ger' }];
+    board.friendlyTerritoriesAtTurnStart = new Set(['H1', 'H2', 'H3', 'D1', 'D2', 'D3']);
+    board.unitDefs = unitDefs;
+    return board;
+  }
+  function cross(faces, starts) {
+    const board = crossBoard();
+    for (const [name, type] of starts) {
+      board.units[name].push({ type, quantity: 1, owner: 'usa' });
+    }
+    let i = 0;
+    board._rollDie = () => faces[i++] ?? 6;
+    const moves = starts.map(([from, type], index) => ({
+      from,
+      to: `D${index + 1}`,
+      units: [{ type, quantity: 1 }],
+    }));
+    for (const move of moves) {
+      const result = board.moveUnits(move.from, move.to, move.units, unitDefs);
+      if (!result?.success) return { success: false, error: result?.error, board };
+    }
+    const summary = board.commitFlyoverAa(null, unitDefs);
+    return { success: true, summary, board };
+  }
+  const second = cross([6, 1], [['H1', 'fighter'], ['H2', 'fighter']]);
+  check('a miss then a hit kills the second fighter in its own territory',
+    second.success === true
+    && qty(second.board, 'D1', 'fighter', 'usa') === 1
+    && qty(second.board, 'D2', 'fighter', 'usa') === 0,
+    second.error || second.summary);
+  const first = cross([1, 6], [['H1', 'fighter'], ['H2', 'fighter']]);
+  check('a hit then a miss kills the first fighter in its own territory',
+    first.success === true
+    && qty(first.board, 'D1', 'fighter', 'usa') === 0
+    && qty(first.board, 'D2', 'fighter', 'usa') === 1,
+    first.error || first.summary);
+  const mixed = cross(
+    [6, 6, 1],
+    [['H1', 'fighter'], ['H2', 'bomber'], ['H3', 'fighter']],
+  );
+  check('only the third plane dies, and it is the fighter that ended at D3',
+    mixed.success === true
+    && qty(mixed.board, 'D1', 'fighter', 'usa') === 1
+    && qty(mixed.board, 'D2', 'bomber', 'usa') === 1
+    && qty(mixed.board, 'D3', 'fighter', 'usa') === 0,
+    mixed.error || mixed.summary);
+
+  const legacy = crossBoard();
+  legacy.units.H1 = [{ type: 'fighter', quantity: 1, owner: 'usa' }];
+  legacy._rollDie = () => 1;
+  const legacyMove = legacy.moveUnits('H1', 'D1', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  legacy.prepareFlyoverAa(unitDefs);
+  const raw = legacy.toJSON();
+  raw.turnEvents = (raw.turnEvents || []).filter((ev) => ev.type !== 'partisans');
+  for (const stacks of Object.values(raw.units || {})) {
+    for (const unit of stacks || []) delete unit.paradropTurn;
+  }
+  for (const shot of raw.pendingFlyoverAa || []) {
+    shot.rolls = (shot.rolls || []).map((row) => ({ roll: row.roll, hit: !!row.hit }));
+  }
+  const bare = new GameState({ risk: { factions: [] } }, LAND, []);
+  let threw = null;
+  try {
+    bare.loadFromJSON(raw);
+    bare.players = legacy.players;
+    bare.unitDefs = unitDefs;
+    quiet(bare);
+    bare.nextPhase();
+  } catch (err) {
+    threw = err;
+  }
+  const savedRolls = (raw.pendingFlyoverAa || []).flatMap((shot) => shot.rolls || []);
+  check('an old flyover save loads and the queued hit resolves',
+    legacyMove.success === true
+    && !threw
+    && savedRolls.length > 0
+    && savedRolls.every((row) => row.planeId == null)
+    && !(raw.turnEvents || []).some((ev) => ev.type === 'partisans')
+    && bare.turnPhase !== TURN_PHASES.NON_COMBAT_MOVE
+    && qty(bare, 'D1', 'fighter', 'usa') === 0,
+    threw?.stack || `${bare.turnPhase} D1=${qty(bare, 'D1', 'fighter', 'usa')}`);
+}
+
 console.log('=== Partisans ===');
 {
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
@@ -285,9 +403,16 @@ console.log('=== Partisans ===');
   gs.units.Ally = [{ type: 'infantry', quantity: 1, owner: 'uk' }];
   gs.units.Other = [];
   const beforeEmpty = qty(gs, 'Empty', 'infantry', 'usa');
+  const beforeOther = qty(gs, 'Other', 'infantry', 'ger');
+  const beforeAlly = qty(gs, 'Ally', 'infantry', 'uk');
   gs.turnPhase = TURN_PHASES.MOBILIZE;
   gs.nextPhase();
-  check('without the tech nothing spawns', qty(gs, 'Empty', 'infantry', 'usa') === beforeEmpty && qty(gs, 'One', 'infantry', 'usa') === 1);
+  check('another player\'s Partisans does nothing on your turn',
+    qty(gs, 'Empty', 'infantry', 'usa') === beforeEmpty
+    && qty(gs, 'One', 'infantry', 'usa') === 1
+    && qty(gs, 'Other', 'infantry', 'ger') === beforeOther
+    && qty(gs, 'Ally', 'infantry', 'uk') === beforeAlly
+    && !(gs.turnEvents || []).some((ev) => ev.type === 'partisans'));
   gs.playerTechs.usa.unlockedTechs = ['partisans'];
   gs.currentPlayerIndex = 0;
   gs.turnPhase = TURN_PHASES.MOBILIZE;
@@ -319,12 +444,6 @@ console.log('=== Partisans ===');
   loaded.nextPhase();
   check('a reload does not spawn again',
     qty(loaded, 'Empty', 'infantry', 'usa') === emptyAfter && qty(loaded, 'Two', 'infantry', 'usa') === 3);
-  check('another player tech does not fill your land', qty(gs, 'Other', 'infantry', 'ger') >= 0);
-  const bare = new GameState({ risk: { factions: [] } }, LAND, []);
-  const old = gs.toJSON();
-  delete old.playerTechs;
-  bare.loadFromJSON(old);
-  check('an old save loads', bare.phase === GAME_PHASES.PLAYING || bare.players.length >= 0);
 
   const setup = JSON.parse(readFileSync(join(root, 'data/setup.json'), 'utf8'));
   const map = JSON.parse(readFileSync(join(root, 'data/territories.json'), 'utf8'));

@@ -2703,6 +2703,8 @@ export class CombatUI {
           this._confirmAAResults();
           await new Promise(r => setTimeout(r, 150));
         }
+        // An in-progress battle saved on .89 can still be in this phase.
+        // A new roll never enters it. Confirm applies the saved selection.
         if (this.combatState.phase === 'selectAACasualties') {
           this._applyAACasualties();
           await new Promise(r => setTimeout(r, 150));
