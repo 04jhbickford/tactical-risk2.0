@@ -211,6 +211,15 @@ import {
   undamagedPlacement,
 } from './strategicBombing.js';
 import {
+  adjacentFriendlyLand,
+  classifyParadropMove,
+  clearParadropForTurnEnd,
+  paradropBomberCount,
+  paradropLogLine,
+  removeParadropInfantry,
+  stampParadropStacks,
+} from './paratroopers.js';
+import {
   CITY_STATE,
   CONVOY_BLOCKADES,
   INDUSTRIAL_ESPIONAGE,
@@ -3708,6 +3717,7 @@ export class GameState {
     }
     respawnOriginalGarrison(this, this.currentPlayer?.id);
     clearRaidedForTurnEnd(this.units);
+    clearParadropForTurnEnd(this.units);
 
     // Advance to the next player still in the game
     let advanceGuard = 0;
@@ -4083,7 +4093,7 @@ export class GameState {
     // (Bombadere factory raids). Every other AI move stays a normal attack
     // and never sees the prompt.
     const raidChoice = player.isAI ? options.raid === true : options.raid;
-    const raid = raidChoice === true && enemyFactoryAt(this, toTerritory, player.id);
+    let raid = raidChoice === true && enemyFactoryAt(this, toTerritory, player.id);
     if (raidPromptApplies({
       gameState: this,
       player,
@@ -4099,6 +4109,18 @@ export class GameState {
         error: 'Choose normal attack or strategic bombing raid',
       };
     }
+    const drop = classifyParadropMove({
+      gameState: this,
+      playerId: player.id,
+      isCombatMove,
+      units: unitsToMove,
+      from: fromTerritory,
+      to: toTerritory,
+      unitDefs,
+    });
+    if (drop.kind === 'refuse') return { success: false, error: drop.error };
+    const carrying = drop.kind === 'drop';
+    if (carrying) raid = false;
 
     // Non-combat move rules
     if (isNonCombatMove) {
@@ -4177,6 +4199,8 @@ export class GameState {
     for (const landUnit of landUnits) {
       const unitDef = unitDefs[landUnit.type];
       if (!unitDef) continue;
+      // The infantry flies with the bomber. It does not spend its own move.
+      if (carrying && landUnit.type === 'infantry') continue;
 
       const movementRange = this.landMovementRemaining(fromTerritory, landUnit.type, player.id, unitDef);
       if (landUnitTracksMovement(landUnit.type, unitDef) && movementRange <= 0) {
@@ -4333,7 +4357,8 @@ export class GameState {
       // do not conquer it and must not end the move sitting on it.
       // A strategic bomber sent on a raid may still enter a factory-only territory.
       const bombingThis = raid && airUnit.type === 'bomber' && enemyFactoryAt(this, toTerritory, player.id);
-      if (isCombatMove && !toT?.isWater && !airCombatMoveMayOccupy(this, toTerritory, player.id) && !bombingThis) {
+      if (isCombatMove && !toT?.isWater && !airCombatMoveMayOccupy(this, toTerritory, player.id) && !bombingThis
+        && !(carrying && airUnit.type === 'bomber')) {
         return { success: false, error: 'Aircraft cannot attack or occupy an empty territory' };
       }
       if (isCombatMove && !hasLegalAirLandingFrom(
@@ -4903,6 +4928,12 @@ export class GameState {
       this.units[toTerritory] = toUnits;
     }
 
+    if (carrying) {
+      const arrived = this.units[toTerritory] || [];
+      stampParadropStacks(arrived, player.id, 'bomber', drop.bombers);
+      stampParadropStacks(arrived, player.id, 'infantry', drop.infantry);
+    }
+
     // Check if we captured an empty enemy territory (land only, not water)
     // Per A&A rules: Only LAND units can capture territory - air units cannot hold ground
     let captured = false;
@@ -5078,6 +5109,24 @@ export class GameState {
       }
     }
 
+    const paradropLines = [];
+    if (carrying) {
+      if (!this.turnEvents) this.turnEvents = [];
+      for (let i = 0; i < drop.infantry; i += 1) {
+        const message = paradropLogLine(player.name, toTerritory);
+        paradropLines.push(message);
+        this.turnEvents.push({
+          type: 'paradrop',
+          playerId: player.id,
+          round: this.round,
+          turnOwnerId: player.id,
+          timestamp: Date.now(),
+          territory: toTerritory,
+          message,
+        });
+      }
+    }
+
     this._notify();
     const isAttack = isCombatMove && (isEnemy || hostileSea) && !captured;
     this._emitLedger(isAttack ? 'attack' : 'move', {
@@ -5102,6 +5151,7 @@ export class GameState {
       cardAwarded,
       isAttack,
       blitzedCaptures: blitzedCaptures.length > 0 ? blitzedCaptures : undefined,
+      ...(paradropLines.length ? { paradropLines } : {}),
     };
   }
 
@@ -5740,7 +5790,19 @@ export class GameState {
 
     const battleWater = !!this.territoryByName[combatTerritory]?.isWater;
     if (!battleWater) {
-      return this._landRetreatDestinations(player, combatTerritory, movesToRetreat);
+      const origins = this._landRetreatDestinations(player, combatTerritory, movesToRetreat);
+      const dropped = (this.units[combatTerritory] || []).some((unit) => (
+        unit?.owner === player.id
+        && unit.type === 'infantry'
+        && unit.paradropTurn
+        && (Number(unit.quantity) || 0) > 0
+      ));
+      if (!dropped) return origins;
+      const extra = [];
+      for (const name of adjacentFriendlyLand(this, combatTerritory, player.id)) {
+        if (!origins.includes(name)) extra.push(name);
+      }
+      return origins.concat(extra);
     }
 
     return this._seaRetreatDestinations(player, combatTerritory, movesToRetreat);
@@ -5975,8 +6037,17 @@ export class GameState {
     };
 
     const destWater = !!this.territoryByName[destination]?.isWater;
+    const battleWater = !!this.territoryByName[combatTerritory]?.isWater;
+    const retreatMoves = (this.moveHistory || []).filter((move) => (
+      move?.to === combatTerritory && move?.player === player.id
+    ));
+    const origins = battleWater
+      ? []
+      : this._landRetreatDestinations(player, combatTerritory, retreatMoves);
+    const onlyDropped = !battleWater && !origins.includes(destination);
     for (const unit of unitsToRetreat) {
       if (isAirUnitType(unit.type, unitDefs)) continue;
+      if (onlyDropped && !(unit.type === 'infantry' && unit.paradropTurn)) continue;
       // Sea units stay in the sea zone when the chosen origin is land.
       if (isSeaUnitType(unit.type, unitDefs) !== destWater) continue;
       deliver(unit);
@@ -5989,9 +6060,16 @@ export class GameState {
     // Clean up empty units
     this.units[combatTerritory] = combatUnits.filter(u => (Number(u.quantity) || 0) > 0);
     this.units[destination] = destUnits;
+    const landLeft = (this.units[combatTerritory] || []).some((unit) => (
+      unit?.owner === player.id
+      && unit.type !== 'factory'
+      && !isAirUnitType(unit.type, unitDefs)
+      && (Number(unit.quantity) || 0) > 0
+    ));
     // The opening AA shot is once per battle. Leaving the round count set
     // made the next battle in this territory skip AA.
-    this._endBattle(combatTerritory);
+    // A paradrop retreat that leaves other land attackers does not end their fight.
+    if (!onlyDropped || !landLeft) this._endBattle(combatTerritory);
 
     this._notify();
     this._emitLedger('retreat', {
@@ -6363,7 +6441,10 @@ export class GameState {
       rolls.push({ roll, hit });
       if (hit) hits += 1;
     }
+    const beforeBombers = paradropBomberCount(attackers);
     const losses = applyAaRolls(targets, rolls, unitDefs);
+    const cargo = removeParadropInfantry(attackers, beforeBombers - paradropBomberCount(attackers));
+    if (cargo > 0) losses.infantry = (losses.infantry || 0) + cargo;
     return { need, rolls, hits, losses };
   }
 

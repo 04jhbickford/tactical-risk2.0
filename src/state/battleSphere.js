@@ -13,7 +13,7 @@ export const BATTLE_SPHERE_GROUPS = Object.freeze([
       'jets',
       'heavyBombers',
       'radar',
-      // 'paratroopers', // Paratroopers
+      'paratroopers', // Paratroopers
     ]),
   }),
   Object.freeze({

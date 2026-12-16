@@ -151,8 +151,8 @@ console.log('=== stamp and groups ===');
   check('no .87 pin remains in index or version',
     !html.includes('unified.87') && !versionFile.includes('unified.87'));
   const byId = Object.fromEntries(BATTLE_SPHERE_GROUPS.map((group) => [group.id, group.techIds.slice()]));
-  check('Air is unchanged',
-    JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar']));
+  check('Air lists Paratroopers',
+    JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
   check('Naval is Super Subs, Advanced Naval Range, Expanded Carriers, and Large Transports',
     JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
   check('Land is Advanced Artillery and Mobile Artillery',
@@ -162,9 +162,9 @@ console.log('=== stamp and groups ===');
       'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
     ]));
   const live = battleSphereResearchIds();
-  check('later slots stay out of the research list', [
-    'paratroopers', 'cruiserTransports', 'partisans',
-  ].every((id) => !live.includes(id)));
+  check('Paratroopers is live and Cruiser Transports and Partisans stay out',
+    live.includes('paratroopers')
+    && ['cruiserTransports', 'partisans'].every((id) => !live.includes(id)));
   const sphereIds = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'battleSphere' });
   check('Battle Sphere research includes the four new techs',
     FOUR.every((id) => sphereIds.includes(id)) && sphereIds.length === live.length);

@@ -52,7 +52,7 @@ const { promptCityState } = await import(pathToFileURL(join(root, 'src/ui/citySt
 const { AIController } = await import(pathToFileURL(join(root, 'src/ai/aiController.js')));
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
-const STAMP = 'V2.81.57-unified.91';
+const STAMP = 'V2.81.57-unified.92';
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -135,9 +135,9 @@ console.log('=== stamp and groups ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.91', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.92', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .91', [
+  check('index.html pins .92', [
     `name="tr-game-version" content="${STAMP}"`,
     `window.__TR_GAME_VERSION = '${STAMP}'`,
     `var LOCKED = '${STAMP}'`,
@@ -145,8 +145,10 @@ console.log('=== stamp and groups ===');
     `src/main.js?v=${STAMP}`,
   ].every((pin) => html.includes(pin)));
   check('no .90 pin remains', !html.includes('unified.90') && !versionFile.includes("GAME_VERSION = 'V2.81.57-unified.90'"));
+  check('no .91 pin remains', !html.includes('unified.91') && !versionFile.includes('unified.91'));
   const byId = Object.fromEntries(BATTLE_SPHERE_GROUPS.map((group) => [group.id, group.techIds.slice()]));
-  check('Air is unchanged', JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar']));
+  check('Air lists Paratroopers',
+    JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
   check('Land is unchanged', JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery']));
   check('Naval is Super Subs, Advanced Naval Range, Expanded Carriers, Large Transports',
     JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
@@ -156,11 +158,12 @@ console.log('=== stamp and groups ===');
     JSON.stringify(byId.economy) === JSON.stringify([
       'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
     ]));
-  check('Paratroopers and Partisans stay commented',
-    /\/\/ 'paratroopers'/.test(source) && /\/\/ 'partisans'/.test(source));
+  check('Paratroopers is live and Partisans stays commented',
+    /'paratroopers'/.test(source) && !/\/\/ 'paratroopers'/.test(source) && /\/\/ 'partisans'/.test(source));
   const live = battleSphereResearchIds();
   check('live research matches the groups', live.includes('largeTransports') && live.includes('cityState')
-    && !live.includes('cruiserTransports') && !live.includes('paratroopers') && !live.includes('partisans'));
+    && live.includes('paratroopers')
+    && !live.includes('cruiserTransports') && !live.includes('partisans'));
   const sphere = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'battleSphere' });
   const classic = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'classic' });
   const expanded = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'expanded' });

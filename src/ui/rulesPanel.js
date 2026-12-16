@@ -197,6 +197,7 @@ export class RulesPanel {
               <li><strong>Tanks:</strong> Can "blitz" through empty enemy territories during combat movement.</li>
               <li data-rules-mechanized hidden><strong>Mechanized infantry:</strong> Must stop when it enters an enemy territory. With a tank, during combat movement, it can enter an empty enemy territory, capture it, and continue. The next territory can be friendly, hostile, or the one it left. An antiaircraft gun or factory in the first territory stops the move.</li>
               <li><strong>Air Movement:</strong> Air units can fly over any terrain within their movement range.</li>
+              <li data-rules-paratroopers hidden><strong>Paratroopers:</strong> Each bomber drops one infantry in the first hostile territory it enters and cannot strategic-bomb that turn. The infantry may retreat to any adjacent friendly land territory.</li>
               <li><strong>Land Bridges:</strong> Some territories are connected across water (e.g., straits).</li>
             </ul>
           </section>
@@ -257,6 +258,9 @@ export class RulesPanel {
     });
     const choose = choosesTechnology(this.gameState?.gameOptions);
     const sphere = battleSphereEnabled(this.gameState?.gameOptions);
+    this.el?.querySelectorAll('[data-rules-paratroopers]').forEach((el) => {
+      el.hidden = !sphere;
+    });
     const techExtra = [
       choose ? 'A breakthrough lets you choose the technology.' : 'A breakthrough grants a random technology.',
       sphere ? 'Choose Air, Naval, Land, or Economy before the roll.' : '',

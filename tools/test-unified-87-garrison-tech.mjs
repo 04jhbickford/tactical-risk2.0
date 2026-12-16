@@ -307,8 +307,8 @@ console.log('=== choose technology ===');
 console.log('=== battle sphere ===');
 {
   const byId = Object.fromEntries(BATTLE_SPHERE_GROUPS.map((group) => [group.id, group.techIds.slice()]));
-  check('Air is the four existing air techs',
-    JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar']));
+  check('Air is the existing air techs plus Paratroopers',
+    JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
   check('Naval is Super Submarines, Advanced Naval Range, Expanded Carriers, and Large Transports',
     JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
   check('Land is Advanced Artillery and Mobile Artillery',
@@ -320,7 +320,7 @@ console.log('=== battle sphere ===');
   const live = battleSphereResearchIds();
   check('researchable techs are the live Battle Sphere groups',
     JSON.stringify(live) === JSON.stringify([
-      'longRangeAircraft', 'jets', 'heavyBombers', 'radar',
+      'longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers',
       'superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports',
       'advancedArtillery', 'mobileArtillery',
       'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
@@ -356,7 +356,7 @@ console.log('=== battle sphere ===');
   check('Choose Technology on still asks, and only from that group',
     ask.assigned == null
     && choosing.mustPickTech('British') === true
-    && JSON.stringify(choosing.getAvailableTechs('British')) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar']));
+    && JSON.stringify(choosing.getAvailableTechs('British')) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
 
   const aiGame = techBoard({
     chooseTechnology: false,
