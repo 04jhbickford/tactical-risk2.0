@@ -4,7 +4,7 @@
 
 import { isMobileShell } from './mobileShell.js';
 import { formatUnitName } from '../utils/unitNames.js';
-import { formatLogLossLine } from '../state/ownerLosses.js';
+import { formatAaKilledLine } from '../state/ownerLosses.js';
 
 const WARNING = 'Such movement will incur enemy AA fire -- do you wish to continue?';
 
@@ -197,7 +197,7 @@ export function flyoverLossLines(summary, players) {
     const who = (players || []).find((player) => player?.id === row.owner);
     const name = who?.name || who?.displayName || 'Player';
     if (row.losses && Object.keys(row.losses).length) {
-      const line = formatLogLossLine(name, row.losses, row.territory);
+      const line = formatAaKilledLine(row.losses, row.territory, name);
       if (line) lines.push(line);
     } else {
       lines.push(`No aircraft lost - ${row.territory}`);

@@ -39,11 +39,12 @@ import {
   dropFlyoverShots,
   flyoverShotsForMove,
   planFlyoverResolution,
+  stampFlyoverRolls,
 } from './alwaysOnAa.js';
 import { cascadeUndoIndexes } from './moveUndo.js';
 import { emitGameEvent, summarizeUnits } from '../multiplayer/gameEventLog.js';
 import { formatTurnPingSummary } from '../multiplayer/discordTurnPing.js';
-import { chronologicalCasualtyLines } from './ownerLosses.js';
+import { chronologicalCasualtyLines, flyoverAaLogLines } from './ownerLosses.js';
 import { notePhaseSnapshot } from '../multiplayer/phaseSnapshot.js';
 import {
   absorbLedgerIds,
@@ -567,10 +568,12 @@ export function orderRiskSetupSeats(selectedPlayers, {
 
 function matchLogLines(events, actorId, players) {
   const ping = formatTurnPingSummary(events, { actorId, players }).split('\n');
+  const flyover = flyoverAaLogLines(events, players).map((row) => row.line);
   const chrono = chronologicalCasualtyLines(events, players).map((row) => row.line);
-  if (!chrono.length) return ping;
+  const body = [...flyover, ...chrono];
+  if (!body.length) return ping;
   const tail = ping.filter((line) => /Lost/.test(line) || /lost to/.test(line));
-  return [...chrono, ...(tail.length ? tail : ['-No territories lost'])];
+  return [...body, ...(tail.length ? tail : ['-No territories lost'])];
 }
 
 export class GameState {
@@ -5058,6 +5061,7 @@ export class GameState {
       return this._flyoverPlan;
     }
     this._flyoverPlan = planFlyoverResolution(this, defs);
+    this.pendingFlyoverAa = stampFlyoverRolls(this.pendingFlyoverAa, this._flyoverPlan);
     return this._flyoverPlan;
   }
 
@@ -7801,7 +7805,7 @@ export class GameState {
     const groups = new Map();
     for (const ev of this.turnEvents || []) {
       if (!ev || ev.undone === true) continue;
-      if (ev.type !== 'combat' && ev.type !== 'territory_captured') continue;
+      if (ev.type !== 'combat' && ev.type !== 'territory_captured' && ev.type !== 'aa_flyover') continue;
       const round = Number(ev.round) || 1;
       const playerId = ev.turnOwnerId || ev.attackerId || ev.playerId || ev.toPlayer || '';
       if (!playerId) continue;
@@ -9520,6 +9524,14 @@ export class GameState {
             type: row.type,
             quantity: Math.max(0, Math.floor(Number(row.quantity) || 0)),
           })).filter((row) => row.type && row.quantity > 0),
+          ...(shot.rolled === true ? {
+            rolled: true,
+            hits: Math.max(0, Math.floor(Number(shot.hits) || 0)),
+            rolls: (shot.rolls || []).map((row) => ({
+              roll: Math.max(1, Math.min(6, Math.floor(Number(row?.roll) || 1))),
+              hit: !!row?.hit,
+            })),
+          } : {}),
         }))
         : undefined,
       // Monotonic board revision. A cloud snapshot with a lower seq must not
@@ -9774,6 +9786,16 @@ export class GameState {
             quantity: Math.max(0, Math.floor(Number(row?.quantity) || 0)),
           })).filter((row) => row.type && row.quantity > 0)
           : [],
+        ...(shot?.rolled === true ? {
+          rolled: true,
+          hits: Math.max(0, Math.floor(Number(shot.hits) || 0)),
+          rolls: Array.isArray(shot.rolls)
+            ? shot.rolls.map((row) => ({
+              roll: Math.max(1, Math.min(6, Math.floor(Number(row?.roll) || 1))),
+              hit: !!row?.hit,
+            }))
+            : [],
+        } : {}),
       })).filter((shot) => shot.moveId && shot.territory && shot.aircraft.length)
       : [];
     this._flyoverPlan = null;

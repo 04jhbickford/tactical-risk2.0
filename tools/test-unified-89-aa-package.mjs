@@ -235,8 +235,8 @@ console.log('=== non-combat plot course and flyover ===');
     gameState: gs,
     fromName: 'Home',
   }));
-  check('a non-combat path across enemy AA warns with the toggle off',
-    airMoveIncursAaWarning(gs, 'Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs) === true);
+  check('toggle off does not warn on a non-combat flight over AA',
+    airMoveIncursAaWarning(gs, 'Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs) === false);
   gs.gameOptions = normalizeGameOptions({ alwaysOnAA: true });
   gs.territoryState.Front.owner = 'usa';
   gs.units.Front = [];
@@ -323,6 +323,158 @@ console.log('=== Past Battles order matches b760678c ===');
   )).map((row) => `${row.territory}#${row.battleRound}`).join(',');
   const expected = 'Egypt#1,France#1,France#2,Kazakh S.S.R.#1,Persia#1,Persia#2';
   check('Past Battles order equals the pre-.86 sort', signature === expected && signature === legacy, signature);
+}
+
+console.log('=== FIX-1 warning, log order, match log ===');
+{
+  const gs = board({ alwaysOnAA: false });
+  gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  gs.territoryState.Front.owner = 'usa';
+  gs.units.Front = [];
+  check('X-1 toggle off non-combat over AA does not warn',
+    airMoveIncursAaWarning(gs, 'Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs) === false);
+  const flown = gs.moveUnits('Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  gs.commitFlyoverAa(null, unitDefs);
+  check('X-1 toggle off non-combat over AA does not fire',
+    flown.success === true && qty(gs, 'Front', 'fighter') === 1 && (gs.pendingFlyoverAa || []).length === 0,
+    flown.error);
+  const attack = board({ alwaysOnAA: false });
+  attack.units.Front.push({ type: 'aaGun', quantity: 1, owner: 'ger' });
+  check('X-1 toggle off combat into AA warns',
+    airMoveIncursAaWarning(attack, 'Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs) === true);
+  const on = board({ alwaysOnAA: true });
+  on.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  on.territoryState.Front.owner = 'usa';
+  on.units.Front = [];
+  on._rollDie = () => 1;
+  check('X-1 toggle on non-combat over AA warns',
+    airMoveIncursAaWarning(on, 'Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs) === true);
+  const over = on.moveUnits('Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  const fired = on.commitFlyoverAa(null, unitDefs);
+  check('X-1 toggle on non-combat over AA fires',
+    over.success === true && fired?.[0]?.losses?.fighter === 1 && qty(on, 'Front', 'fighter') === 0,
+    fired);
+
+  on.players = [
+    { id: 'usa', name: 'Russians', teamId: 'allies', alliance: 'allies' },
+    { id: 'ger', name: 'Germany', teamId: 'axis', alliance: 'axis' },
+    { id: 'uk', name: 'British', teamId: 'allies', alliance: 'allies' },
+  ];
+  on.teamsEnabled = true;
+  on.alliancesEnabled = true;
+  on.units.Gap = [{ type: 'aaGun', quantity: 1, owner: 'uk' }];
+  on.units.Home = [{ type: 'bomber', quantity: 1, owner: 'usa' }];
+  on.units.Front = [];
+  on.pendingFlyoverAa = [];
+  on.moveHistory = [];
+  on.turnPhase = TURN_PHASES.COMBAT_MOVE;
+  on.territoryState.Front.owner = 'ger';
+  on.units.Front = [{ type: 'infantry', quantity: 1, owner: 'ger' }];
+  check('an allied AA gun on the path does not warn',
+    airMoveIncursAaWarning(on, 'Home', 'Front', [{ type: 'bomber', quantity: 1 }], unitDefs) === false);
+  const allied = on.moveUnits('Home', 'Front', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('an allied AA gun on the path does not queue a shot',
+    allied.success === true && (on.pendingFlyoverAa || []).length === 0, on.pendingFlyoverAa);
+
+  const dest = board({ alwaysOnAA: true });
+  dest.units.Front = [
+    { type: 'aaGun', quantity: 1, owner: 'ger' },
+    { type: 'infantry', quantity: 1, owner: 'ger' },
+  ];
+  dest._rollDie = () => 6;
+  dest.moveUnits('Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  const landed = dest.commitFlyoverAa(null, unitDefs);
+  const places = (landed || []).map((row) => row.territory);
+  check('destination AA is not also a flyover shot',
+    places.includes('Gap') && !places.includes('Front'), places);
+}
+
+{
+  const players = [
+    { id: 'usa', name: 'Russians' },
+    { id: 'ger', name: 'Germany' },
+  ];
+  const turnEvents = [
+    {
+      type: 'aa_flyover',
+      round: 1,
+      turnOwnerId: 'usa',
+      attackerId: 'usa',
+      playerId: 'usa',
+      territory: 'Ukraine S.S.R.',
+      phaseName: 'Combat Movement',
+      attackerLosses: { bomber: 1 },
+    },
+    {
+      type: 'combat',
+      round: 1,
+      turnOwnerId: 'usa',
+      attackerId: 'usa',
+      defenderId: 'ger',
+      territory: 'Karelia S.S.R.',
+      attackerLosses: { fighter: 1, infantry: 2 },
+      defenderLosses: { infantry: 1 },
+      casualtyOrder: [
+        { kind: 'aa', losses: { fighter: 1 } },
+        { kind: 'volley', n: 1, attackerLosses: { infantry: 2 }, defenderLosses: { infantry: 1 } },
+      ],
+    },
+  ];
+  const gs = { players, turnEvents };
+  const sections = lossSectionsForLog([], gs);
+  check('X-2 Combat Movement comes before Conduct Combat',
+    sections.map((section) => section.phase).join(',') === 'Combat Movement,Conduct Combat',
+    sections.map((section) => section.phase));
+  const flyoverLine = sections[0]?.lines?.[0] || '';
+  const battleLine = sections[1]?.lines?.[0] || '';
+  check('X-3 flyover and battle AA share the owner wording',
+    flyoverLine === 'AA killed 1 Bomber (Russians) - Ukraine S.S.R.'
+    && battleLine === 'AA killed 1 Fighter (Russians) - Karelia S.S.R.',
+    [flyoverLine, battleLine]);
+  const withStranded = lossSectionsForLog([{ type: 'air-destroyed', round: 1, data: { message: 'crashed' } }], gs);
+  check('X-4 a stranded-air entry does not hide the flyover line',
+    withStranded.some((section) => section.lines.some((line) => line.includes('AA killed 1 Bomber (Russians)'))),
+    withStranded);
+}
+
+{
+  const gs = board({ alwaysOnAA: true });
+  gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  gs.territoryState.Front.owner = 'usa';
+  gs.units.Front = [];
+  gs._rollDie = () => 1;
+  gs.moveUnits('Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  gs.commitFlyoverAa(null, unitDefs);
+  const lines = (gs.matchLog || []).flatMap((section) => section.lines || []);
+  check('X-5 the synced match log includes the flyover line',
+    lines.some((line) => line === 'AA killed 1 Fighter (Bastion) - Gap'),
+    gs.matchLog);
+}
+
+{
+  const gs = board({ alwaysOnAA: true });
+  gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  gs.territoryState.Front.owner = 'usa';
+  gs.units.Front = [];
+  let rolls = 0;
+  gs._rollDie = () => {
+    rolls += 1;
+    return 1;
+  };
+  gs.moveUnits('Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  gs.prepareFlyoverAa(unitDefs);
+  const saved = gs.toJSON();
+  const loaded = new GameState({ risk: { factions: [] } }, LAND, []);
+  loaded.loadFromJSON(saved);
+  loaded.players = gs.players;
+  loaded._rollDie = () => {
+    rolls += 1;
+    return 6;
+  };
+  const again = loaded.prepareFlyoverAa(unitDefs);
+  check('a reload of the open AA dialog keeps the same hits',
+    rolls === 1 && again?.[0]?.hits === 1 && again[0].rolls?.[0]?.roll === 1,
+    { rolls, again });
 }
 
 console.log('=== AI turn with Always On AA ===');

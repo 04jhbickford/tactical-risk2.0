@@ -221,12 +221,41 @@ function lossNameList(types) {
   return text.split(', ').filter(Boolean);
 }
 
-export function formatAaKilledLine(types, place) {
+export function formatAaKilledLine(types, place, ownerName) {
   const names = lossNameList(types);
   if (!names.length) return '';
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
+  const who = clean(ownerName);
+  const owned = who ? `${list} (${who})` : list;
   const where = clean(place);
-  return where ? `AA killed ${list} - ${where}` : `AA killed ${list}`;
+  return where ? `AA killed ${owned} - ${where}` : `AA killed ${owned}`;
+}
+
+export function flyoverAaPhase(event) {
+  const named = clean(event?.phaseName);
+  if (named) return named;
+  return event?.phase === 'non_combat_move' ? 'Non-Combat Movement' : 'Combat Movement';
+}
+
+// Flyover AA uses the same sentence as AA in a battle, with the owner.
+export function flyoverAaLogLines(events, players = []) {
+  const lines = [];
+  for (const ev of Array.isArray(events) ? events : []) {
+    if (!ev || ev.undone === true || ev.type !== 'aa_flyover') continue;
+    const place = clean(ev.territory);
+    const ownerId = clean(ev.attackerId) || clean(ev.playerId);
+    if (!place || !ownerId) continue;
+    const line = formatAaKilledLine(ev.attackerLosses, place, playerName(players, ownerId));
+    if (!line) continue;
+    lines.push({
+      round: Math.max(1, Number(ev.round) || 1),
+      turnOwnerId: clean(ev.turnOwnerId) || ownerId,
+      phase: flyoverAaPhase(ev),
+      place,
+      line,
+    });
+  }
+  return lines;
 }
 
 export function formatVolleyLine(n, sides, place) {
@@ -257,7 +286,9 @@ export function chronologicalCasualtyLines(events, players = []) {
     const defenderId = clean(ev.defenderId);
     for (const step of ev.casualtyOrder) {
       let line = '';
-      if (step?.kind === 'aa') line = formatAaKilledLine(step.losses, place);
+      if (step?.kind === 'aa') {
+        line = formatAaKilledLine(step.losses, place, playerName(players, attackerId));
+      }
       else if (step?.kind === 'volley') {
         const sides = [{ name: playerName(players, attackerId), types: step.attackerLosses }];
         const extra = Array.isArray(step.sides) && step.sides.length

@@ -4,7 +4,7 @@
 import { possessivePhrase } from '../utils/possessive.js';
 import { formatUnitName } from '../utils/unitNames.js';
 import { emitGameEvent, mapActionLogTypeToKind, shouldFanOutActionLogType } from '../multiplayer/gameEventLog.js';
-import { chronologicalCasualtyLines, formatLogLossLine, ownerLossFacts } from '../state/ownerLosses.js';
+import { chronologicalCasualtyLines, flyoverAaLogLines, formatLogLossLine, ownerLossFacts } from '../state/ownerLosses.js';
 import {
   ACTION_LOG_STORAGE_PREFIX,
   actionLogStorageKey,
@@ -301,11 +301,16 @@ export function lossSectionsForLog(entries, gameState) {
     .filter((entry) => entry?.type === 'air-destroyed')
     .map((entry) => Math.max(1, Number(entry.round) || 1)));
   const players = gameState?.players || [];
-  const chrono = chronologicalCasualtyLines(gameState?.turnEvents, players);
-  const covered = new Set(chrono.map((row) => `${row.round}\n${row.place}`));
-  const facts = ownerLossFacts(gameState?.turnEvents, { players }).filter((fact) => (
-    fact.phase !== 'Conduct Combat' || !covered.has(`${fact.round}\n${fact.place}`)
-  ));
+  const events = gameState?.turnEvents;
+  const flyover = flyoverAaLogLines(events, players);
+  const chrono = chronologicalCasualtyLines(events, players);
+  const covered = new Set(chrono.filter((row) => row.phase === 'Conduct Combat').map((row) => `${row.round}\n${row.place}`));
+  const flyoverKeys = new Set(flyover.map((row) => `${row.round}\n${row.place}\n${row.phase}`));
+  const facts = ownerLossFacts(events, { players }).filter((fact) => {
+    if (fact.phase === 'Conduct Combat' && covered.has(`${fact.round}\n${fact.place}`)) return false;
+    if (flyoverKeys.has(`${fact.round}\n${fact.place}\n${fact.phase}`)) return false;
+    return true;
+  });
   const groups = new Map();
   const sectionFor = (round, turnOwnerId, phase) => {
     const key = `${round}:${turnOwnerId}:${phase}`;
@@ -324,16 +329,35 @@ export function lossSectionsForLog(entries, gameState) {
     }
     return group;
   };
+  for (const row of flyover) {
+    sectionFor(row.round, row.turnOwnerId || '', row.phase).lines.push(row.line);
+  }
   for (const row of chrono) {
     sectionFor(row.round, row.turnOwnerId || '', row.phase).lines.push(row.line);
   }
   for (const fact of facts) {
-    if (fact.phase !== 'Conduct Combat' && localAirRounds.has(fact.round)) continue;
+    // Stranded-air lines are already on the local log. Flyover AA is not
+    // one of those facts, so a same-round air-destroyed entry must not hide it.
+    if (fact.phase === 'Non-Combat Movement' && localAirRounds.has(fact.round)) continue;
     const line = formatLogLossLine(fact.ownerName, fact.types, fact.place);
     if (!line || LOG_QUIET_LINES.has(line) || seen.has(line)) continue;
     sectionFor(fact.round, fact.turnOwnerId || fact.ownerId, fact.phase).lines.push(line);
   }
-  return [...groups.values()].filter((section) => section.lines.length);
+  const phaseRank = {
+    'Develop Tech': 0,
+    'Purchase Units': 1,
+    'Combat Movement': 2,
+    'Conduct Combat': 3,
+    'Non-Combat Movement': 4,
+    'Mobilize Units': 5,
+    'Collect Income': 6,
+  };
+  return [...groups.values()]
+    .filter((section) => section.lines.length)
+    .sort((a, b) => (
+      (Number(a.round) || 0) - (Number(b.round) || 0)
+      || (phaseRank[a.phase] ?? 50) - (phaseRank[b.phase] ?? 50)
+    ));
 }
 
 function isMobilizeTitle(title) {
@@ -544,8 +568,22 @@ export function buildLogDisclosure(entries, lossSections = []) {
         title,
         entries: [],
       };
-      const combatMove = turn.phases.findIndex((item) => /combat movement/i.test(item.title));
-      if (title === 'Conduct Combat' && combatMove >= 0) turn.phases.splice(combatMove + 1, 0, phaseRow);
+      const rank = {
+        'Combat Movement': 2,
+        'Conduct Combat': 3,
+        'Non-Combat Movement': 4,
+      }[title];
+      const at = rank == null
+        ? -1
+        : turn.phases.findIndex((item) => {
+          const other = {
+            'Combat Movement': 2,
+            'Conduct Combat': 3,
+            'Non-Combat Movement': 4,
+          }[item.title];
+          return other != null && other > rank;
+        });
+      if (at >= 0) turn.phases.splice(at, 0, phaseRow);
       else turn.phases.push(phaseRow);
     }
     for (const line of section.lines) {
