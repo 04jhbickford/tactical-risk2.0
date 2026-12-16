@@ -2,6 +2,14 @@
 
 ---
 
+## 12.15.26 — Battle Sphere economy techs
+
+Stamp `V2.81.57-unified.90`. Schema stays 12. Under the Battle Sphere tech set, four economy technologies can be won and work. War Bonds: at Collect Income the owner rolls 2d6 and gains that many IPCs, logged as `War Bonds IPC Gained 7`. The income readout shows `+2d6` and does not invent the roll. Increased Production: each factory that owner holds places 5 more units. A capital that placed 20 places 25. A minor factory that placed 5 places 10. The tooltip, the purchase cap, and mobilization use that same number. Damage still subtracts from it. Convoy Blockades: at Collect Income the owner gains 2 IPCs for each land bridge where they have a warship, including a submarine, and no enemy warship sits in any sea zone that bridge crosses. A transport does not count. An allied ship does not count as an enemy and does not count as the owner's ship. The log line is `Convoy Blockades IPC Gained 4` when two bridges qualify. Industrial Espionage: after Mobilize, one living opponent who is not an ally loses 2d6 IPCs, and the loss stops at 0. The log line is `IPC Sabotage from Bastion does 3 IPCs loss`, and the number is what they actually lost. The human picks in a bottom sheet on a phone and a dialog on a wider screen. Closing it does not end the turn. The AI picks the opponent with the most IPCs, and a tie goes to the next seat in turn order. No opponent means the tech does nothing that turn. Classic and Expanded research do not offer these four. No new field is written on the synced game doc. The IPC change is the balance that already syncs. The log line is a `turnEvents` row, which the doc already stores, so a reload does not roll the dice again.
+
+Reports 1582176800132571197, 1582173624742314076, 1582246663232159805. Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-90-battle-sphere-economy-techs.mjs`.
+
 ## 12.15.26 — Always On AA, casualty choice, casualty log, Past Battles order
 
 Stamp `V2.81.57-unified.89`. Schema stays 12. Custom rules, Units, has Always On AA. It is off until the host turns it on. A save that omits the field stays off. Off, AA still fires only in the territory being attacked, and in a strategic bombing raid, as before. On, each enemy AA gun an aircraft flies over fires once per aircraft. Those shots wait until the end of Combat Movement or Non-Combat Movement. The seat that ends the phase rolls them with the game's usual die, then keeps those faces on the queued shots so a reload of the open choice does not roll again. Losses come off the board before Conduct Combat. An aircraft that was shot down is not in its attack. The destination's own AA still fires at the start of that combat. Undo of a move before the phase ends drops the shots that move queued.

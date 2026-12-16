@@ -6,7 +6,7 @@ import { shouldShowPurchase } from '../state/gameState.js';
 import { mechanizedInfantryEnabled } from '../state/mechanizedInfantry.js';
 import { unitFamilyEnabled } from '../gameOptions.js';
 import { tacticalBombersEnabled } from '../state/tacticalPairing.js';
-import { damagedFactoryRows, renderFactoryRepairHtml, stepRepairPoints } from '../state/strategicBombing.js';
+import { damagedFactoryRows, factoryOutput, renderFactoryRepairHtml, stepRepairPoints } from '../state/strategicBombing.js';
 import { setShellFlag } from './mobileShell.js';
 import { syncBottomSurfaces } from './bottomSurface.js';
 
@@ -279,6 +279,11 @@ export class PurchasePopup {
     const mobilizationCapacity = this.gameState.getMobilizationCapacity?.(player.id) || 20;
     const currentPurchases = this.gameState.getPendingPurchaseCount?.(player.id) || 0;
     const remainingCapacity = mobilizationCapacity - currentPurchases;
+    const capitalName = this.gameState.playerState?.[player.id]?.capitalTerritory || null;
+    const capitalLimit = capitalName
+      ? (this.gameState.getFactoryPlacementLimit?.(capitalName, player.id) ?? 20)
+      : 20;
+    const minorLimit = factoryOutput(this.gameState, '__not_a_capital__', player.id);
 
     // Show all units that can be placed somewhere
     const units = Object.entries(this.unitDefs)
@@ -316,7 +321,7 @@ export class PurchasePopup {
       <div class="pp-capacity ${remainingCapacity <= 0 ? 'at-limit' : ''}">
         <span class="pp-capacity-label">Capacity:</span>
         <span class="pp-capacity-value">${currentPurchases}/${mobilizationCapacity}</span>
-        <span class="pp-capacity-hint">(Capital: 20, Factory: 5)</span>
+        <span class="pp-capacity-hint">(Capital: ${capitalLimit}, Factory: ${minorLimit})</span>
       </div>
 
       <div class="pp-instructions-small">

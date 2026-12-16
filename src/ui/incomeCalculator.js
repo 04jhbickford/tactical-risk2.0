@@ -1,6 +1,9 @@
-// Income readout. The number is incomePayout, the same figure Collect
-// Income adds. Now omits territories captured this turn. End of turn
-// does not. There is no second formula.
+// Income readout. The number is incomePayout, the territory and
+// continent figure. Captured land is omitted from "now" and included
+// at end of turn. War Bonds is a +2d6 note, not a guessed total.
+// Convoy Blockades, when it pays, is a separate note.
+
+import { incomeTechNotes } from '../state/economyTechs.js';
 
 function esc(value) {
   return String(value ?? '')
@@ -46,9 +49,13 @@ export function renderIncomeCalculator(gameState, playerId) {
     const label = line.kind === 'bonus' ? line.name : line.name;
     return `<li class="pp-income-line"><span>${esc(label)}</span><span>${line.ipc}</span></li>`;
   }).join('');
+  const notes = incomeTechNotes(gameState, playerId).map((note) => (
+    `<p class="pp-income-line">${esc(note.label)} ${esc(note.text)}</p>`
+  )).join('');
   return `
     <section class="pp-income" data-income-for="${esc(playerId)}" data-now="${now.amount}" data-end="${end.amount}">
       <p class="pp-income-verdict">${esc(verdict)}</p>
       ${lines ? `<ul class="pp-income-lines">${lines}</ul>` : ''}
+      ${notes}
     </section>`;
 }

@@ -41,11 +41,11 @@ export const BATTLE_SPHERE_GROUPS = Object.freeze([
     label: 'Economy',
     techIds: Object.freeze([
       'industrialTech',
-      // 'warBonds', // War Bonds
-      // 'increasedProduction', // Increased Production
+      'warBonds', // War Bonds
+      'increasedProduction', // Increased Production
       // 'cityState', // City State
-      // 'convoyBlockades', // Convoy Blockades
-      // 'industrialEspionage', // Industrial Espionage
+      'convoyBlockades', // Convoy Blockades
+      'industrialEspionage', // Industrial Espionage
     ]),
   }),
 ]);
