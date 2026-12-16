@@ -96,16 +96,6 @@ function stillAbleToMove(gameState, fromName, key, unitDefs, quantity) {
   return have >= need;
 }
 
-function airOriginDistance(gameState, territory, type) {
-  const raw = Number(gameState?.airUnitOrigins?.[territory]?.[type]?.distance) || 0;
-  return raw >= 999 ? 0 : raw;
-}
-
-function airIsFlyingHome(gameState, fromName, type) {
-  const origin = gameState?.airUnitOrigins?.[fromName]?.[type]?.origin;
-  return !!origin && origin !== fromName;
-}
-
 export function unitsOfKeyAt(gameState, territory, key, unitDefs) {
   const info = defForKey(key, unitDefs, gameState, territory);
   if (!info || !territory) return 0;
@@ -120,41 +110,24 @@ export function unitsOfKeyAt(gameState, territory, key, unitDefs) {
   ), 0);
 }
 
-function selectionIsFlightHome(selection, unitDefs, gameState, fromName) {
+function selectionIsOnlyAir(selection, unitDefs, gameState, fromName) {
   const moving = multiMoveSelection(selection, unitDefs, gameState, fromName);
   const keys = Object.keys(moving);
   if (!keys.length) return false;
   return keys.every((key) => {
     if (key.startsWith('ship:') || key.startsWith('cargo:')) return false;
     const type = airSelectionType(key);
-    return !!unitDefs?.[type]?.isAir && airIsFlyingHome(gameState, fromName, type);
+    return !!unitDefs?.[type]?.isAir;
   });
-}
-
-function homePathCrossesEnemyAa(gameState, fromName, selection, unitDefs) {
-  const id = playerIdOf(gameState);
-  const moving = multiMoveSelection(selection, unitDefs, gameState, fromName);
-  for (const key of Object.keys(moving)) {
-    const type = airSelectionType(key);
-    const origin = gameState?.airUnitOrigins?.[fromName]?.[type]?.origin;
-    if (!origin || origin === fromName) continue;
-    const total = longRangeTotal(gameState, type, unitDefs);
-    const remaining = Math.max(0, total - airOriginDistance(gameState, fromName, type));
-    const info = gameState.getReachableTerritoriesForAir?.(fromName, remaining, id, false)?.get?.(origin);
-    const path = info?.path || [fromName, origin];
-    if (path.some((name) => name !== fromName && territoryHasEnemyAa(gameState, name, id))) return true;
-  }
-  return false;
 }
 
 export function plotCourseOffered({ turnPhase, selection, unitDefs, gameState, fromName } = {}) {
   const combat = turnPhase === COMBAT_MOVE;
-  // Non-combat plotting is the flight home, and only when that flight
-  // would cross an enemy AA gun. A quiet flight home keeps the normal move.
-  const home = turnPhase === NON_COMBAT_MOVE
-    && selectionIsFlightHome(selection, unitDefs, gameState, fromName)
-    && homePathCrossesEnemyAa(gameState, fromName, selection, unitDefs);
-  if (!combat && !home) return false;
+  // Non-combat offers Plot Course for aircraft, including a flight that
+  // does not cross an enemy AA gun. Tanks and ships keep the normal move.
+  const airNcm = turnPhase === NON_COMBAT_MOVE
+    && selectionIsOnlyAir(selection, unitDefs, gameState, fromName);
+  if (!combat && !airNcm) return false;
   const moving = multiMoveSelection(selection, unitDefs, gameState, fromName);
   const keys = Object.keys(moving);
   if (!keys.length || !fromName) return false;

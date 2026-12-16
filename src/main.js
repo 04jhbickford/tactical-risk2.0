@@ -92,6 +92,7 @@ import { GameState, GAME_PHASES, TURN_PHASES, shouldShowPurchase } from './state
 import { clickEndsHumanTurn, shouldResumeLocalDesktopSave } from './state/localDesktopResume.js';
 import { ncmAirWarningCopy, shouldPromptNcmAirWarning } from './state/ncmAirCheck.js';
 import { confirmNcmAirWarning } from './ui/ncmAirWarning.js';
+import { presentFlyoverAa } from './ui/aaMoveWarning.js';
 import { moveUnitsWithRaidPrompt, presentStrategicRaid } from './ui/raidPrompt.js';
 import { syncPushPhaseLabel } from './state/placementPass.js';
 import { VictoryScreen } from './ui/victoryScreen.js';
@@ -1110,6 +1111,12 @@ async function init() {
           && (gameState.combatQueue?.length || 0) > 0) {
           camera.dirty = true;
           break;
+        }
+        if (gameState.turnPhase === TURN_PHASES.COMBAT_MOVE
+          || gameState.turnPhase === TURN_PHASES.NON_COMBAT_MOVE) {
+          if (gameState.currentPlayer?.isAI !== true) {
+            await presentFlyoverAa(gameState, unitDefs);
+          }
         }
         if (gameState.turnPhase === TURN_PHASES.NON_COMBAT_MOVE) {
           const stranded = gameState.previewNcmAirDestruction?.(unitDefs) || [];

@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { stampAtLeast, htmlStampAtLeast } from './stamp-at-least.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -146,15 +147,15 @@ function techBoard(options) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.88', GAME_VERSION === 'V2.81.57-unified.88');
+  check('display stamp is this release or later than .87', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.87'));
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .88', [
-    'name="tr-game-version" content="V2.81.57-unified.88"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.88'",
-    "var LOCKED = 'V2.81.57-unified.88'",
-    'style.css?v=V2.81.57-unified.88',
-    'src/main.js?v=V2.81.57-unified.88',
-  ].every((pin) => html.includes(pin)));
+  check('index.html pins match the display stamp', [
+    `name="tr-game-version" content="${GAME_VERSION}"`,
+    `window.__TR_GAME_VERSION = '${GAME_VERSION}'`,
+    `var LOCKED = '${GAME_VERSION}'`,
+    `style.css?v=${GAME_VERSION}`,
+    `src/main.js?v=${GAME_VERSION}`,
+  ].every((pin) => html.includes(pin)) && htmlStampAtLeast(html, 'V2.81.57-unified.87'));
   check('no .86 pin remains in index or version',
     !html.includes('unified.86') && !readFileSync(join(root, 'src/version.js'), 'utf8').includes('unified.86'));
 }

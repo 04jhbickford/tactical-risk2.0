@@ -121,18 +121,19 @@ console.log('=== past battles order ===');
   });
   const signature = battles.map((row) => `${row.territory}#${row.battleRound}`).join(',');
   const expected = [
-    'Persia#1', 'Persia#2', 'Persia#3', 'Persia#4',
-    'Kazakh S.S.R.#1', 'Kazakh S.S.R.#2', 'Kazakh S.S.R.#3', 'Kazakh S.S.R.#4',
-    '<script>#2',
     'Egypt#1', 'France#1', 'France#2',
+    '<script>#2',
+    'Kazakh S.S.R.#1', 'Persia#1',
+    'Kazakh S.S.R.#2', 'Persia#2',
+    'Kazakh S.S.R.#3', 'Persia#3',
+    'Kazakh S.S.R.#4', 'Persia#4',
   ].join(',');
-  check('newest turn is first and each battle keeps rounds 1..n', signature === expected, signature);
+  check('oldest round is first, then combat round, then territory', signature === expected, signature);
 
   const html = renderBattleDiceFromModel({ status: 'ready', battles, placement: 'sheet', signedIn: true });
-  const persia1 = html.indexOf('Persia');
-  const persia4 = html.indexOf('Round 4 · turn 5');
+  const persia = html.indexOf('Persia');
   const kazakh = html.indexOf('Kazakh S.S.R.');
-  check('the list paints that order', persia1 >= 0 && persia1 < kazakh && persia4 > persia1 && persia4 < kazakh, html.slice(0, 400));
+  check('the list paints that order', kazakh >= 0 && kazakh < persia, html.slice(0, 400));
   check('territory text is escaped', html.includes('&lt;script&gt;') && !html.includes('<script>'));
 
   const byTime = battlesFromDiceSources({
@@ -144,8 +145,8 @@ console.log('=== past battles order ===');
     ],
   });
   const timed = byTime.map((row) => `${row.territory}#${row.battleRound}`).join(',');
-  check('without a turn index, later battles still sit above earlier ones',
-    timed === 'Persia#1,Persia#4,Kazakh S.S.R.#1,Kazakh S.S.R.#2',
+  check('without a turn index, combat round then territory orders the list',
+    timed === 'Kazakh S.S.R.#1,Persia#1,Kazakh S.S.R.#2,Persia#4',
     timed);
 }
 
@@ -397,14 +398,14 @@ console.log('=== modifier scope and order ties ===');
   });
   const seq = (events) => battlesFromDiceSources({ batches: [], events })
     .map((row) => `${row.territory}#${row.battleRound}`).join(' ');
-  check('two battles by one attacker stay separate blocks, later first',
+  check('two battles by one attacker follow combat round then territory',
     seq([
       ev('Persia', 7, 1, 'A', { ts: 10 }),
       ev('Persia', 7, 2, 'A', { ts: 20 }),
       ev('Persia', 7, 3, 'A', { ts: 30 }),
       ev('Kazakh', 7, 1, 'A', { ts: 40 }),
       ev('Kazakh', 7, 2, 'A', { ts: 50 }),
-    ]) === 'Kazakh#1 Kazakh#2 Persia#1 Persia#2 Persia#3');
+    ]) === 'Kazakh#1 Persia#1 Kazakh#2 Persia#2 Persia#3');
   const split = battlesFromDiceSources({
     batches: [],
     events: [ev('Persia', 7, 1, 'A', { ts: 10 }), ev('Persia', 7, 1, 'B', { ts: 20 })],
@@ -421,11 +422,11 @@ console.log('=== modifier scope and order ties ===');
       ev('Persia', 7, 2, 'A'),
       ev('Kazakh', 7, 1, 'A'),
     ]) === 'Kazakh#1 Persia#1 Persia#2');
-  check('a newer game round is first',
+  check('an earlier game round is first',
     seq([
       ev('Persia', 8, 1, 'A', { ts: 5 }),
       ev('Kazakh', 9, 1, 'A', { ts: 1 }),
-    ]) === 'Kazakh#1 Persia#1');
+    ]) === 'Persia#1 Kazakh#1');
 
   const mk = (territory, battleRound, side, seat, ts, diceSeq) => ({
     territory,
@@ -454,8 +455,8 @@ console.log('=== modifier scope and order ties ===');
   const shuffled = batches.slice().sort((a, b) => ((a.seq * 7) % 5) - ((b.seq * 7) % 5));
   const cloud = battlesFromDiceSources({ batches: shuffled, events: [] });
   const cloudSig = cloud.map((row) => `${row.territory}#${row.battleRound}`).join(' ');
-  check('cloud batches put the newer battle first with rounds 1..4',
-    cloudSig === 'Kazakh S.S.R.#1 Kazakh S.S.R.#2 Kazakh S.S.R.#3 Kazakh S.S.R.#4 Persia#1 Persia#2 Persia#3 Persia#4',
+  check('cloud batches follow combat round then territory',
+    cloudSig === 'Kazakh S.S.R.#1 Persia#1 Kazakh S.S.R.#2 Persia#2 Kazakh S.S.R.#3 Persia#3 Kazakh S.S.R.#4 Persia#4',
     cloudSig);
   check('each cloud battle round keeps both sides',
     cloud.every((row) => row.attacker.length === 1 && row.defender.length === 1));

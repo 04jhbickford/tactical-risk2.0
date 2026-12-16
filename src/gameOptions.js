@@ -66,6 +66,9 @@ export const DEFAULT_GAME_OPTIONS = Object.freeze({
   // Off keeps today's starting army. On opens one slider per type.
   // A missing field stays off.
   startingUnitsEnabled: false,
+  // Always On AA is off until the host turns it on. A missing field
+  // loads off, so an old save fires AA only in the attack territory.
+  alwaysOnAA: false,
   // Null derives each count from the catalog, or from the legacy single
   // value. A map is one count per starting type.
   startingUnitCounts: null,
@@ -249,6 +252,7 @@ export function normalizeGameOptions(raw, legacy = {}) {
   const startingUnitsRaw = src.startingUnits !== undefined ? src.startingUnits : old.startingUnits;
   const countsRaw = src.startingUnitCounts !== undefined ? src.startingUnitCounts : old.startingUnitCounts;
   const enabledRaw = src.startingUnitsEnabled !== undefined ? src.startingUnitsEnabled : old.startingUnitsEnabled;
+  const alwaysAaRaw = src.alwaysOnAA !== undefined ? src.alwaysOnAA : old.alwaysOnAA;
   const hasChoose = src.chooseTechnology !== undefined || old.chooseTechnology !== undefined;
   const chooseRaw = src.chooseTechnology !== undefined ? src.chooseTechnology : old.chooseTechnology;
   const hasGrant = src.garrisonGrant !== undefined || old.garrisonGrant !== undefined;
@@ -319,6 +323,8 @@ export function normalizeGameOptions(raw, legacy = {}) {
     startingUnitsEnabled,
     startingUnitCounts: explicitCounts
       || (startingUnitsEnabled && startingUnits != null ? flatStartingUnitCounts(startingUnits) : null),
+    // Default OFF. Only an explicit true fires AA at territories flown over.
+    alwaysOnAA: alwaysAaRaw === true,
     // Absent on an in-progress save: that game still picks the technology.
     // A new game writes false (random) or true (pick). Do not fill it in here.
     ...(hasChoose ? { chooseTechnology: chooseRaw === true } : {}),
@@ -557,7 +563,8 @@ export function isStandardRules(raw, legacy) {
     && (o.capitalFactoryOutput == null || o.capitalFactoryOutput === 20)
     && (o.purchasedFactoryOutput == null || o.purchasedFactoryOutput === 5)
     && o.startingUnits == null
-    && !startingUnitCountsAreCustom(o);
+    && !startingUnitCountsAreCustom(o)
+    && o.alwaysOnAA !== true;
 }
 
 /** Live summary. Standard rules, or "Custom: Heavy army, 8 per round, no land bridges". */
@@ -599,6 +606,7 @@ export function describe(raw, legacy) {
   if (o.purchasedFactoryOutput != null && o.purchasedFactoryOutput !== 5) {
     parts.push(`factory ${o.purchasedFactoryOutput}`);
   }
+  if (o.alwaysOnAA) parts.push('Always On AA');
   if (o.startingUnits != null) parts.push(`starting units ${o.startingUnits}`);
   else if (startingUnitCountsAreCustom(o)) parts.push('chosen starting units');
   if (parts.length === 0) return 'Standard rules';

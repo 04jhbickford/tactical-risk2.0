@@ -21298,11 +21298,25 @@ html.mobile-shell.tech-active .tech-popup {
   font: inherit;
   font-size: 14px;
   cursor: pointer;
+  transition: filter 180ms ease-out, opacity 180ms ease-out;
 }
 
 .tr-confirm-ok {
   background: #8f2d2d;
   border-color: #c45a5a;
+}
+
+.tr-confirm-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.tr-confirm-btn:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.tr-confirm-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .tr-confirm-btn:focus-visible {
@@ -21346,6 +21360,24 @@ html.mobile-shell.tech-active .tech-popup {
 .tr-confirm--sheet .tr-confirm-btn {
   width: 100%;
   min-height: 44px;
+}
+
+.tr-aa-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.tr-aa-step span:first-child {
+  flex: 1;
+}
+
+.tr-aa-step .tr-confirm-btn {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
 }
 
 /* Dice stats — in-game menu only. Desktop is a compact popover.

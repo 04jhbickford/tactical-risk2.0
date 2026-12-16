@@ -4,7 +4,7 @@
 import { possessivePhrase } from '../utils/possessive.js';
 import { formatUnitName } from '../utils/unitNames.js';
 import { emitGameEvent, mapActionLogTypeToKind, shouldFanOutActionLogType } from '../multiplayer/gameEventLog.js';
-import { formatLogLossLine, ownerLossFacts } from '../state/ownerLosses.js';
+import { chronologicalCasualtyLines, formatLogLossLine, ownerLossFacts } from '../state/ownerLosses.js';
 import {
   ACTION_LOG_STORAGE_PREFIX,
   actionLogStorageKey,
@@ -300,28 +300,38 @@ export function lossSectionsForLog(entries, gameState) {
   const localAirRounds = new Set((Array.isArray(entries) ? entries : [])
     .filter((entry) => entry?.type === 'air-destroyed')
     .map((entry) => Math.max(1, Number(entry.round) || 1)));
-  const facts = ownerLossFacts(gameState?.turnEvents, { players: gameState?.players || [] });
+  const players = gameState?.players || [];
+  const chrono = chronologicalCasualtyLines(gameState?.turnEvents, players);
+  const covered = new Set(chrono.map((row) => `${row.round}\n${row.place}`));
+  const facts = ownerLossFacts(gameState?.turnEvents, { players }).filter((fact) => (
+    fact.phase !== 'Conduct Combat' || !covered.has(`${fact.round}\n${fact.place}`)
+  ));
   const groups = new Map();
-  for (const fact of facts) {
-    if (fact.phase !== 'Conduct Combat' && localAirRounds.has(fact.round)) continue;
-    const line = formatLogLossLine(fact.ownerName, fact.types, fact.place);
-    if (!line || LOG_QUIET_LINES.has(line) || seen.has(line)) continue;
-    const key = `${fact.round}:${fact.turnOwnerId || fact.ownerId}:${fact.phase}`;
+  const sectionFor = (round, turnOwnerId, phase) => {
+    const key = `${round}:${turnOwnerId}:${phase}`;
     let group = groups.get(key);
     if (!group) {
-      const playerId = fact.turnOwnerId || fact.ownerId;
       group = {
-        round: fact.round,
-        playerId,
+        round,
+        playerId: turnOwnerId,
         playerName: logText(
-          (gameState?.players || []).find((player) => player?.id === playerId)?.name || playerId,
+          (gameState?.players || []).find((player) => player?.id === turnOwnerId)?.name || turnOwnerId,
         ) || 'Seat',
-        phase: fact.phase,
+        phase,
         lines: [],
       };
       groups.set(key, group);
     }
-    group.lines.push(line);
+    return group;
+  };
+  for (const row of chrono) {
+    sectionFor(row.round, row.turnOwnerId || '', row.phase).lines.push(row.line);
+  }
+  for (const fact of facts) {
+    if (fact.phase !== 'Conduct Combat' && localAirRounds.has(fact.round)) continue;
+    const line = formatLogLossLine(fact.ownerName, fact.types, fact.place);
+    if (!line || LOG_QUIET_LINES.has(line) || seen.has(line)) continue;
+    sectionFor(fact.round, fact.turnOwnerId || fact.ownerId, fact.phase).lines.push(line);
   }
   return [...groups.values()].filter((section) => section.lines.length);
 }

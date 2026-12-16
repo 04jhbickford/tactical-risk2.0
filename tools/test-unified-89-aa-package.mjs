@@ -1,0 +1,381 @@
+// V2.81.57-unified.89 — Always On AA, AA warning and casualty choice,
+// chronological casualty log, Past Battles order restored.
+// Run: node tools/test-unified-89-aa-package.mjs
+
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+
+if (typeof globalThis.localStorage === 'undefined') {
+  const mem = new Map();
+  globalThis.localStorage = {
+    getItem(key) { return mem.has(key) ? mem.get(key) : null; },
+    setItem(key, value) { mem.set(key, String(value)); },
+    removeItem(key) { mem.delete(key); },
+  };
+}
+
+const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, 'src/version.js')));
+const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(root, 'src/state/gameState.js')));
+const {
+  DEFAULT_GAME_OPTIONS,
+  normalizeGameOptions,
+} = await import(pathToFileURL(join(root, 'src/gameOptions.js')));
+const { cheapestAaCasualties } = await import(pathToFileURL(join(root, 'src/state/aaFire.js')));
+const { airMoveIncursAaWarning } = await import(pathToFileURL(join(root, 'src/state/alwaysOnAa.js')));
+const { plotCourseOffered } = await import(pathToFileURL(join(root, 'src/ui/plotCourse.js')));
+const { moveUnitsWithRaidPrompt } = await import(pathToFileURL(join(root, 'src/ui/raidPrompt.js')));
+const { lossSectionsForLog } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')));
+const { chronologicalCasualtyLines } = await import(pathToFileURL(join(root, 'src/state/ownerLosses.js')));
+const { battlesFromDiceSources } = await import(pathToFileURL(join(root, 'src/stats/battleDice.js')));
+const { renderGameOptionsPanel } = await import(pathToFileURL(join(root, 'src/ui/gameOptionsPanel.js')));
+const { AIController } = await import(pathToFileURL(join(root, 'src/ai/aiController.js')));
+
+const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
+
+let failures = 0;
+const check = (label, cond, extra) => {
+  if (!cond) {
+    failures += 1;
+    console.error('FAIL:', label, extra === undefined ? '' : extra);
+  } else console.log('ok  :', label);
+};
+
+function quiet(gs) {
+  gs._notify = () => {};
+  gs.autoSave = () => {};
+}
+
+const LAND = [
+  { name: 'Home', isWater: false, connections: ['Gap'] },
+  { name: 'Gap', isWater: false, connections: ['Home', 'Front'] },
+  { name: 'Front', isWater: false, connections: ['Gap'] },
+];
+
+function board(options = {}) {
+  const gs = new GameState({ risk: { factions: [] } }, LAND, []);
+  gs.players = [
+    { id: 'usa', name: 'Bastion', isAI: false },
+    { id: 'ger', name: 'Germany', isAI: true },
+  ];
+  gs.currentPlayerIndex = 0;
+  gs.phase = GAME_PHASES.PLAYING;
+  gs.turnPhase = TURN_PHASES.COMBAT_MOVE;
+  gs.round = 1;
+  gs.playerState = {
+    usa: { ipcs: 40, capitalTerritory: 'Home', hasPlacedCapital: true },
+    ger: { ipcs: 40, capitalTerritory: 'Front', hasPlacedCapital: true },
+  };
+  gs.playerTechs = {
+    usa: { techTokens: 0, unlockedTechs: [] },
+    ger: { techTokens: 0, unlockedTechs: [] },
+  };
+  gs.gameOptions = normalizeGameOptions({ ...DEFAULT_GAME_OPTIONS, ...options });
+  gs.territoryState = {
+    Home: { owner: 'usa' },
+    Gap: { owner: 'ger' },
+    Front: { owner: 'ger' },
+  };
+  gs.units = {
+    Home: [{ type: 'bomber', quantity: 1, owner: 'usa' }, { type: 'fighter', quantity: 1, owner: 'usa' }],
+    Gap: [{ type: 'aaGun', quantity: 1, owner: 'ger' }],
+    Front: [{ type: 'infantry', quantity: 1, owner: 'ger' }],
+  };
+  gs.unitDefs = unitDefs;
+  quiet(gs);
+  return gs;
+}
+
+function qty(gs, territory, type, owner = 'usa') {
+  return (gs.units[territory] || [])
+    .filter((unit) => unit.type === type && unit.owner === owner)
+    .reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0);
+}
+
+console.log('=== stamp ===');
+{
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  check('display stamp is V2.81.57-unified.89', GAME_VERSION === 'V2.81.57-unified.89');
+  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('index.html pins .89', [
+    'name="tr-game-version" content="V2.81.57-unified.89"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.89'",
+    "var LOCKED = 'V2.81.57-unified.89'",
+    'style.css?v=V2.81.57-unified.89',
+    'src/main.js?v=V2.81.57-unified.89',
+  ].every((pin) => html.includes(pin)));
+  check('no .88 pin remains', !html.includes('unified.88') && !readFileSync(join(root, 'src/version.js'), 'utf8').includes("GAME_VERSION = 'V2.81.57-unified.88'"));
+}
+
+console.log('=== toggle ===');
+{
+  check('default is off', DEFAULT_GAME_OPTIONS.alwaysOnAA === false);
+  check('a missing field loads off', normalizeGameOptions({}).alwaysOnAA === false);
+  check('an explicit true is kept', normalizeGameOptions({ alwaysOnAA: true }).alwaysOnAA === true);
+  const html = renderGameOptionsPanel({ alwaysOnAA: false }, { editable: true });
+  check('the Units section offers Always On AA', html.includes('Always On AA') && html.includes('data-go="alwaysOnAA"'));
+  const old = board();
+  const saved = old.toJSON();
+  delete saved.gameOptions.alwaysOnAA;
+  delete saved.pendingFlyoverAa;
+  const loaded = new GameState({ risk: { factions: [] } }, LAND, []);
+  loaded.loadFromJSON(saved);
+  check('an old save stays off and has no flyover queue', loaded.gameOptions.alwaysOnAA === false && (loaded.pendingFlyoverAa || []).length === 0);
+}
+
+console.log('=== toggle off matches main except warning and casualty choice ===');
+{
+  const gs = board({ alwaysOnAA: false });
+  const faces = [];
+  gs._rollDie = () => {
+    faces.push(1);
+    return faces.length === 1 ? 1 : 6;
+  };
+  check('a flyover does not warn when the destination has no AA',
+    airMoveIncursAaWarning(gs, 'Home', 'Front', [{ type: 'bomber', quantity: 1 }], unitDefs) === false);
+  gs.units.Front.push({ type: 'aaGun', quantity: 1, owner: 'ger' });
+  check('toggle off warns when the attack territory has AA',
+    airMoveIncursAaWarning(gs, 'Home', 'Front', [{ type: 'bomber', quantity: 1 }], unitDefs) === true);
+  const moved = gs.moveUnits('Home', 'Front', [{ type: 'bomber', quantity: 1 }, { type: 'fighter', quantity: 1 }], unitDefs);
+  check('the move is kept and no flyover is queued', moved.success === true && (gs.pendingFlyoverAa || []).length === 0, moved.error);
+  gs.turnPhase = TURN_PHASES.COMBAT;
+  gs.units.Front = [
+    { type: 'bomber', quantity: 1, owner: 'usa' },
+    { type: 'fighter', quantity: 1, owner: 'usa' },
+    { type: 'aaGun', quantity: 1, owner: 'ger' },
+    { type: 'infantry', quantity: 1, owner: 'ger' },
+  ];
+  let n = 0;
+  gs._rollDie = () => {
+    n += 1;
+    return n === 1 ? 1 : 6;
+  };
+  gs.resolveCombat('Front', unitDefs);
+  check('one AA hit removes the cheaper fighter and leaves the bomber',
+    qty(gs, 'Front', 'fighter') === 0 && qty(gs, 'Front', 'bomber') === 1,
+    gs.units.Front);
+  const picked = cheapestAaCasualties([
+    { type: 'bomber', quantity: 1 },
+    { type: 'fighter', quantity: 1 },
+  ], 1, unitDefs);
+  check('the default casualty is the cheapest aircraft', picked.fighter === 1 && !picked.bomber);
+}
+
+console.log('=== warning No does not move ===');
+{
+  const gs = board({ alwaysOnAA: true });
+  gs.units.Front.push({ type: 'aaGun', quantity: 1, owner: 'ger' });
+  const before = JSON.stringify(gs.units);
+  const declined = await moveUnitsWithRaidPrompt(
+    gs, 'Home', 'Front', [{ type: 'bomber', quantity: 1 }], unitDefs,
+  );
+  check('No leaves the aircraft at home',
+    declined.aaDeclined === true && declined.success === false && JSON.stringify(gs.units) === before);
+  const kept = await moveUnitsWithRaidPrompt(
+    gs, 'Home', 'Front', [{ type: 'bomber', quantity: 1 }], unitDefs, { aaConfirmed: true },
+  );
+  check('Yes keeps the move', kept.success === true && qty(gs, 'Front', 'bomber') === 1, kept.error);
+}
+
+console.log('=== Always On AA resolves at phase end ===');
+{
+  const gs = board({ alwaysOnAA: true });
+  let n = 0;
+  gs._rollDie = () => {
+    n += 1;
+    return 1;
+  };
+  const moved = gs.moveUnits('Home', 'Front', [{ type: 'bomber', quantity: 1 }], unitDefs);
+  check('the flight queues the gun it flew over and not the destination',
+    moved.success === true
+    && (gs.pendingFlyoverAa || []).some((shot) => shot.territory === 'Gap')
+    && !(gs.pendingFlyoverAa || []).some((shot) => shot.territory === 'Front'),
+    gs.pendingFlyoverAa);
+  gs.undoLastMove();
+  check('undo before the phase ends drops the queued shot',
+    (gs.pendingFlyoverAa || []).length === 0 && qty(gs, 'Home', 'bomber') === 1);
+  let hits = 0;
+  gs._rollDie = () => {
+    hits += 1;
+    return hits === 1 ? 1 : 6;
+  };
+  gs.moveUnits('Home', 'Front', [{ type: 'bomber', quantity: 1 }, { type: 'fighter', quantity: 1 }], unitDefs);
+  const summary = gs.commitFlyoverAa({ Gap: { bomber: 1 } }, unitDefs);
+  check('an override shoots down the chosen bomber',
+    summary?.[0]?.losses?.bomber === 1 && qty(gs, 'Front', 'bomber') === 0 && qty(gs, 'Front', 'fighter') === 1,
+    summary);
+  check('the shot-down bomber is not in the target', qty(gs, 'Front', 'bomber') === 0);
+  gs.turnPhase = TURN_PHASES.COMBAT_MOVE;
+  gs.pendingFlyoverAa = [];
+  gs.moveUnits('Front', 'Home', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  gs.nextPhase();
+  check('phase end clears the queue before combat', (gs.pendingFlyoverAa || []).length === 0);
+  const logged = (gs.turnEvents || []).filter((ev) => ev.type === 'aa_flyover');
+  check('flyover losses are on the log with the owner',
+    logged.some((ev) => ev.territory === 'Gap' && ev.attackerLosses?.bomber === 1));
+}
+
+console.log('=== non-combat plot course and flyover ===');
+{
+  const gs = board({ alwaysOnAA: false });
+  gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  check('Plot Course is offered for air in non-combat', plotCourseOffered({
+    turnPhase: 'non_combat_move',
+    selection: { bomber: 1 },
+    unitDefs,
+    gameState: gs,
+    fromName: 'Home',
+  }));
+  check('Plot Course is not offered for a tank in non-combat', !plotCourseOffered({
+    turnPhase: 'non_combat_move',
+    selection: { armour: 1 },
+    unitDefs,
+    gameState: gs,
+    fromName: 'Home',
+  }));
+  check('a non-combat path across enemy AA warns with the toggle off',
+    airMoveIncursAaWarning(gs, 'Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs) === true);
+  gs.gameOptions = normalizeGameOptions({ alwaysOnAA: true });
+  gs.territoryState.Front.owner = 'usa';
+  gs.units.Front = [];
+  gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  gs._rollDie = () => 1;
+  const flown = gs.moveUnits('Home', 'Front', [{ type: 'fighter', quantity: 1 }], unitDefs);
+  check('the non-combat flight over AA is legal', flown.success === true && qty(gs, 'Front', 'fighter') === 1, flown.error);
+  const summary = gs.commitFlyoverAa(null, unitDefs);
+  check('the return trip can be shot down',
+    summary?.[0]?.territory === 'Gap' && summary[0].losses.fighter === 1 && qty(gs, 'Front', 'fighter') === 0,
+    summary);
+}
+
+console.log('=== chronological log ===');
+{
+  const gs = board({ alwaysOnAA: false });
+  gs.units.Front = [
+    { type: 'bomber', quantity: 1, owner: 'usa' },
+    { type: 'infantry', quantity: 2, owner: 'usa' },
+    { type: 'aaGun', quantity: 1, owner: 'ger' },
+    { type: 'infantry', quantity: 1, owner: 'ger' },
+  ];
+  gs.turnPhase = TURN_PHASES.COMBAT;
+  let attackDice = 0;
+  let defenseDice = 0;
+  gs._rollDie = (ctx) => {
+    if (ctx?.context === 'aa') return 1;
+    if (ctx?.side === 'attacker') {
+      attackDice += 1;
+      return attackDice <= 2 ? 6 : 1;
+    }
+    defenseDice += 1;
+    return defenseDice <= 2 ? 1 : 6;
+  };
+  gs.combatQueue = ['Front'];
+  let rounds = 0;
+  let result = { resolved: false };
+  while (!result.resolved && rounds < 4) {
+    result = gs.resolveCombat('Front', unitDefs) || { resolved: true };
+    rounds += 1;
+  }
+  const lines = chronologicalCasualtyLines(gs.turnEvents, gs.players).map((row) => row.line);
+  const text = lines.join('\n');
+  check('the log lists AA kills before the volleys',
+    text.indexOf('AA killed') >= 0 && text.indexOf('AA killed') < text.indexOf('Volley'),
+    text);
+  check('volleys stay in order for that territory',
+    /Volley 1:/.test(text) && /Volley 2:/.test(text)
+    && text.indexOf('Volley 1:') < text.indexOf('Volley 2:'),
+    text);
+  const sections = lossSectionsForLog([], gs);
+  const combat = sections.find((section) => section.phase === 'Conduct Combat');
+  check('the log section uses those lines',
+    combat && combat.lines[0].startsWith('AA killed') && combat.lines.some((line) => line.startsWith('Volley 1')),
+    combat?.lines);
+}
+
+console.log('=== Past Battles order matches b760678c ===');
+{
+  const place = (territory, turn, battleRound) => ({
+    kind: 'combat',
+    territory,
+    turn,
+    playerId: 'usa',
+    payload: { roundIndex: battleRound, attackRolls: [battleRound], defenseRolls: [1] },
+  });
+  const battles = battlesFromDiceSources({
+    batches: [
+      { territory: 'France', battleRound: 2, side: 'attacker', dice: [{ unit: 'infantry', face: 3 }] },
+      { territory: 'Egypt', battleRound: 1, side: 'attacker', dice: [{ unit: 'infantry', face: 2 }] },
+      { territory: 'France', battleRound: 1, side: 'attacker', dice: [{ unit: 'infantry', face: 1 }] },
+    ],
+    events: [
+      place('Kazakh S.S.R.', 5, 1),
+      place('Persia', 5, 1),
+      place('Persia', 5, 2),
+    ],
+  });
+  const signature = battles.map((row) => `${row.territory}#${row.battleRound}`).join(',');
+  const legacy = [...battles].sort((a, b) => (
+    (Number(a.round) || 0) - (Number(b.round) || 0)
+    || (Number(a.battleRound) || 0) - (Number(b.battleRound) || 0)
+    || String(a.territory).localeCompare(String(b.territory))
+  )).map((row) => `${row.territory}#${row.battleRound}`).join(',');
+  const expected = 'Egypt#1,France#1,France#2,Kazakh S.S.R.#1,Persia#1,Persia#2';
+  check('Past Battles order equals the pre-.86 sort', signature === expected && signature === legacy, signature);
+}
+
+console.log('=== AI turn with Always On AA ===');
+{
+  const setup = JSON.parse(readFileSync(join(root, 'data/setup.json'), 'utf8'));
+  const gs = new GameState(setup, JSON.parse(readFileSync(join(root, 'data/territories.json'), 'utf8')), JSON.parse(readFileSync(join(root, 'data/continents.json'), 'utf8')));
+  const players = setup.risk.factions.slice(0, 2).map((faction) => ({
+    ...faction,
+    isAI: true,
+    aiDifficulty: 'easy',
+  }));
+  gs.initGame('risk', players, { gameOptions: { alwaysOnAA: true } });
+  quiet(gs);
+  gs.unitDefs = unitDefs;
+  let guard = 0;
+  while (gs.phase === GAME_PHASES.CAPITAL_PLACEMENT && guard < 6) {
+    const land = gs.getPlayerTerritories(gs.currentPlayer.id)
+      .find((name) => !gs.territoryByName[name]?.isWater);
+    if (!gs.placeCapital(land)) break;
+    guard += 1;
+  }
+  for (const player of gs.players) gs.unitsToPlace[player.id] = [];
+  gs.finishPlacementRound({});
+  gs._rollDie = () => 6;
+  const ai = new AIController();
+  ai.gameState = gs;
+  ai.unitDefs = unitDefs;
+  ai.skipMode = true;
+  ai._delay = async () => {};
+  const start = gs.currentPlayer.id;
+  const illegal = [];
+  const orig = gs.moveUnits.bind(gs);
+  gs.moveUnits = (...args) => {
+    const result = orig(...args);
+    if (result && result.success === false) illegal.push(`${args[0]} -> ${args[1]}: ${result.error || 'refused'}`);
+    return result;
+  };
+  let crashed = null;
+  let steps = 0;
+  try {
+    while (gs.currentPlayer?.id === start && gs.phase === GAME_PHASES.PLAYING && steps < 8) {
+      await ai._processAITurn(null, gs.currentPlayer);
+      steps += 1;
+    }
+  } catch (err) {
+    crashed = err;
+  }
+  check('AI with Always On AA finishes the turn', !crashed && gs.currentPlayer?.id !== start, crashed?.stack || `${gs.phase} ${gs.turnPhase}`);
+  check('AI makes no illegal move', illegal.length === 0, illegal.slice(0, 6));
+}
+
+if (failures) {
+  console.error(`\n${failures} failed`);
+  process.exit(1);
+}
+console.log('\nAll unified.89 AA package checks passed');

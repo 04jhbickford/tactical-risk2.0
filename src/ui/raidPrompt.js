@@ -4,6 +4,8 @@
 
 import { isMobileShell } from './mobileShell.js';
 import { RAID_PROMPT } from '../state/strategicBombing.js';
+import { airMoveIncursAaWarning } from '../state/alwaysOnAa.js';
+import { confirmAaMoveWarning } from './aaMoveWarning.js';
 
 export { RAID_PROMPT };
 
@@ -189,6 +191,11 @@ export function presentStrategicRaid({ territory = '', onRoll } = {}) {
 
 export async function moveUnitsWithRaidPrompt(gameState, from, to, units, unitDefs, options = {}) {
   if (!gameState?.moveUnits) return { success: false, error: 'No game' };
+  if (!options.aaConfirmed && gameState.currentPlayer?.isAI !== true
+    && airMoveIncursAaWarning(gameState, from, to, units, unitDefs)) {
+    const yes = await confirmAaMoveWarning();
+    if (!yes) return { success: false, cancelled: true, aaDeclined: true };
+  }
   let result = gameState.moveUnits(from, to, units, unitDefs, options);
   if (!result?.needsRaidChoice) return result;
   const choice = await confirmRaidOrAttack({ territory: to });

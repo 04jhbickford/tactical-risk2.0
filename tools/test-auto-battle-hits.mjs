@@ -748,6 +748,7 @@ function humanUi(gs) {
   const aa = ui.combatState.aaResults;
   check('AA rolls one die per attacking aircraft', aa.rolls.length === 4, aa);
   check('AA hits do not exceed AA dice', aa.hits <= aa.rolls.length && aa.hits === 4);
+  if (ui.combatState.phase === 'selectAACasualties') ui._applyAACasualties({ proceed: false });
   const airLeft = ui.combatState.attackers
     .filter((u) => unitDefs[u.type]?.isAir)
     .reduce((sum, u) => sum + u.quantity, 0);

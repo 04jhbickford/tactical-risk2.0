@@ -142,7 +142,7 @@ console.log('=== 1. one AA die per aircraft ===');
   const left = (type) => (gs.units['Syria Jordan'] || [])
     .filter((unit) => unit.type === type && unit.owner === 'italians')
     .reduce((sum, unit) => sum + (unit.quantity || 0), 0);
-  check('the bomber die hits the bomber and the fighter die misses', left('bomber') === 0 && left('fighter') === 1);
+  check('the cheaper fighter is the AA casualty and the bomber remains', left('fighter') === 0 && left('bomber') === 1);
   check('the AA gun is still there', (gs.units['Syria Jordan'] || []).some((unit) => unit.type === 'aaGun' && unit.quantity > 0));
 
   const uiGame = board([
@@ -170,13 +170,17 @@ console.log('=== 1. one AA die per aircraft ===');
   ui.actionLog = { log() {}, entries: [] };
   ui.showNextCombat();
   ui._rollAAFire();
+  check('manual AA preselects the cheaper fighter',
+    ui.combatState.phase === 'selectAACasualties'
+    && ui.combatState.aaResults.hits === 1
+    && ui.combatState.selectedAACasualties.fighter === 1
+    && !ui.combatState.selectedAACasualties.bomber);
+  ui._applyAACasualties({ proceed: false });
   const attackers = ui.combatState.attackers;
   const qtyOf = (type) => attackers.filter((unit) => unit.type === type).reduce((sum, unit) => sum + (unit.quantity || 0), 0);
-  check('manual AA kills the bomber the first die was rolled against',
-    ui.combatState.phase === AA_RESULT_PHASE
-    && ui.combatState.aaResults.hits === 1
-    && qtyOf('bomber') === 0
-    && qtyOf('fighter') === 1);
+  check('confirming that choice removes the fighter and leaves the bomber',
+    qtyOf('fighter') === 0
+    && qtyOf('bomber') === 1);
   check('the result does not say cheapest first', !ui.el.innerHTML.includes('cheapest first'));
 }
 

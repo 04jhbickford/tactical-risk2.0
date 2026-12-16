@@ -33,9 +33,17 @@ import {
 } from './airLanding.js';
 import { airCombatMoveMayOccupy, landOnlySeaAttackIllegal, moveSelectionProfile, seaZoneHasEnemyForAirAttack } from './combatMoveEligibility.js';
 import { aaShotTargets, applyAaRolls } from './aaFire.js';
+import {
+  activeFlyoverShots,
+  applyFlyoverPlan,
+  dropFlyoverShots,
+  flyoverShotsForMove,
+  planFlyoverResolution,
+} from './alwaysOnAa.js';
 import { cascadeUndoIndexes } from './moveUndo.js';
 import { emitGameEvent, summarizeUnits } from '../multiplayer/gameEventLog.js';
 import { formatTurnPingSummary } from '../multiplayer/discordTurnPing.js';
+import { chronologicalCasualtyLines } from './ownerLosses.js';
 import { notePhaseSnapshot } from '../multiplayer/phaseSnapshot.js';
 import {
   absorbLedgerIds,
@@ -557,6 +565,14 @@ export function orderRiskSetupSeats(selectedPlayers, {
   return mix(list);
 }
 
+function matchLogLines(events, actorId, players) {
+  const ping = formatTurnPingSummary(events, { actorId, players }).split('\n');
+  const chrono = chronologicalCasualtyLines(events, players).map((row) => row.line);
+  if (!chrono.length) return ping;
+  const tail = ping.filter((line) => /Lost/.test(line) || /lost to/.test(line));
+  return [...chrono, ...(tail.length ? tail : ['-No territories lost'])];
+}
+
 export class GameState {
   constructor(setup, territories, continents) {
     this.setup = setup;
@@ -599,6 +615,9 @@ export class GameState {
 
     // Movement history for current turn: [{ from, to, units }]
     this.moveHistory = [];
+    // Flyover AA queued this move phase. Cleared when the phase ends.
+    // Omitted from the save when empty. Old saves load as none.
+    this.pendingFlyoverAa = [];
     // Moves at or below this index are locked after combat resolve / leaving
     // combat movement. Retreat still reads the full history (no combat math change).
     this.undoLockMoveCount = 0;
@@ -3667,6 +3686,8 @@ export class GameState {
     this.pendingPurchases = [];
     this.combatQueue = [];
     this.moveHistory = [];
+    this.pendingFlyoverAa = [];
+    this._flyoverPlan = null;
     this.undoLockMoveCount = 0;
     this.placementHistory = [];
     this.mobilizationHistory = []; // Reset mobilization undo history for new turn
@@ -3793,6 +3814,9 @@ export class GameState {
 
     let currentIndex = TURN_PHASE_ORDER.indexOf(this.turnPhase);
     const leavingPhase = this.turnPhase;
+    if (leavingPhase === TURN_PHASES.COMBAT_MOVE || leavingPhase === TURN_PHASES.NON_COMBAT_MOVE) {
+      this.commitFlyoverAa(null, this.unitDefs || this._aaUnitDefs || {});
+    }
     if (leavingPhase === TURN_PHASES.PURCHASE) {
       try { this.onPurchasesCommitted?.(); } catch { /* the log must not block the phase */ }
     }
@@ -4899,7 +4923,8 @@ export class GameState {
     }
 
     // Record move with full info for undo
-    this._pushMove({
+    if (unitDefs) this._aaUnitDefs = unitDefs;
+    const moveId = this._pushMove({
       from: fromTerritory,
       to: toTerritory,
       ...(enteredFrom ? { enteredFrom } : {}),
@@ -4922,6 +4947,7 @@ export class GameState {
         ? { raid: true }
         : {}),
     });
+    this._queueAlwaysOnAa(moveId, fromTerritory, toTerritory, unitsToMove, unitDefs);
 
     // Track air unit origins for post-combat landing (combat move only)
     if (isCombatMove) {
@@ -5008,6 +5034,70 @@ export class GameState {
     const id = entry?.id || `mv${this._moveSerial}`;
     this.moveHistory.push({ ...entry, id });
     return id;
+  }
+
+  _queueAlwaysOnAa(moveId, from, to, units, unitDefs) {
+    if (!this.pendingFlyoverAa) this.pendingFlyoverAa = [];
+    const shots = flyoverShotsForMove(this, {
+      moveId,
+      from,
+      to,
+      units,
+      unitDefs,
+      owner: this.currentPlayer?.id,
+    });
+    if (shots.length) this.pendingFlyoverAa.push(...shots);
+  }
+
+  prepareFlyoverAa(unitDefs = null) {
+    const defs = unitDefs || this.unitDefs || this._aaUnitDefs || {};
+    if (this._flyoverPlan) return this._flyoverPlan;
+    const active = activeFlyoverShots(this.pendingFlyoverAa, this.moveHistory);
+    if (!active.length) {
+      this._flyoverPlan = [];
+      return this._flyoverPlan;
+    }
+    this._flyoverPlan = planFlyoverResolution(this, defs);
+    return this._flyoverPlan;
+  }
+
+  commitFlyoverAa(choicesByTerritory = null, unitDefs = null) {
+    const defs = unitDefs || this.unitDefs || this._aaUnitDefs || {};
+    const pending = this.pendingFlyoverAa || [];
+    const plan = this._flyoverPlan || (pending.length ? this.prepareFlyoverAa(defs) : []);
+    const summary = applyFlyoverPlan(this, plan, choicesByTerritory, defs);
+    this.pendingFlyoverAa = [];
+    this._flyoverPlan = null;
+    if (!summary.length) return summary;
+    const phaseName = this.turnPhase === TURN_PHASES.NON_COMBAT_MOVE
+      ? 'Non-Combat Movement'
+      : 'Combat Movement';
+    for (const row of summary) {
+      if (!row?.territory) continue;
+      this.turnEvents.push({
+        type: 'aa_flyover',
+        playerId: row.owner || this.currentPlayer?.id || null,
+        round: this.round,
+        turnOwnerId: this.currentPlayer?.id || row.owner || null,
+        timestamp: Date.now(),
+        territory: row.territory,
+        attackerId: row.owner || null,
+        defenderId: row.gunOwner || null,
+        attackerLosses: row.losses || {},
+        defenderLosses: {},
+        phaseName,
+        hits: row.hits || 0,
+      });
+      this.recordCombatTelemetry?.({
+        kind: 'aa',
+        territory: row.territory,
+        hits: row.hits || 0,
+        rolls: (row.rolls || []).map((die) => die.roll),
+        casualties: { attacker: row.losses || {}, defender: {} },
+      });
+    }
+    this._rebuildMatchLog();
+    return summary;
   }
 
   _ensureMoveIds() {
@@ -5154,6 +5244,8 @@ export class GameState {
     const moves = order.map((i) => this.moveHistory[i]);
     for (const i of order) this.moveHistory.splice(i, 1);
     for (const move of moves) this._applyMoveUndo(move);
+    this.pendingFlyoverAa = dropFlyoverShots(this.pendingFlyoverAa, moves.map((move) => move?.id));
+    this._flyoverPlan = null;
     const undoneMoves = moves.map((move) => ({
       from: move?.from,
       to: move?.to,
@@ -6193,12 +6285,16 @@ export class GameState {
       rolls.push({ roll, hit });
       if (hit) hits += 1;
     }
-    applyAaRolls(targets, rolls);
-    return { need, rolls, hits };
+    const losses = applyAaRolls(targets, rolls, unitDefs);
+    return { need, rolls, hits, losses };
   }
 
-  _finishOpeningAaWipe(territory, beforeCounts, player) {
-    this._noteCombatRoundLosses(territory, beforeCounts);
+  _finishOpeningAaWipe(territory, beforeCounts, player, aaLosses) {
+    if (aaLosses && Object.keys(aaLosses).length) {
+      this._pushAaCasualtyStep(territory, aaLosses, player?.id);
+    } else {
+      this._noteCombatRoundLosses(territory, beforeCounts, { asVolley: false });
+    }
     this._flushCombatLossLedger(territory, 'defender');
     this.combatQueue = this.combatQueue.filter((name) => name !== territory);
     this._endBattle(territory);
@@ -6293,7 +6389,7 @@ export class GameState {
             owner || this._mainEnemyOwner(allDefenders, player.id),
           );
           if (attackers.length === 0) {
-            this._finishOpeningAaWipe(territory, beforeAa, player);
+            this._finishOpeningAaWipe(territory, beforeAa, player, guided.losses);
             return {
               resolved: true,
               winner: 'defender',
@@ -6303,7 +6399,7 @@ export class GameState {
               defendersRemaining: allDefenders.reduce((sum, u) => sum + (Number(u.quantity) || 0), 0),
             };
           }
-          this._noteCombatRoundLosses(territory, beforeAa);
+          this._pushAaCasualtyStep(territory, guided.losses, player.id);
           this._flushCombatLossLedger(territory, 'attacker');
         }
       }
@@ -6402,7 +6498,7 @@ export class GameState {
         });
         if (attackers.length === 0) {
           this.units[territory] = units.filter((u) => (Number(u.quantity) || 0) > 0 || u.type === 'factory');
-          this._finishOpeningAaWipe(territory, beforeCounts, player);
+          this._finishOpeningAaWipe(territory, beforeCounts, player, guided.losses);
           return {
             resolved: true,
             winner: 'defender',
@@ -6414,8 +6510,10 @@ export class GameState {
             defendersRemaining: allDefenders.reduce((sum, u) => sum + (Number(u.quantity) || 0), 0),
           };
         }
+        this._pushAaCasualtyStep(territory, guided.losses, player.id);
       }
     }
+    const volleyBefore = this._combatUnitCounts(units);
     if (this._combatRoundsTracker[territory] === 1) {
       if (sideCanFirstStrike(attackerSubs, allDefenders, defenderHasDestroyer, unitDefs)) {
         const strike = this._rollCombatWithRolls(attackerSubs, 'attack', unitDefs, 'sub');
@@ -6503,7 +6601,7 @@ export class GameState {
     // Clean up destroyed units (quantity <= 0)
     // IMPORTANT: Preserve factories - they are captured, never destroyed
     this.units[territory] = units.filter(u => u.quantity > 0 || u.type === 'factory');
-    this._noteCombatRoundLosses(territory, beforeCounts);
+    this._noteCombatRoundLosses(territory, volleyBefore);
     this._addCarriedLossesToLedger(territory);
     if (isNavalBattle) this._restowCarrierAir(this.units[territory], unitDefs);
 
@@ -7523,18 +7621,66 @@ export class GameState {
     }
   }
 
-  _noteCombatRoundLosses(territory, beforeCounts) {
+  _noteCombatRoundLosses(territory, beforeCounts, { asVolley = true } = {}) {
     const ledger = this._combatLossLedger?.[territory];
     if (!ledger) return;
     const after = this._combatUnitCounts(this.units[territory]);
+    const step = {};
     for (const [owner, types] of Object.entries(beforeCounts || {})) {
       for (const [type, n] of Object.entries(types)) {
         const lost = n - (after[owner]?.[type] || 0);
         if (lost <= 0) continue;
         const bucket = ledger.byOwner[owner] || (ledger.byOwner[owner] = {});
         bucket[type] = (bucket[type] || 0) + lost;
+        const roundBucket = step[owner] || (step[owner] = {});
+        roundBucket[type] = lost;
       }
     }
+    if (asVolley && Object.keys(step).length) {
+      if (!ledger.steps) ledger.steps = [];
+      ledger.steps.push({
+        kind: 'volley',
+        n: this._combatRoundsTracker?.[territory] || 1,
+        byOwner: step,
+      });
+    }
+  }
+
+  _pushAaCasualtyStep(territory, losses, ownerId) {
+    const ledger = this._combatLossLedger?.[territory];
+    if (!ledger) return;
+    const copy = this._copyLossMap(losses);
+    if (!Object.keys(copy).length) return;
+    const owner = ownerId || ledger.attackerId;
+    if (owner) {
+      const bucket = ledger.byOwner[owner] || (ledger.byOwner[owner] = {});
+      for (const [type, n] of Object.entries(copy)) bucket[type] = (bucket[type] || 0) + n;
+    }
+    if (!ledger.steps) ledger.steps = [];
+    ledger.steps.push({ kind: 'aa', losses: copy });
+  }
+
+  _casualtyOrderFromSteps(ledger) {
+    const steps = ledger?.steps || [];
+    if (!steps.length) return undefined;
+    return steps.map((step) => {
+      if (step.kind === 'aa') return { kind: 'aa', losses: this._copyLossMap(step.losses) };
+      const attackerLosses = this._copyLossMap(step.byOwner?.[ledger.attackerId]);
+      const defenderLosses = this._copyLossMap(step.byOwner?.[ledger.defenderId]);
+      const sides = [];
+      for (const [owner, types] of Object.entries(step.byOwner || {})) {
+        if (owner === ledger.attackerId) continue;
+        const losses = this._copyLossMap(types);
+        if (Object.keys(losses).length) sides.push({ ownerId: owner, losses });
+      }
+      return {
+        kind: 'volley',
+        n: step.n || 1,
+        attackerLosses,
+        defenderLosses,
+        ...(sides.length ? { sides } : {}),
+      };
+    });
   }
 
   _copyLossMap(map) {
@@ -7571,6 +7717,7 @@ export class GameState {
       winner,
       attackerLosses: this._copyLossMap(ledger.byOwner[player.id]),
       defenderLosses: this._copyLossMap(defenderId ? ledger.byOwner[defenderId] : null),
+      casualtyOrder: this._casualtyOrderFromSteps(ledger),
     });
     for (const owner of Object.keys(ledger.byOwner)) {
       if (owner === player.id) continue;
@@ -7621,6 +7768,9 @@ export class GameState {
     // Do not write undefined — Firestore rejects the whole game-doc push
     // (hiccup → exhaust → capture rolls back).
     const attackerId = result.attackerId || this.currentPlayer?.id || null;
+    const casualtyOrder = Array.isArray(result.casualtyOrder) && result.casualtyOrder.length
+      ? result.casualtyOrder
+      : null;
     this.turnEvents.push({
       type: 'combat',
       playerId: attackerId,
@@ -7635,6 +7785,7 @@ export class GameState {
       outcome: result.winner === 'attacker' ? 'attacker' : 'defender',
       attackerLosses,
       defenderLosses,
+      ...(casualtyOrder ? { casualtyOrder } : {}),
       ...(result.raid ? {
         attackerOwner: result.attackerOwner ?? attackerId,
         damageDealt: Number(result.damageDealt) || 0,
@@ -7671,10 +7822,7 @@ export class GameState {
       round: group.round,
       playerId: group.playerId,
       playerName: group.playerName,
-      lines: formatTurnPingSummary(group.events, {
-        actorId: group.playerId,
-        players: this.players || [],
-      }).split('\n'),
+      lines: matchLogLines(group.events, group.playerId, this.players || []),
     }));
     return this.matchLog;
   }
@@ -9359,6 +9507,21 @@ export class GameState {
       // both. Undo refuses a row whose player is not the current seat.
       moveHistory: cloneMoveHistory(this.moveHistory),
       undoLockMoveCount: Number(this.undoLockMoveCount) || 0,
+      // Additive (no schema bump). Flyover AA queued in the open move
+      // phase. Every peer resolves the same shots. Cleared at phase end.
+      // Omitted when empty so an old save stays unchanged.
+      pendingFlyoverAa: (this.pendingFlyoverAa || []).length
+        ? this.pendingFlyoverAa.map((shot) => ({
+          moveId: shot.moveId,
+          owner: shot.owner,
+          territory: shot.territory,
+          gunOwner: shot.gunOwner || null,
+          aircraft: (shot.aircraft || []).map((row) => ({
+            type: row.type,
+            quantity: Math.max(0, Math.floor(Number(row.quantity) || 0)),
+          })).filter((row) => row.type && row.quantity > 0),
+        }))
+        : undefined,
       // Monotonic board revision. A cloud snapshot with a lower seq must not
       // clobber in-progress moves (9.21.26.04).
       actionSeq: Number(this.actionSeq) || 0,
@@ -9599,6 +9762,21 @@ export class GameState {
     this.amphibiousAssaultDetails = {};
     // Optional fields. A save from before this build has neither.
     this.moveHistory = cloneMoveHistory(data.moveHistory);
+    this.pendingFlyoverAa = Array.isArray(data.pendingFlyoverAa)
+      ? data.pendingFlyoverAa.map((shot) => ({
+        moveId: shot?.moveId || '',
+        owner: shot?.owner || null,
+        territory: shot?.territory || '',
+        gunOwner: shot?.gunOwner || null,
+        aircraft: Array.isArray(shot?.aircraft)
+          ? shot.aircraft.map((row) => ({
+            type: row?.type,
+            quantity: Math.max(0, Math.floor(Number(row?.quantity) || 0)),
+          })).filter((row) => row.type && row.quantity > 0)
+          : [],
+      })).filter((shot) => shot.moveId && shot.territory && shot.aircraft.length)
+      : [];
+    this._flyoverPlan = null;
     this.undoLockMoveCount = Number.isFinite(Number(data.undoLockMoveCount))
       ? Number(data.undoLockMoveCount)
       : 0;

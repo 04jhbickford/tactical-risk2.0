@@ -110,7 +110,7 @@ console.log('=== who is offered the button ===');
   check('infantry alone is not offered', !plotCourseOffered({
     turnPhase: 'combat_move', selection: { infantry: 1 }, unitDefs, gameState: gs, fromName: 'Evenki',
   }));
-  check('noncombat is not offered', !plotCourseOffered({
+  check('noncombat air is offered', plotCourseOffered({
     turnPhase: 'non_combat_move', selection: { bomber: 2 }, unitDefs, gameState: gs, fromName: 'Evenki',
   }));
   const session = createPlotSession({
@@ -440,7 +440,7 @@ console.log('=== pane stays up, handlers, phone viewport ===');
   const ncm = mount(air, 'Russia');
   ncm.moveSelectedUnits = { bomber: 1 };
   ncm.flushRender();
-  check('Plot Course is not offered outside Combat Movement', !ncm.contentEl.innerHTML.includes('data-action="plot-course"'));
+  check('Plot Course is offered for air in Non-Combat Movement', ncm.contentEl.innerHTML.includes('data-action="plot-course"'));
   air.turnPhase = TURN_PHASES.COMBAT_MOVE;
 
   rootEl.classList.add('mobile-shell');
