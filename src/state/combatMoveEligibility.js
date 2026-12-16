@@ -1,6 +1,8 @@
 import { hasLegalAirLandingFrom, wasFriendlyAtTurnStart } from './airLanding.js';
 import {
+  listNcmParadropDestinations,
   listParadropDestinations,
+  ncmCarryReady,
   playerHasParatroopers,
   pureParadropSelection,
 } from './paratroopers.js';
@@ -673,17 +675,23 @@ function paradropUnitsOf(selection, unitDefs) {
 // Null when this selection is not a paradrop. An array (possibly empty)
 // when it is, so a too-large load offers no destination.
 function paradropDestsForUnits(gameState, fromName, units, unitDefs) {
-  if (gameState?.turnPhase !== 'combat_move') return null;
+  const combat = gameState?.turnPhase === 'combat_move';
+  const ncm = gameState?.turnPhase === 'non_combat_move';
+  if (!combat && !ncm) return null;
   const playerId = gameState.currentPlayer?.id;
   if (!playerHasParatroopers(gameState, playerId)) return null;
   const counts = pureParadropSelection(units);
   if (!counts) return null;
   if (counts.infantry > counts.bombers) return [];
-  return listParadropDestinations(gameState, fromName, playerId, unitDefs).map((row) => ({
+  if (ncm && !ncmCarryReady(gameState, fromName, playerId, counts)) return [];
+  const list = combat
+    ? listParadropDestinations(gameState, fromName, playerId, unitDefs)
+    : listNcmParadropDestinations(gameState, fromName, playerId, unitDefs);
+  return list.map((row) => ({
     name: row.name,
     distance: row.distance,
     via: 'paradrop',
-    attack: true,
+    attack: combat,
   }));
 }
 

@@ -52,7 +52,7 @@ const { promptCityState } = await import(pathToFileURL(join(root, 'src/ui/citySt
 const { AIController } = await import(pathToFileURL(join(root, 'src/ai/aiController.js')));
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
-const STAMP = 'V2.81.57-unified.92';
+const STAMP = 'V2.81.57-unified.93';
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -135,9 +135,9 @@ console.log('=== stamp and groups ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.92', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.93', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .92', [
+  check('index.html pins .93', [
     `name="tr-game-version" content="${STAMP}"`,
     `window.__TR_GAME_VERSION = '${STAMP}'`,
     `var LOCKED = '${STAMP}'`,
@@ -149,7 +149,7 @@ console.log('=== stamp and groups ===');
   const byId = Object.fromEntries(BATTLE_SPHERE_GROUPS.map((group) => [group.id, group.techIds.slice()]));
   check('Air lists Paratroopers',
     JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
-  check('Land is unchanged', JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery']));
+  check('Land lists Partisans', JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery', 'partisans']));
   check('Naval is Super Subs, Advanced Naval Range, Expanded Carriers, Large Transports',
     JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
   check('Cruiser Transports stays commented',
@@ -158,12 +158,14 @@ console.log('=== stamp and groups ===');
     JSON.stringify(byId.economy) === JSON.stringify([
       'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
     ]));
-  check('Paratroopers is live and Partisans stays commented',
-    /'paratroopers'/.test(source) && !/\/\/ 'paratroopers'/.test(source) && /\/\/ 'partisans'/.test(source));
+  check('Paratroopers and Partisans are live and Cruiser Transports stays commented',
+    /'paratroopers'/.test(source) && !/\/\/ 'paratroopers'/.test(source)
+    && /'partisans'/.test(source) && !/\/\/ 'partisans'/.test(source)
+    && /\/\/ 'cruiserTransports'/.test(source));
   const live = battleSphereResearchIds();
   check('live research matches the groups', live.includes('largeTransports') && live.includes('cityState')
-    && live.includes('paratroopers')
-    && !live.includes('cruiserTransports') && !live.includes('partisans'));
+    && live.includes('paratroopers') && live.includes('partisans')
+    && !live.includes('cruiserTransports'));
   const sphere = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'battleSphere' });
   const classic = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'classic' });
   const expanded = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'expanded' });
@@ -402,7 +404,9 @@ console.log('=== city state ===');
   check('the factory can place on a later turn', nextTurn.success === true);
 
   applyTerritoryCapture(gs, 'Coast', { playerId: 'ger', previousOwner: 'usa' });
-  check('a captor gets the map value', gs.getEffectiveIpc('Coast') === 3);
+  check('a captor keeps the city state IPC',
+    gs.getEffectiveIpc('Coast') === 5
+    && gs.incomePayout('ger').lines.some((row) => row.name === 'Coast' && row.ipc === 5));
   check('a captor gets normal factory capacity', gs.getFactoryCapacity('Coast') === 5 && factoryOutput(gs, 'Coast', 'ger') === 5);
   applyTerritoryCapture(gs, 'Coast', { playerId: 'usa', previousOwner: 'ger' });
   check('recapture restores the city state', gs.getEffectiveIpc('Coast') === 5 && gs.getFactoryCapacity('Coast') === 15);

@@ -63,17 +63,32 @@ export function pickCityStateTerritory(gameState, playerId) {
   return best;
 }
 
-// IPC while this owner still holds the territory they chose. Otherwise null.
+// The player who still has the tech and named this territory. Capture
+// does not clear the name. Null when nobody's City State is this land.
+export function cityStateSourceId(gameState, territoryName) {
+  if (!territoryName) return null;
+  for (const [id, row] of Object.entries(gameState?.playerState || {})) {
+    if (row?.cityStateTerritory !== territoryName) continue;
+    if (!playerHasTech(gameState, id, CITY_STATE)) continue;
+    return id;
+  }
+  return null;
+}
+
+// IPC for whoever currently holds the City State territory. The increased
+// value stays after an enemy capture. Otherwise null.
 export function cityStateIncome(gameState, playerId, territoryName) {
   if (!playerId || !territoryName) return null;
-  if (!playerHasTech(gameState, playerId, CITY_STATE)) return null;
-  if (cityStateTerritoryName(gameState, playerId) !== territoryName) return null;
+  if (!cityStateSourceId(gameState, territoryName)) return null;
+  const owner = gameState.getOwner?.(territoryName) ?? gameState.territoryState?.[territoryName]?.owner;
+  if (owner !== playerId) return null;
   return cityStateIpcAmount(gameState?.gameOptions);
 }
 
-// Factory output while the tech owner holds it. Otherwise null.
+// Factory output only while the tech owner holds it. A captor keeps a
+// normal minor factory. Otherwise null.
 export function cityStateFactoryBase(gameState, territoryName, ownerId) {
-  if (!ownerId || cityStateIncome(gameState, ownerId, territoryName) == null) return null;
+  if (!ownerId || cityStateSourceId(gameState, territoryName) !== ownerId) return null;
   return cityStateFactoryAmount(gameState?.gameOptions);
 }
 

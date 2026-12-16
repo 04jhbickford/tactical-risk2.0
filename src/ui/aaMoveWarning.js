@@ -3,7 +3,6 @@
 // Same confirm chrome as the landing warning. No new colours.
 
 import { isMobileShell } from './mobileShell.js';
-import { formatUnitName } from '../utils/unitNames.js';
 import { formatAaKilledLine } from '../state/ownerLosses.js';
 
 const WARNING = 'Such movement will incur enemy AA fire -- do you wish to continue?';
@@ -85,112 +84,6 @@ function backdropClose(root, onClose) {
   if (backdrop) backdrop.addEventListener('click', onClose);
 }
 
-function unitWord(type, n) {
-  const name = formatUnitName(type);
-  if (n === 1) return name;
-  if (name === 'Infantry' || name === 'Artillery' || /s$/i.test(name)) return name;
-  return `${name}s`;
-}
-
-export function confirmFlyoverCasualties(groups, unitDefs) {
-  const doc = docOf();
-  const preselect = {};
-  for (const group of groups || []) {
-    if ((group?.hits || 0) <= 0) continue;
-    preselect[group.territory] = { ...(group.preselect || {}) };
-  }
-  if (!doc) return Promise.resolve(preselect);
-  const pending = (groups || []).filter((group) => (group?.hits || 0) > 0);
-  if (!pending.length) return Promise.resolve(preselect);
-  return new Promise((resolve) => {
-    const { root, panel } = shell(doc, 'Choose AA casualties', { aaCasualties: '1' });
-    const msg = doc.createElement('p');
-    msg.className = 'tr-confirm-message';
-    msg.textContent = 'Choose which aircraft AA shoots down';
-    panel.appendChild(msg);
-    const picks = {};
-    for (const group of pending) {
-      picks[group.territory] = { ...(group.preselect || {}) };
-      const block = doc.createElement('div');
-      block.className = 'tr-confirm-list';
-      block.dataset.aaTerritory = group.territory;
-      const title = doc.createElement('p');
-      title.className = 'tr-confirm-message';
-      title.textContent = `${group.territory}: ${group.hits} hit${group.hits === 1 ? '' : 's'}`;
-      block.appendChild(title);
-      const count = doc.createElement('p');
-      count.className = 'tr-confirm-message';
-      count.dataset.aaCount = group.territory;
-      block.appendChild(count);
-      for (const craft of group.aircraft || []) {
-        const row = doc.createElement('div');
-        row.className = 'tr-aa-step';
-        const name = doc.createElement('span');
-        name.textContent = unitWord(craft.type, craft.quantity);
-        const minus = button(doc, '−', 'cancel', { aaDelta: '-1', aaType: craft.type, aaTerritory: group.territory });
-        const value = doc.createElement('span');
-        value.dataset.aaValue = `${group.territory}:${craft.type}`;
-        const plus = button(doc, '+', 'cancel', { aaDelta: '1', aaType: craft.type, aaTerritory: group.territory });
-        row.appendChild(name);
-        row.appendChild(minus);
-        row.appendChild(value);
-        row.appendChild(plus);
-        block.appendChild(row);
-      }
-      panel.appendChild(block);
-    }
-    const actions = doc.createElement('div');
-    actions.className = 'tr-confirm-actions';
-    const confirm = button(doc, 'Confirm', 'ok', { aaChoice: 'confirm' });
-    actions.appendChild(confirm);
-    panel.appendChild(actions);
-    const paint = () => {
-      let ready = true;
-      for (const group of pending) {
-        const selected = Object.values(picks[group.territory] || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
-        const node = root.querySelector(`[data-aa-count="${cssEscape(group.territory)}"]`);
-        if (node) node.textContent = `${selected}/${group.hits}`;
-        if (selected !== group.hits) ready = false;
-        for (const craft of group.aircraft || []) {
-          const value = root.querySelector(`[data-aa-value="${cssEscape(`${group.territory}:${craft.type}`)}"]`);
-          if (value) value.textContent = String(picks[group.territory]?.[craft.type] || 0);
-        }
-      }
-      confirm.disabled = !ready;
-    };
-    root.addEventListener('click', (event) => {
-      const target = event.target?.closest?.('[data-aa-delta]');
-      if (!target) return;
-      const territory = target.dataset.aaTerritory;
-      const type = target.dataset.aaType;
-      const delta = Number(target.dataset.aaDelta) || 0;
-      const group = pending.find((row) => row.territory === territory);
-      if (!group || !type) return;
-      const have = (group.aircraft || []).find((row) => row.type === type)?.quantity || 0;
-      const current = picks[territory][type] || 0;
-      const next = Math.max(0, Math.min(have, current + delta));
-      const total = Object.entries(picks[territory]).reduce((sum, [key, n]) => (
-        sum + (key === type ? 0 : (Number(n) || 0))
-      ), 0);
-      if (total + next > group.hits) return;
-      picks[territory][type] = next;
-      paint();
-    });
-    confirm.addEventListener('click', () => {
-      root.remove();
-      resolve(picks);
-    });
-    doc.body.appendChild(root);
-    paint();
-    confirm.focus();
-  });
-}
-
-function cssEscape(value) {
-  if (typeof CSS !== 'undefined' && CSS.escape) return CSS.escape(value);
-  return String(value).replace(/"/g, '\\"');
-}
-
 export function flyoverLossLines(summary, players) {
   const lines = [];
   for (const row of summary || []) {
@@ -245,11 +138,7 @@ export async function presentFlyoverAa(gameState, unitDefs) {
     gameState.commitFlyoverAa?.({});
     return null;
   }
-  let choices = {};
-  if (plan.some((group) => group.hits > 0) && gameState.currentPlayer?.isAI !== true) {
-    choices = await confirmFlyoverCasualties(plan, unitDefs);
-  }
-  const summary = gameState.commitFlyoverAa(choices, unitDefs) || [];
+  const summary = gameState.commitFlyoverAa(null, unitDefs) || [];
   if (gameState.currentPlayer?.isAI !== true && summary.length) {
     await showFlyoverLosses(summary, gameState.players);
   }

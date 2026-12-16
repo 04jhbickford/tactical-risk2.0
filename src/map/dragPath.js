@@ -7,7 +7,12 @@
 import { combatAirReturnRange } from '../state/airLanding.js';
 import { landBlitzOptions } from '../state/mechanizedInfantry.js';
 import { sharedMoveDestinations } from '../state/combatMoveEligibility.js';
-import { listParadropDestinations, playerHasParatroopers, pureParadropSelection } from '../state/paratroopers.js';
+import {
+  listNcmParadropDestinations,
+  listParadropDestinations,
+  playerHasParatroopers,
+  pureParadropSelection,
+} from '../state/paratroopers.js';
 import { statTechMoveBonus } from '../state/techStats.js';
 
 export const DRAG_PATH_YELLOW = '#ffeb3b';
@@ -184,9 +189,12 @@ export function dragMovementRoute(gameState, {
   ).map((row) => row.name));
   if (!allowed.has(to)) return null;
   const picked = [...groups.air, ...groups.land].map((unit) => ({ type: unit.type, quantity: unit.quantity }));
-  if (isCombatMove && playerHasParatroopers(gameState, playerId) && pureParadropSelection(picked)) {
-    const drop = listParadropDestinations(gameState, from, playerId, unitDefs)
-      .find((row) => row.name === to);
+  if (playerHasParatroopers(gameState, playerId) && pureParadropSelection(picked)
+    && (isCombatMove || gameState.turnPhase === 'non_combat_move')) {
+    const list = isCombatMove
+      ? listParadropDestinations(gameState, from, playerId, unitDefs)
+      : listNcmParadropDestinations(gameState, from, playerId, unitDefs);
+    const drop = list.find((row) => row.name === to);
     if (drop?.path?.length) {
       return { names: drop.path.slice(), distance: drop.distance, kind: 'paradrop' };
     }

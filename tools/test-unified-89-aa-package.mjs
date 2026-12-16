@@ -24,7 +24,7 @@ const {
   DEFAULT_GAME_OPTIONS,
   normalizeGameOptions,
 } = await import(pathToFileURL(join(root, 'src/gameOptions.js')));
-const { cheapestAaCasualties } = await import(pathToFileURL(join(root, 'src/state/aaFire.js')));
+const { aaPlaneShots, applyAaRolls } = await import(pathToFileURL(join(root, 'src/state/aaFire.js')));
 const { airMoveIncursAaWarning } = await import(pathToFileURL(join(root, 'src/state/alwaysOnAa.js')));
 const { plotCourseOffered } = await import(pathToFileURL(join(root, 'src/ui/plotCourse.js')));
 const { moveUnitsWithRaidPrompt } = await import(pathToFileURL(join(root, 'src/ui/raidPrompt.js')));
@@ -154,15 +154,20 @@ console.log('=== toggle off matches main except warning and casualty choice ==='
     n += 1;
     return n === 1 ? 1 : 6;
   };
+  gs.units.Front[0].id = 'b1';
+  gs.units.Front[1].id = 'f1';
   gs.resolveCombat('Front', unitDefs);
-  check('one AA hit removes the cheaper fighter and leaves the bomber',
-    qty(gs, 'Front', 'fighter') === 0 && qty(gs, 'Front', 'bomber') === 1,
+  check('one AA hit kills the bomber its die was rolled against and leaves the fighter',
+    qty(gs, 'Front', 'fighter') === 1 && qty(gs, 'Front', 'bomber') === 0,
     gs.units.Front);
-  const picked = cheapestAaCasualties([
-    { type: 'bomber', quantity: 1 },
-    { type: 'fighter', quantity: 1 },
-  ], 1, unitDefs);
-  check('the default casualty is the cheapest aircraft', picked.fighter === 1 && !picked.bomber);
+  const fighter = { type: 'fighter', quantity: 1, id: 'f1' };
+  const bomber = { type: 'bomber', quantity: 1, id: 'b1' };
+  const shots = aaPlaneShots([fighter, bomber], unitDefs);
+  const bound = [{ roll: 6, hit: false }, { roll: 1, hit: true }];
+  applyAaRolls(shots, bound, unitDefs);
+  check('each die is bound to one plane and a hit kills that plane',
+    bound[0].planeId === 'f1#0' && bound[1].planeId === 'b1#0'
+    && fighter.quantity === 1 && bomber.quantity === 0);
 }
 
 console.log('=== warning No does not move ===');
@@ -204,9 +209,12 @@ console.log('=== Always On AA resolves at phase end ===');
     return hits === 1 ? 1 : 6;
   };
   gs.moveUnits('Home', 'Front', [{ type: 'bomber', quantity: 1 }, { type: 'fighter', quantity: 1 }], unitDefs);
-  const summary = gs.commitFlyoverAa({ Gap: { bomber: 1 } }, unitDefs);
-  check('an override shoots down the chosen bomber',
-    summary?.[0]?.losses?.bomber === 1 && qty(gs, 'Front', 'bomber') === 0 && qty(gs, 'Front', 'fighter') === 1,
+  const summary = gs.commitFlyoverAa({ Gap: { fighter: 1 } }, unitDefs);
+  check('a casualty choice is ignored and the hit die kills the bomber it was rolled against',
+    summary?.[0]?.rolls?.[0]?.planeId === 'bomber#0'
+    && summary?.[0]?.losses?.bomber === 1
+    && qty(gs, 'Front', 'bomber') === 0
+    && qty(gs, 'Front', 'fighter') === 1,
     summary);
   check('the shot-down bomber is not in the target', qty(gs, 'Front', 'bomber') === 0);
   gs.turnPhase = TURN_PHASES.COMBAT_MOVE;

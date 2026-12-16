@@ -12,7 +12,13 @@ import { listedAircraftMoveLabel } from '../state/airLanding.js';
 import { isLandingCarrier } from '../state/carrierPlacement.js';
 import { moveUnitsWithRaidPrompt } from './raidPrompt.js';
 import { raiderNcmMovementRange } from '../state/strategicBombing.js';
-import { listParadropDestinations, playerHasParatroopers, pureParadropSelection } from '../state/paratroopers.js';
+import {
+  listNcmParadropDestinations,
+  listParadropDestinations,
+  ncmCarryReady,
+  playerHasParatroopers,
+  pureParadropSelection,
+} from '../state/paratroopers.js';
 import { statTechMoveBonus } from '../state/techStats.js';
 
 export class MovementUI {
@@ -1331,10 +1337,19 @@ export class MovementUI {
     const picked = Object.entries(this.selectedUnits || {})
       .filter(([, qty]) => Number(qty) > 0)
       .map(([type, quantity]) => ({ type, quantity: Number(quantity) }));
+    const carryPhase = this.gameState.turnPhase === TURN_PHASES.COMBAT_MOVE
+      || this.gameState.turnPhase === TURN_PHASES.NON_COMBAT_MOVE;
+    const carryCounts = pureParadropSelection(picked);
+    const ncmReady = this.gameState.turnPhase !== TURN_PHASES.NON_COMBAT_MOVE
+      || ncmCarryReady(this.gameState, this.selectedFrom.name, this.gameState.currentPlayer?.id, carryCounts);
     if (playerHasParatroopers(this.gameState, this.gameState.currentPlayer?.id)
-      && pureParadropSelection(picked)
-      && this.gameState.turnPhase === TURN_PHASES.COMBAT_MOVE) {
-      const rows = listParadropDestinations(
+      && carryCounts
+      && carryPhase
+      && ncmReady) {
+      const list = this.gameState.turnPhase === TURN_PHASES.COMBAT_MOVE
+        ? listParadropDestinations
+        : listNcmParadropDestinations;
+      const rows = list(
         this.gameState,
         this.selectedFrom.name,
         this.gameState.currentPlayer?.id,

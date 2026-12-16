@@ -2,6 +2,22 @@
 
 ---
 
+## 12.16.26 — Per-plane AA, Partisans, City State capture, NCM Paratroopers
+
+Stamp `V2.81.57-unified.93`. Schema stays 12. Four Battle Sphere corrections from Rob.
+
+AA, every tech set: each AA die is rolled against one specific aircraft, in board order, and a hit kills that aircraft. Battles and Always On AA flyovers both work this way. The number of dice is unchanged (one per aircraft, no per-gun cap). There is no casualty chooser and the AI does not pick the cheapest. The popup still lists what AA killed. The log still uses one line per loss. A carrying bomber destroyed by AA still loses its infantry.
+
+Partisans, Battle Sphere Land group: at the end of the owner's turn, each land territory they hold with only 0, 1, or 2 of their infantry gains 1 infantry, up to 3. A factory, an AA gun, or any other non-infantry unit blocks. A garrison does not. The log line is `Partisans: Bastion +1 infantry in Ukraine`, or one collapsed line when more than 8 territories qualify. The infantry on the board are the synced result. A `turnEvents` row of type `partisans` stops a reload or another client from spawning them again. No new field is written. Cruiser Transports stays commented.
+
+City State: an enemy who captures the territory keeps its increased IPC value. The factory is a normal minor factory for that captor. The original owner gets the City State IPC and factory capacity back on recapture. The map label, the sidebar, and the tooltip show the value that player collects.
+
+Paratroopers, all versions that have the tech (Battle Sphere only): in Non-Combat Move a bomber can also carry one infantry when neither moved in Combat Move. The destination is a friendly land territory the bomber may end on. The path does not enter hostile land. Undo puts both units back. Combat Move drops are unchanged.
+
+Reports 1582805918343626753, 1582806276877062326, 1582175600788119654, 1582806971881365647, 1582807430159540355. Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-93-rob-fixes.mjs`.
+
 ## 12.16.26 — Battle Sphere Paratroopers
 
 Stamp `V2.81.57-unified.92`. Schema stays 12. Under the Battle Sphere tech set, Paratroopers can be won and works. In Combat Move, each bomber carries one infantry from the territory where both start. The infantry must not have moved yet. The bomber stops in the first hostile land territory on its path and drops the infantry there. The path may cross friendly land and sea zones within the bomber's normal range, including Long Range Aircraft. The drop is one move, written once. An empty enemy territory is captured by the usual land-unit rule. AA in that territory fires at the bomber, and if the bomber is destroyed the infantry is removed too. The bomber then fights in that combat and cannot strategic-bomb on a turn it carried infantry. In the retreat, that infantry may go to any adjacent friendly land territory. The bomber lands in Non-Combat Move with the movement it has left. The log line is `Paratroopers: Bastion drops 1 infantry into Ukraine`. The synced mark is `paradropTurn` on the carrying bomber and the dropped infantry. It is cleared at the end of the turn. Cruiser Transports and Partisans stay commented. Classic and Expanded do not offer Paratroopers. Without the technology, bomber and infantry movement is unchanged.

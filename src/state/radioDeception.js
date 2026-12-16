@@ -8,6 +8,7 @@
 
 import { TECH_SET_BATTLE_SPHERE, battleSphereResearchIds } from './battleSphere.js';
 import { BATTLE_SPHERE_ECONOMY_TECH } from './economyTechs.js';
+import { BATTLE_SPHERE_PARTISANS_TECH } from './partisans.js';
 import { BATTLE_SPHERE_PARATROOPERS_TECH } from './paratroopers.js';
 import { BATTLE_SPHERE_STAT_TECH } from './techStats.js';
 
@@ -71,7 +72,7 @@ export function researchableTechIds(classicIds, gameOptions) {
     const classic = new Set(ids);
     return battleSphereResearchIds().filter((id) => (
       classic.has(id) || !!BATTLE_SPHERE_STAT_TECH[id] || !!BATTLE_SPHERE_ECONOMY_TECH[id]
-      || !!BATTLE_SPHERE_PARATROOPERS_TECH[id]
+      || !!BATTLE_SPHERE_PARATROOPERS_TECH[id] || !!BATTLE_SPHERE_PARTISANS_TECH[id]
     ));
   }
   if (expandedTechEnabled(gameOptions)) {
@@ -92,6 +93,9 @@ export function resolveTechInfo(techId, classicTable, gameOptions) {
   }
   if (gameOptions?.techSet === TECH_SET_BATTLE_SPHERE && BATTLE_SPHERE_PARATROOPERS_TECH[techId]) {
     return BATTLE_SPHERE_PARATROOPERS_TECH[techId];
+  }
+  if (gameOptions?.techSet === TECH_SET_BATTLE_SPHERE && BATTLE_SPHERE_PARTISANS_TECH[techId]) {
+    return BATTLE_SPHERE_PARTISANS_TECH[techId];
   }
   if (expandedTechEnabled(gameOptions) && EXPANDED_TECH[techId]) return EXPANDED_TECH[techId];
   return null;

@@ -4,7 +4,7 @@
 // that resolves the same queue gets the same hits.
 
 import { aaGunDefendValue } from './radioDeception.js';
-import { cheapestAaCasualties } from './aaFire.js';
+import { paradropBomberCount, removeParadropInfantry } from './paratroopers.js';
 import { enemyFactoryAt } from './strategicBombing.js';
 
 export function alwaysOnAaEnabled(gameState) {
@@ -66,12 +66,13 @@ export function airMoveIncursAaWarning(gameState, from, to, units, unitDefs) {
   return bombing && !!enemyFactoryAt(gameState, to, owner);
 }
 
-export function flyoverShotsForMove(gameState, { moveId, from, to, units, unitDefs, owner } = {}) {
+export function flyoverShotsForMove(gameState, { moveId, from, to, units, unitDefs, owner, path } = {}) {
   if (!alwaysOnAaEnabled(gameState)) return [];
   const air = airRows(units, unitDefs);
   if (!owner || !air.length || !moveId) return [];
+  const route = Array.isArray(path) && path.length >= 2 ? path : airMovePath(gameState, from, to);
   const shots = [];
-  for (const name of airMovePath(gameState, from, to)) {
+  for (const name of route) {
     if (name === from) continue;
     const gunOwner = enemyAaGunOwner(gameState, name, owner);
     if (!gunOwner) continue;
@@ -138,7 +139,37 @@ export function stampFlyoverRolls(pending, groups) {
   });
 }
 
+// One plane per aircraft in the merged list. Same order every peer
+// rebuilds from the queued counts. A stored roll list binds by that index.
+function flyoverPlanes(aircraft) {
+  const planes = [];
+  const seen = {};
+  for (const row of aircraft || []) {
+    const qty = Math.max(0, Math.floor(Number(row?.quantity) || 0));
+    if (!row?.type || qty <= 0) continue;
+    for (let i = 0; i < qty; i += 1) {
+      const n = seen[row.type] || 0;
+      seen[row.type] = n + 1;
+      planes.push({ id: `${row.type}#${n}`, type: row.type });
+    }
+  }
+  return planes;
+}
+
+function bindFlyoverRolls(planes, rolls) {
+  return (rolls || []).map((row, index) => {
+    const plane = planes[index];
+    return {
+      roll: Math.max(1, Math.min(6, Math.floor(Number(row?.roll) || 1))),
+      hit: !!row?.hit,
+      planeId: plane?.id || null,
+      type: plane?.type || null,
+    };
+  });
+}
+
 export function planFlyoverResolution(gameState, unitDefs = {}) {
+  void unitDefs;
   const active = activeFlyoverShots(gameState?.pendingFlyoverAa, gameState?.moveHistory);
   const groups = [];
   const byTerritory = new Map();
@@ -152,9 +183,9 @@ export function planFlyoverResolution(gameState, unitDefs = {}) {
         need: aaGunDefendValue(gameState, shot.gunOwner),
         aircraft: [],
         removals: [],
+        planes: [],
         rolls: [],
         hits: 0,
-        preselect: {},
       };
       byTerritory.set(shot.territory, group);
       groups.push(group);
@@ -169,7 +200,7 @@ export function planFlyoverResolution(gameState, unitDefs = {}) {
     }
   }
   for (const group of groups) {
-    const count = group.aircraft.reduce((sum, row) => sum + row.quantity, 0);
+    group.planes = flyoverPlanes(group.aircraft);
     const stored = (active || []).find((shot) => (
       shot.territory === group.territory
       && shot.rolled === true
@@ -177,13 +208,10 @@ export function planFlyoverResolution(gameState, unitDefs = {}) {
       && shot.rolls.length > 0
     ));
     if (stored) {
-      group.rolls = stored.rolls.map((row) => ({
-        roll: Math.max(1, Math.min(6, Math.floor(Number(row?.roll) || 1))),
-        hit: !!row?.hit,
-      }));
-      group.hits = group.rolls.filter((row) => row.hit).length;
+      group.rolls = bindFlyoverRolls(group.planes, stored.rolls);
     } else {
-      for (let i = 0; i < count; i += 1) {
+      const faces = [];
+      for (let i = 0; i < group.planes.length; i += 1) {
         const roll = typeof gameState._rollDie === 'function'
           ? gameState._rollDie({
             context: 'aa',
@@ -195,48 +223,13 @@ export function planFlyoverResolution(gameState, unitDefs = {}) {
           })
           : 1;
         const face = Math.max(1, Math.min(6, Math.floor(Number(roll) || 1)));
-        const hit = face <= group.need;
-        group.rolls.push({ roll: face, hit });
-        if (hit) group.hits += 1;
+        faces.push({ roll: face, hit: face <= group.need });
       }
+      group.rolls = bindFlyoverRolls(group.planes, faces);
     }
-    group.preselect = cheapestAaCasualties(
-      group.aircraft.map((row) => ({ type: row.type, quantity: row.quantity })),
-      group.hits,
-      unitDefs,
-    );
+    group.hits = group.rolls.filter((row) => row.hit).length;
   }
   return groups;
-}
-
-export function clampAaPick(aircraft, hits, picked, unitDefs) {
-  const avail = {};
-  for (const row of aircraft || []) {
-    const qty = Math.max(0, Math.floor(Number(row?.quantity) || 0));
-    if (!row?.type || qty <= 0) continue;
-    avail[row.type] = (avail[row.type] || 0) + qty;
-  }
-  const out = {};
-  let left = Math.max(0, Math.floor(Number(hits) || 0));
-  for (const [type, raw] of Object.entries(picked || {})) {
-    if (left <= 0) break;
-    const take = Math.min(left, avail[type] || 0, Math.max(0, Math.floor(Number(raw) || 0)));
-    if (take <= 0) continue;
-    out[type] = take;
-    avail[type] -= take;
-    left -= take;
-  }
-  if (left > 0) {
-    const extra = cheapestAaCasualties(
-      Object.entries(avail).map(([type, quantity]) => ({ type, quantity })),
-      left,
-      unitDefs,
-    );
-    for (const [type, n] of Object.entries(extra)) {
-      out[type] = (out[type] || 0) + n;
-    }
-  }
-  return out;
 }
 
 function takeFromTerritory(gameState, territory, owner, type, count) {
@@ -268,21 +261,39 @@ function takeFromTerritory(gameState, territory, owner, type, count) {
   return Math.max(0, Math.floor(Number(count) || 0)) - left;
 }
 
-export function applyFlyoverPlan(gameState, groups, choicesByTerritory, unitDefs = {}) {
+function noteParadropCargo(gameState, territory, beforeBombers) {
+  const after = paradropBomberCount(gameState?.units?.[territory]);
+  const lost = Math.max(0, beforeBombers - after);
+  if (lost <= 0) return 0;
+  return removeParadropInfantry(gameState?.units?.[territory], lost);
+}
+
+// Each hit removes the plane that die was rolled against. A passed
+// choice is ignored. A carrying bomber that dies takes its infantry.
+export function applyFlyoverPlan(gameState, groups) {
   const summary = [];
   for (const group of groups || []) {
-    const choice = choicesByTerritory && Object.prototype.hasOwnProperty.call(choicesByTerritory, group.territory)
-      ? choicesByTerritory[group.territory]
-      : group.preselect;
-    const picked = { ...clampAaPick(group.aircraft, group.hits, choice, unitDefs) };
+    const picked = {};
+    for (const roll of group.rolls || []) {
+      if (!roll?.hit || !roll.type) continue;
+      picked[roll.type] = (picked[roll.type] || 0) + 1;
+    }
     const losses = {};
+    const cargoAt = new Map();
     for (const row of group.removals || []) {
       const want = Math.min(row.quantity, picked[row.type] || 0);
       if (want <= 0) continue;
+      if (!cargoAt.has(row.removeFrom)) {
+        cargoAt.set(row.removeFrom, paradropBomberCount(gameState?.units?.[row.removeFrom]));
+      }
       const taken = takeFromTerritory(gameState, row.removeFrom, group.owner, row.type, want);
       if (taken <= 0) continue;
       picked[row.type] = Math.max(0, (picked[row.type] || 0) - taken);
       losses[row.type] = (losses[row.type] || 0) + taken;
+    }
+    for (const [territory, before] of cargoAt) {
+      const cargo = noteParadropCargo(gameState, territory, before);
+      if (cargo > 0) losses.infantry = (losses.infantry || 0) + cargo;
     }
     summary.push({
       territory: group.territory,

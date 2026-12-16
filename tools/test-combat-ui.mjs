@@ -203,17 +203,20 @@ console.log('=== AA result phase is shown (hits and 0-hits) ===');
   ui._rollAAFire();
   Math.random = origRandom;
 
-  check('hits open the casualty choice', ui.combatState.phase === 'selectAACasualties');
+  check('hits open the AA result and not a casualty chooser',
+    ui.combatState.phase === AA_RESULT_PHASE && ui.combatState.phase !== 'selectAACasualties');
   check('3 aircraft → 3 hits recorded', ui.combatState.aaResults.hits === 3);
   check('hits paint dice + header',
     ui.el.innerHTML.includes('AA Fire Results: 3 hit(s)') && ui.el.innerHTML.includes('class="die hit"'));
-  check('cheapest aircraft die first (fighters before bomber)',
+  check('each plane die removes that plane',
     ui.combatState.selectedAACasualties.fighter === 2
-    && ui.combatState.selectedAACasualties.bomber === 1);
+    && ui.combatState.selectedAACasualties.bomber === 1
+    && ui.combatState.aaResults.rolls.every((row) => row.planeId && row.hit));
   check('result names aircraft lost',
     ui.el.innerHTML.includes('Aircraft lost') && ui.el.innerHTML.includes('fighter'));
-  check('the attacker can choose which aircraft AA kills', ui.el.innerHTML.includes('Select 3 Aircraft to Lose'));
-  ui._applyAACasualties({ proceed: false });
+  check('the attacker is not asked to choose which aircraft AA kills',
+    !ui.el.innerHTML.includes('Select 3 Aircraft to Lose')
+    && !ui.el.innerHTML.includes('to Lose'));
   check('hits log names the losses',
     ui.actionLog.entries[0].data.message.includes('3 hit(s)')
     && ui.actionLog.entries[0].data.message.includes('fighter'));
@@ -478,10 +481,13 @@ console.log('=== V2.81.55 AA wipe fail-close + telemetry ===');
   ui._rollAAFire();
   Math.random = origRandom;
 
-  check('AA wipe preselects every aircraft',
-    ui.combatState.phase === 'selectAACasualties'
+  check('AA wipe removes every targeted aircraft without a chooser',
+    ui.combatState.phase === AA_RESULT_PHASE
+    && ui.combatState.phase !== 'selectAACasualties'
     && ui.combatState.selectedAACasualties.fighter === 3
-    && ui.combatState.aaResults.hits === 3);
+    && ui.combatState.aaResults.hits === 3
+    && ui.combatState.aaResults.rolls.length === 3
+    && ui.combatState.aaResults.rolls.every((row) => row.planeId));
   ui._applyAACasualties({ proceed: false });
   check('AA wipe removes every aircraft stack (same type does not overwrite)',
     countLivingUnits(ui.combatState.attackers) === 0);

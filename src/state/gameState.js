@@ -32,7 +32,7 @@ import {
   wasFriendlyAtTurnStart,
 } from './airLanding.js';
 import { airCombatMoveMayOccupy, landOnlySeaAttackIllegal, moveSelectionProfile, seaZoneHasEnemyForAirAttack } from './combatMoveEligibility.js';
-import { aaShotTargets, applyAaRolls } from './aaFire.js';
+import { aaPlaneShots, applyAaRolls } from './aaFire.js';
 import {
   activeFlyoverShots,
   applyFlyoverPlan,
@@ -219,6 +219,7 @@ import {
   paradropRetreatApplies,
   removeParadropInfantry,
 } from './paratroopers.js';
+import { spawnPartisans } from './partisans.js';
 import {
   CITY_STATE,
   CONVOY_BLOCKADES,
@@ -617,10 +618,10 @@ function matchLogLines(events, actorId, players) {
     const tail = ping.filter((line) => /Lost/.test(line) || /lost to/.test(line));
     lines = [...body, ...(tail.length ? tail : ['-No territories lost'])];
   }
-  const economy = (events || [])
-    .filter((ev) => ev && ev.undone !== true && ev.type === 'economy' && ev.message)
+  const notes = (events || [])
+    .filter((ev) => ev && ev.undone !== true && ev.message && (ev.type === 'economy' || ev.type === 'partisans'))
     .map((ev) => String(ev.message));
-  return economy.length ? lines.concat(economy) : lines;
+  return notes.length ? lines.concat(notes) : lines;
 }
 
 export class GameState {
@@ -3717,6 +3718,14 @@ export class GameState {
       console.warn(`nextTurn() ignored: game phase is '${this.phase}', not playing`);
       return;
     }
+    const endingId = this.currentPlayer?.id;
+    const partisanLines = spawnPartisans(this, endingId);
+    if (partisanLines.length) {
+      try { this._rebuildMatchLog(); } catch { /* the log must not block the turn */ }
+      for (const message of partisanLines) {
+        try { this.onEconomyLog?.(message); } catch { /* the panel may be absent */ }
+      }
+    }
     respawnOriginalGarrison(this, this.currentPlayer?.id);
     clearRaidedForTurnEnd(this.units);
     clearParadropForTurnEnd(this.units);
@@ -4121,6 +4130,7 @@ export class GameState {
       gameState: this,
       playerId: player.id,
       isCombatMove,
+      isNonCombatMove,
       units: unitsToMove,
       from: fromTerritory,
       to: toTerritory,
@@ -4828,7 +4838,9 @@ export class GameState {
           || Object.keys(takenByMovementUsed).some((key) => (Number(key) || 0) > 0)
         )) {
           const maxAir = maxMovement + (this.hasTech(player.id, 'longRangeAircraft') ? 2 : 0);
-          const hopRaw = this._calculateAirDistance(fromTerritory, toTerritory);
+          const hopRaw = (carrying && moveUnit.type === 'bomber' && Number.isFinite(drop.distance))
+            ? drop.distance
+            : this._calculateAirDistance(fromTerritory, toTerritory);
           const hop = hopRaw >= 999 ? 1 : Math.max(1, hopRaw);
           const assignRaid = raid && moveUnit.type === 'bomber';
           for (const [srcStr, quantity] of Object.entries(takenByMovementUsed)) {
@@ -5064,7 +5076,14 @@ export class GameState {
         : {}),
       ...(carrying ? { paradrop: true } : {}),
     });
-    this._queueAlwaysOnAa(moveId, fromTerritory, toTerritory, unitsToMove, unitDefs);
+    this._queueAlwaysOnAa(
+      moveId,
+      fromTerritory,
+      toTerritory,
+      unitsToMove,
+      unitDefs,
+      carrying ? drop.path : null,
+    );
 
     // Track air unit origins for post-combat landing (combat move only)
     if (isCombatMove) {
@@ -5175,7 +5194,7 @@ export class GameState {
     return id;
   }
 
-  _queueAlwaysOnAa(moveId, from, to, units, unitDefs) {
+  _queueAlwaysOnAa(moveId, from, to, units, unitDefs, path = null) {
     if (!this.pendingFlyoverAa) this.pendingFlyoverAa = [];
     const shots = flyoverShotsForMove(this, {
       moveId,
@@ -5184,6 +5203,7 @@ export class GameState {
       units,
       unitDefs,
       owner: this.currentPlayer?.id,
+      path,
     });
     if (shots.length) this.pendingFlyoverAa.push(...shots);
   }
@@ -6420,11 +6440,11 @@ export class GameState {
       if (seat) break;
     }
     if (!seat) seat = guns[0].owner || null;
-    const targets = aaShotTargets(attackers, unitDefs);
-    if (!targets.length) return null;
+    const shots = aaPlaneShots(attackers, unitDefs);
+    if (!shots.length) return null;
     const rolls = [];
     let hits = 0;
-    for (let i = 0; i < targets.length; i += 1) {
+    for (const shot of shots) {
       const roll = this._rollDie({
         context: 'aa',
         side: 'defender',
@@ -6433,11 +6453,11 @@ export class GameState {
         playerSeat: seat,
       });
       const hit = roll <= need;
-      rolls.push({ roll, hit });
+      rolls.push({ roll, hit, planeId: shot.id, type: shot.type });
       if (hit) hits += 1;
     }
     const beforeBombers = paradropBomberCount(attackers);
-    const losses = applyAaRolls(targets, rolls, unitDefs);
+    const losses = applyAaRolls(shots, rolls, unitDefs);
     const cargo = removeParadropInfantry(attackers, beforeBombers - paradropBomberCount(attackers));
     if (cargo > 0) losses.infantry = (losses.infantry || 0) + cargo;
     return { need, rolls, hits, losses };

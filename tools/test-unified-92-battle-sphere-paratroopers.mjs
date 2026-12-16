@@ -55,7 +55,7 @@ const { hasLegalAirLandingFrom } = await import(pathToFileURL(join(root, 'src/st
 const { CombatUI } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')));
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
-const STAMP = 'V2.81.57-unified.92';
+const STAMP = 'V2.81.57-unified.93';
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -164,9 +164,9 @@ console.log('=== stamp and group ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.92', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.93', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .92', [
+  check('index.html pins .93', [
     `name="tr-game-version" content="${STAMP}"`,
     `window.__TR_GAME_VERSION = '${STAMP}'`,
     `var LOCKED = '${STAMP}'`,
@@ -178,12 +178,13 @@ console.log('=== stamp and group ===');
   const byId = Object.fromEntries(BATTLE_SPHERE_GROUPS.map((group) => [group.id, group.techIds.slice()]));
   check('Air lists Paratroopers', byId.air.includes('paratroopers')
     && byId.air.indexOf('paratroopers') === byId.air.length - 1);
-  check('Cruiser Transports and Partisans stay commented',
-    /\/\/ 'cruiserTransports'/.test(source) && /\/\/ 'partisans'/.test(source)
-    && !byId.naval.includes('cruiserTransports') && !byId.land.includes('partisans'));
+  check('Partisans is live and Cruiser Transports stays commented',
+    /\/\/ 'cruiserTransports'/.test(source) && !/\/\/ 'partisans'/.test(source)
+    && /'partisans'/.test(source)
+    && !byId.naval.includes('cruiserTransports') && byId.land.includes('partisans'));
   const live = battleSphereResearchIds();
-  check('live research includes Paratroopers only of the three',
-    live.includes('paratroopers') && !live.includes('cruiserTransports') && !live.includes('partisans'));
+  check('live research includes Paratroopers and Partisans, not Cruiser Transports',
+    live.includes('paratroopers') && live.includes('partisans') && !live.includes('cruiserTransports'));
   const sphere = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'battleSphere' });
   const classic = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'classic' });
   const expanded = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'expanded' });
@@ -330,7 +331,11 @@ console.log('=== refusals ===');
     { type: 'bomber', quantity: 1 },
     { type: 'infantry', quantity: 1 },
   ], unitDefs);
-  check('non-combat does not mark a drop', ncm.success === true && !flagged(through, 'FriendHold', 'bomber'), ncm.error);
+  check('non-combat marks the carry when neither unit moved',
+    ncm.success === true
+    && !!flagged(through, 'FriendHold', 'bomber')
+    && !!flagged(through, 'FriendHold', 'infantry'),
+    ncm.error);
 
   const plain = board({ techs: [] });
   put(plain, 'Home', 'bomber', 1, 'usa');

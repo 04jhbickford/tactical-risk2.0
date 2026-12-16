@@ -1,80 +1,90 @@
-// One AA die per attacking aircraft. Hits are a count. The attacker
-// chooses which aircraft die. The default selection is the cheapest.
+// One AA die per attacking aircraft, in board order. Each die is bound
+// to one plane. A hit kills that plane. There is no casualty choice.
+// Main rolls one die per plane and has no per-gun cap, so the lists
+// match. If a roll list is shorter, the first planes in this order
+// receive the dice and the rest are not shot.
 
-export function aaShotTargets(attackers, unitDefs) {
-  const targets = [];
+function isAirUnit(unit, unitDefs) {
+  if (!unit?.type) return false;
+  const def = unitDefs?.[unit.type];
+  if (!def) return false;
+  return !!def.isAir;
+}
+
+// Stable id for one aircraft inside a stack. A stack id plus the index
+// within that stack. A stack with no id uses type and a running index.
+export function aaPlaneShots(attackers, unitDefs) {
+  const shots = [];
+  const byStack = new Map();
+  const byType = {};
   for (const unit of attackers || []) {
-    if (!unit || !unitDefs?.[unit.type]?.isAir) continue;
+    if (!isAirUnit(unit, unitDefs)) continue;
     const qty = Math.max(0, Math.floor(Number(unit.quantity) || 0));
-    for (let i = 0; i < qty; i += 1) targets.push(unit);
-  }
-  return targets;
-}
-
-export function cheapestAaCasualties(attackers, hits, unitDefs) {
-  const need = Math.max(0, Math.floor(Number(hits) || 0));
-  const pools = [];
-  for (const unit of attackers || []) {
-    if (!unit?.type) continue;
-    if (unitDefs && unitDefs[unit.type] && !unitDefs[unit.type].isAir) continue;
-    const quantity = Math.max(0, Math.floor(Number(unit.quantity) || 0));
-    if (quantity <= 0) continue;
-    const cost = Number(unitDefs?.[unit.type]?.cost);
-    pools.push({
-      type: unit.type,
-      quantity,
-      cost: Number.isFinite(cost) ? cost : 0,
-    });
-  }
-  const merged = [];
-  for (const pool of pools) {
-    const found = merged.find((row) => row.type === pool.type);
-    if (found) {
-      found.quantity += pool.quantity;
-      found.cost = Math.min(found.cost, pool.cost);
-    } else merged.push({ ...pool });
-  }
-  merged.sort((a, b) => a.cost - b.cost || a.type.localeCompare(b.type));
-  const picked = {};
-  let left = need;
-  for (const pool of merged) {
-    if (left <= 0) break;
-    const take = Math.min(pool.quantity, left);
-    if (take <= 0) continue;
-    picked[pool.type] = (picked[pool.type] || 0) + take;
-    left -= take;
-  }
-  return picked;
-}
-
-export function applyAaSelection(stacks, picked) {
-  const losses = {};
-  for (const [type, raw] of Object.entries(picked || {})) {
-    let left = Math.max(0, Math.floor(Number(raw) || 0));
-    if (!type || left <= 0) continue;
-    for (const unit of stacks || []) {
-      if (left <= 0) break;
-      if (!unit || unit.type !== type) continue;
-      const qty = Math.max(0, Math.floor(Number(unit.quantity) || 0));
-      const take = Math.min(qty, left);
-      if (take <= 0) continue;
-      unit.quantity = qty - take;
-      left -= take;
-      losses[type] = (losses[type] || 0) + take;
+    for (let i = 0; i < qty; i += 1) {
+      const within = byStack.get(unit) || 0;
+      byStack.set(unit, within + 1);
+      const typeIndex = byType[unit.type] || 0;
+      byType[unit.type] = typeIndex + 1;
+      const id = unit.id ? `${unit.id}#${within}` : `${unit.type}#${typeIndex}`;
+      shots.push({
+        id,
+        unit,
+        type: unit.type,
+        owner: unit.owner || null,
+      });
     }
   }
-  return losses;
+  return shots;
 }
 
-export function applyAaRolls(targets, rolls, unitDefs) {
-  const hits = (rolls || []).filter((row) => row?.hit).length;
-  const stacks = [];
+export function aaShotTargets(attackers, unitDefs) {
+  return aaPlaneShots(attackers, unitDefs).map((shot) => shot.unit);
+}
+
+function planesFromTargets(targets, unitDefs) {
+  if (!targets?.length) return [];
+  if (targets[0]?.unit && targets[0]?.id) return targets;
+  const unique = [];
   const seen = new Set();
-  for (const unit of targets || []) {
+  for (const unit of targets) {
     if (!unit || seen.has(unit)) continue;
     seen.add(unit);
-    stacks.push(unit);
+    unique.push(unit);
   }
-  const picked = cheapestAaCasualties(stacks, hits, unitDefs);
-  return applyAaSelection(stacks, picked);
+  const expanded = aaPlaneShots(unique, unitDefs);
+  // aaShotTargets repeats the stack once per plane. Do not expand that
+  // list again. A list of stacks (one object each) still expands by quantity.
+  if (expanded.length === targets.length) {
+    return targets.map((unit, index) => ({
+      id: expanded[index]?.id || `${unit?.type || 'air'}#${index}`,
+      unit,
+      type: unit?.type,
+      owner: unit?.owner || null,
+    }));
+  }
+  return expanded;
+}
+
+// Hits remove the plane that die was rolled against. Losses are counts
+// by type, which is what the popup and the log already print.
+export function applyAaRolls(targets, rolls, unitDefs) {
+  const planes = planesFromTargets(targets, unitDefs);
+  const losses = {};
+  const dice = Math.min(planes.length, (rolls || []).length);
+  for (let i = 0; i < dice; i += 1) {
+    const plane = planes[i];
+    const roll = rolls[i];
+    if (roll && plane) {
+      if (roll.planeId == null) roll.planeId = plane.id;
+      if (roll.type == null) roll.type = plane.type;
+    }
+    if (!roll?.hit || !plane?.unit) continue;
+    const qty = Math.max(0, Math.floor(Number(plane.unit.quantity) || 0));
+    if (qty <= 0) continue;
+    plane.unit.quantity = qty - 1;
+    const type = plane.type || plane.unit.type;
+    if (!type) continue;
+    losses[type] = (losses[type] || 0) + 1;
+  }
+  return losses;
 }

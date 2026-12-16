@@ -89,7 +89,7 @@ export class Sidebar {
       html += `
         <div class="sb-section">
           <div class="sb-label">Production</div>
-          <div class="sb-value">${t.production || 0} IPCs</div>
+          <div class="sb-value">${this.gameState?.getEffectiveIpc?.(t.name) ?? (t.production || 0)} IPCs</div>
         </div>`;
 
       if (continent) {
