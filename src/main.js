@@ -644,7 +644,6 @@ async function init() {
           break;
         }
         if (isCapitalPlacementCommitted(gameState.placeCapital(capitalLand))) {
-          actionLog.logCapitalPlacement(capitalLand, placingPlayer);
           tooltip.hide();
           unitTooltip.hide();
           hidePhoneTooltips('commit');

@@ -2,6 +2,16 @@
 
 ---
 
+## 12.17.26 — Log files each capital under the player who placed it
+
+Stamp `V2.81.57-unified.97`. Schema stays 12. In the Log tab, a capital is listed under the turn of the seat who placed it. Robert's Panama stays on Robert's Turn 1. Medium Bot's East Canada stays on Medium Bot's Turn 1. A second AI who places in the same stretch, Japan at Novosibirsk, is listed too. Human and AI lines both read `🏛️ Capital: <territory>`. A move stays under the seat who moved after that turn passes. A reload, and another view of the same saved lines, keep that grouping. A seat whose capital is already on the game but missing from this device's log is shown from that saved capital, under that seat. An old log line is not moved. A player name with HTML characters is drawn as text.
+
+The line is written when the capital is placed, before the turn index moves, and the seat id is stored on the line as `actorId`. Nothing new is written on the synced game doc.
+
+Reports 1583146976789266603, 1583147236630470718, 1583147837930344459 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-97-log-attribution.mjs`.
+
 ## 12.17.26 — Log shows undo and undone actions in grey
 
 Stamp `V2.81.57-unified.96`. Schema stays 12. In the Log, a movement undo and the move it undid are grey. The undone line is struck through. The undo line starts with a gold ↶. Every other line stays as it was. Undo all greys and strikes every move it undid. The undo entry stores `undoOf` as round, player, and move id, so a reloaded game that hands out `mv1` again cannot strike another player's line. If two lines still share that key, neither is marked. The grey is `#888`, dimmer than the normal `#aaa` log text, and the strike is worked out when the log is drawn. A saved line without that link looks as it did before. Purchase undo still rewrites the purchase line. Mobilize undo still drops the placement. Neither adds an Undo line. Nothing new is written on the synced game doc.

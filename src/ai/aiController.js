@@ -104,7 +104,7 @@ export class AIController {
       ? (this.actionLog.log || this.actionLog.logLocal)
       : (this.actionLog.logLocal || this.actionLog.log);
     if (typeof write !== 'function') return;
-    write.call(this.actionLog, type, { ...data, ai: true, color: player.color });
+    write.call(this.actionLog, type, { ...data, ai: true, color: player.color }, player);
   }
 
   _unitPhrase(units) {
@@ -410,8 +410,8 @@ export class AIController {
     if (!choice) return;
 
     this._updateStatus(`${player.name} places capital in ${choice}`);
+    // placeCapital records the log line for this seat before the index moves.
     this.gameState.placeCapital(choice);
-    this._logAction('capital', { message: `${player.name} placed capital at ${choice}`, territory: choice }, player);
     this._notifyAction('placeCapital', { territory: choice });
   }
 

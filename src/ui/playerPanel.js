@@ -29,7 +29,7 @@ import { formatUnitName } from '../utils/unitNames.js';
 import { aiLevelLabel } from '../ai/difficulty.js';
 import { aiSpecializationLabel, normalizeAiSpecialization } from '../ai/specialization.js';
 import { possessivePhrase } from '../utils/possessive.js';
-import { buildLogDisclosure, formatMobilizeLine, LOG_UNDO_MARK, logLineUndoRole, lossSectionsForLog, panelLogView, summarizeLogEntry, undoneMoveIds } from './actionLog.js';
+import { buildLogDisclosure, formatCapitalLine, formatMobilizeLine, LOG_UNDO_MARK, logLineUndoRole, lossSectionsForLog, panelLogView, summarizeLogEntry, undoneMoveIds, withCapitalPlacements } from './actionLog.js';
 import {
   DESKTOP_MIN_WIDTH,
   isMobileShell,
@@ -3283,7 +3283,7 @@ export class PlayerPanel {
       const collapsedEntries = this._collapseLogEntries(view.local);
       const undoneIds = undoneMoveIds(view.local);
       const rounds = buildLogDisclosure(
-        collapsedEntries,
+        withCapitalPlacements(collapsedEntries, this.gameState),
         lossSectionsForLog(view.local, this.gameState),
       );
       if (rounds.length === 0) {
@@ -3505,6 +3505,9 @@ export class PlayerPanel {
   }
 
   _getLogSummary(entry) {
+    if (entry?.type === 'capital') {
+      return formatCapitalLine(entry?.data?.territory) || String(entry?.data?.message || '');
+    }
     const detailed = summarizeLogEntry(entry);
     if (detailed) return detailed;
     const data = entry.data || {};
@@ -3514,7 +3517,7 @@ export class PlayerPanel {
       case 'combat-summary': return `⚔️ ${data.territory}: ${data.winner} wins`;
       case 'capture': return `🏴 Captured ${data.territory}`;
       case 'purchase': return data.message || 'Purchased units';
-      case 'capital': return `🏛️ Capital: ${data.territory}`;
+      case 'capital': return formatCapitalLine(data.territory) || String(data.message || '');
       case 'income': return `💰 +${data.amount} IPCs`;
       case 'tech': return data.message || (data.tech ? data.tech : 'Research failed');
       case 'turn': return `📍 ${data.message}`;
