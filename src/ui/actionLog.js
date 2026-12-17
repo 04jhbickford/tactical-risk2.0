@@ -205,6 +205,10 @@ export function serializeActionLog(entries) {
     // Old rows omit this. A custom name is not the faction id, so a reload
     // must keep the id or the same turn splits into two rows.
     if (playerId) row.playerId = playerId;
+    const actorId = String(entry?.actorId || '');
+    if (actorId) row.actorId = actorId;
+    const actorName = String(entry?.actorName || '');
+    if (actorName) row.actorName = actorName;
     return row;
   });
 }
@@ -271,8 +275,10 @@ export function persistActionLog(storage, matchId, entries) {
 function hydrateStoredRows(rows) {
   return (Array.isArray(rows) ? rows : []).map((entry) => {
     restoredEntrySeq += 1;
-    const playerName = String(entry?.playerName || '');
+    const playerName = String(entry?.playerName || entry?.actorName || '');
     const playerId = String(entry?.playerId || '');
+    const actorId = String(entry?.actorId || '');
+    const actorName = String(entry?.actorName || '');
     const player = (playerName || playerId)
       ? {
         ...(playerName ? { name: playerName } : {}),
@@ -288,6 +294,8 @@ function hydrateStoredRows(rows) {
       player,
       playerName,
       ...(playerId ? { playerId } : {}),
+      ...(actorId ? { actorId } : {}),
+      ...(actorName ? { actorName } : {}),
     };
   });
 }
@@ -400,6 +408,51 @@ export function panelLogView(entries, gameState) {
   return { local, synced };
 }
 
+// A capital already stored on the seat (synced playerState) with no local
+// line. Does not move an existing line. Old mis-filed rows stay where
+// they were saved.
+export function withCapitalPlacements(entries, gameState) {
+  const list = Array.isArray(entries) ? entries.slice() : [];
+  const players = Array.isArray(gameState?.players) ? gameState.players : [];
+  const seen = new Set();
+  for (const entry of list) {
+    if (entry?.type !== 'capital') continue;
+    const place = logText(entry?.data?.territory);
+    if (place) seen.add(place);
+  }
+  const seatOf = (id) => players.findIndex((player) => player?.id === id);
+  for (let i = 0; i < players.length; i += 1) {
+    const player = players[i];
+    const place = logText(gameState?.playerState?.[player?.id]?.capitalTerritory);
+    if (!place || seen.has(place)) continue;
+    seen.add(place);
+    const snap = actorSnapshot(player);
+    const row = {
+      type: 'capital',
+      round: 1,
+      player: snap,
+      ...(snap?.id ? { playerId: snap.id, actorId: snap.id } : {}),
+      ...(snap?.name ? { playerName: snap.name, actorName: snap.name } : {}),
+      data: {
+        message: formatCapitalLine(place),
+        territory: place,
+        color: typeof player?.color === 'string' ? player.color : '',
+      },
+    };
+    let at = list.length;
+    for (let j = 0; j < list.length; j += 1) {
+      const owner = logPlayerId(list[j]);
+      const seat = seatOf(owner);
+      if (seat > i) {
+        at = j;
+        break;
+      }
+    }
+    list.splice(at, 0, row);
+  }
+  return list;
+}
+
 const LOG_QUIET_LINES = new Set(['-No units lost', '-No territories lost']);
 
 function logText(value) {
@@ -407,11 +460,31 @@ function logText(value) {
 }
 
 function logPlayerName(entry) {
-  return logText(entry?.player?.name || entry?.playerName) || 'Player';
+  return logText(entry?.player?.name || entry?.actorName || entry?.playerName) || 'Player';
 }
 
 function logPlayerId(entry) {
-  return logText(entry?.player?.id || entry?.playerId || '') ;
+  return logText(entry?.player?.id || entry?.actorId || entry?.playerId || '');
+}
+
+// The seat who did the action, copied at write time. A later current-player
+// change cannot retarget the line. Old rows omit this and keep playerId.
+export function actorSnapshot(player) {
+  if (!player || typeof player !== 'object') return null;
+  const id = logText(player.id);
+  const name = logText(player.name);
+  if (!id && !name) return null;
+  const snap = {};
+  if (id) snap.id = id;
+  if (name) snap.name = name;
+  return snap;
+}
+
+// The Log summary already used for a human capital. AI lines use it too.
+export function formatCapitalLine(territory) {
+  const place = logText(territory);
+  if (!place) return '';
+  return `🏛️ Capital: ${place}`;
 }
 
 // "Round 2 - Robert's turn begins", "Round 2 - British turn begins",
@@ -779,6 +852,10 @@ export function buildLogDisclosure(entries, lossSections = []) {
 }
 
 export function summarizeLogEntry(entry) {
+  if (entry?.type === 'capital') {
+    const line = formatCapitalLine(entry?.data?.territory);
+    if (line) return line;
+  }
   const data = entry?.data || {};
   if (data.ai && data.message) return String(data.message);
   if (entry?.type === 'move' || entry?.type === 'attack' || entry?.type === 'ncm') {
@@ -851,6 +928,7 @@ export class ActionLog {
     }
     this._undoBoundState = null;
     this.gameState = gameState;
+    this._bindCapitalHook(gameState);
     this._onMovementUndone = (moves) => {
       for (const move of moves || []) this.logMoveUndo(move);
     };
@@ -903,8 +981,32 @@ export class ActionLog {
 
   // Log a game action that stays on this device. AI turns use this so the
   // synced game doc does not grow a second copy of every action.
-  logLocal(type, data) {
-    this._push(type, data);
+  logLocal(type, data, actor) {
+    this._push(type, data, actor);
+  }
+
+  // Non-enumerable, same as the undo hooks, so it never rides on the game doc.
+  _bindCapitalHook(gameState) {
+    if (this._capitalBound && this._capitalBound.onCapitalPlaced === this._onCapitalPlaced) {
+      Object.defineProperty(this._capitalBound, 'onCapitalPlaced', {
+        value: null,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+    }
+    this._capitalBound = null;
+    this._onCapitalPlaced = (player, territory) => {
+      this.logCapitalPlacement(territory, player);
+    };
+    if (!gameState) return;
+    Object.defineProperty(gameState, 'onCapitalPlaced', {
+      value: this._onCapitalPlaced,
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    });
+    this._capitalBound = gameState;
   }
 
   _purchaseEntry(playerId, round) {
@@ -953,7 +1055,7 @@ export class ActionLog {
       units,
       frozen: data?.frozen === true,
       color: who?.color,
-    });
+    }, who);
   }
 
   syncPurchaseLine() {
@@ -987,13 +1089,14 @@ export class ActionLog {
     if (entry?.data) entry.data.frozen = true;
   }
 
-  // Log a game action
-  log(type, data) {
+  // Log a game action. actor is the seat who did it, when the caller
+  // still has that seat after the turn index has moved on.
+  log(type, data, actor) {
     if (type === 'purchase') {
-      this._replacePurchase(data);
+      this._replacePurchase(data, actor);
       return;
     }
-    this._push(type, data);
+    this._push(type, data, actor);
 
     // Cloud fan-out for UI-only actions (phase/move/combat already emit from gameState).
     try {
@@ -1009,14 +1112,21 @@ export class ActionLog {
     }
   }
 
-  _push(type, data) {
-    let stored = data;
-    if (data && typeof data === 'object' && MOVE_LOG_TYPES.has(type) && !data.moveId) {
-      const moveId = claimMoveId(this.entries, this.gameState?.moveHistory, data, {
+  _push(type, data, actor) {
+    const named = actor && typeof actor === 'object' && (actor.id || actor.name);
+    const player = named ? actor : (this.gameState?.currentPlayer || null);
+    const actorId = logText(player?.id);
+    const actorName = logText(player?.name);
+    let stored = (data && typeof data === 'object') ? { ...data } : {};
+    delete stored.actor;
+    delete stored.actorId;
+    delete stored.actorName;
+    if (MOVE_LOG_TYPES.has(type) && !stored.moveId) {
+      const moveId = claimMoveId(this.entries, this.gameState?.moveHistory, stored, {
         round: this.gameState?.round,
-        playerId: this.gameState?.currentPlayer?.id,
+        playerId: actorId,
       });
-      if (moveId) stored = { ...data, moveId };
+      if (moveId) stored = { ...stored, moveId };
     }
     const entry = {
       id: Date.now() + Math.random(),
@@ -1024,7 +1134,9 @@ export class ActionLog {
       data: stored,
       timestamp: new Date(),
       round: this.gameState?.round || 1,
-      player: this.gameState?.currentPlayer || null,
+      player: player || null,
+      ...(actorId ? { playerId: actorId, actorId } : {}),
+      ...(actorName ? { playerName: actorName, actorName } : {}),
     };
 
     this.entries.push(entry);
@@ -1085,7 +1197,7 @@ export class ActionLog {
       message: formatCombatMoveMessage(player?.name, units, from, to),
       from, to, units,
       color: player.color
-    });
+    }, player);
   }
 
   logAttack(from, to, attacker, defender, units) {
@@ -1094,7 +1206,7 @@ export class ActionLog {
       message: formatCombatMoveMessage(attacker?.name, units, from, to),
       from, to, units: units || [],
       color: attacker?.color
-    });
+    }, attacker?.id ? attacker : null);
   }
 
   logCombatResult(territory, result, attacker, defender) {
@@ -1103,7 +1215,7 @@ export class ActionLog {
       message: `Battle at ${territory}: ${winner} wins! (${result.attackHits} vs ${result.defenseHits} hits)`,
       territory, result,
       color: result.winner === 'attacker' ? attacker.color : defender?.color || '#888'
-    });
+    }, attacker?.id ? attacker : null);
   }
 
   // Log a complete combat summary with attacker, defender, losses, and winner
@@ -1127,7 +1239,7 @@ export class ActionLog {
       winner: winnerName,
       conquered,
       color: winner === 'attacker' ? attacker.color : defender?.color || '#888'
-    });
+    }, attacker?.id ? attacker : null);
   }
 
   logCapture(territory, player) {
@@ -1135,7 +1247,7 @@ export class ActionLog {
       message: `${player.name} captures ${territory}!`,
       territory,
       color: player.color
-    });
+    }, player);
   }
 
   logPurchase(units, player) {
@@ -1144,15 +1256,16 @@ export class ActionLog {
       message: `${player.name} purchased ${unitStr}`,
       units,
       color: player.color
-    });
+    }, player);
   }
 
   logCapitalPlacement(territory, player) {
+    const line = formatCapitalLine(territory);
     this.log('capital', {
-      message: `${player.name} placed capital at ${territory}`,
+      message: line || `${player?.name || 'Player'} placed capital at ${territory}`,
       territory,
-      color: player.color
-    });
+      color: player?.color
+    }, player);
   }
 
   logPhaseChange(phase, player) {
@@ -1160,7 +1273,7 @@ export class ActionLog {
       message: `${player.name}: ${phase}`,
       phase,
       color: player.color
-    });
+    }, player);
   }
 
   logTurnStart(player, round) {
@@ -1171,7 +1284,7 @@ export class ActionLog {
       message,
       round,
       color: player.color
-    });
+    }, player);
   }
 
   logTechResearch(player, techName, success) {
@@ -1180,12 +1293,12 @@ export class ActionLog {
         message: `${player.name} unlocked ${techName}!`,
         tech: techName,
         color: player.color
-      });
+      }, player);
     } else {
       this.log('tech', {
         message: `${player.name} failed to research technology`,
         color: player.color
-      });
+      }, player);
     }
   }
 
@@ -1194,7 +1307,7 @@ export class ActionLog {
       message: `${player.name} traded RISK cards for ${value} IPCs`,
       value,
       color: player.color
-    });
+    }, player);
   }
 
   logCardEarned(player, cardType) {
@@ -1202,7 +1315,7 @@ export class ActionLog {
       message: `${player.name} earned a Risk card: ${cardType}`,
       cardType,
       color: player.color
-    });
+    }, player);
   }
 
   logIncome(player, amount) {
@@ -1210,7 +1323,7 @@ export class ActionLog {
       message: `${player.name} collected ${amount} IPCs`,
       amount,
       color: player.color
-    });
+    }, player);
   }
 
   logInitialPlacement(player, unitType, territory) {
@@ -1219,7 +1332,7 @@ export class ActionLog {
       unitType,
       territory,
       color: player.color
-    });
+    }, player);
   }
 
   logNonCombatMove(from, to, units, player) {
@@ -1227,7 +1340,7 @@ export class ActionLog {
       message: formatCombatMoveMessage(player?.name, units, from, to),
       from, to, units,
       color: player.color
-    });
+    }, player);
   }
 
   logAirDestroyed(rows, copy) {
@@ -1250,7 +1363,7 @@ export class ActionLog {
         territory,
         units: [],
         color: player?.color,
-      });
+      }, player);
       return;
     }
     // One stored line per unit type so the Mobilize list, a reload, and the
@@ -1262,7 +1375,7 @@ export class ActionLog {
         territory,
         units: [{ type: unit.type, quantity }],
         color: player?.color,
-      });
+      }, player);
     }
   }
 
@@ -1318,7 +1431,7 @@ export class ActionLog {
       to: move?.to || '',
       units,
       ...(candidates.length === 1 ? { undoOf: key } : {}),
-    });
+    }, gs?.currentPlayer);
   }
 
   // Note: Visual rendering methods removed - display is handled by PlayerPanel's Log tab
@@ -1328,17 +1441,35 @@ export class ActionLog {
     return this.entries.map(e => ({
       type: e.type,
       data: e.data,
-      timestamp: e.timestamp.toISOString(),
+      timestamp: e.timestamp instanceof Date ? e.timestamp.toISOString() : e.timestamp,
       round: e.round,
+      ...(e.player?.id || e.playerId ? { playerId: e.player?.id || e.playerId } : {}),
+      ...(e.player?.name || e.playerName ? { playerName: e.player?.name || e.playerName } : {}),
+      ...(e.actorId ? { actorId: e.actorId } : {}),
+      ...(e.actorName ? { actorName: e.actorName } : {}),
     }));
   }
 
   loadFromJSON(data) {
-    this.entries = data.map(e => ({
-      ...e,
-      id: Date.now() + Math.random(),
-      timestamp: new Date(e.timestamp),
-    }));
+    this.entries = (Array.isArray(data) ? data : []).map(e => {
+      const playerId = String(e?.playerId || '');
+      const playerName = String(e?.playerName || e?.actorName || '');
+      const actorId = String(e?.actorId || '');
+      const player = (playerId || playerName)
+        ? {
+          ...(playerId ? { id: playerId } : {}),
+          ...(playerName ? { name: playerName } : {}),
+        }
+        : (e?.player || null);
+      return {
+        ...e,
+        id: Date.now() + Math.random(),
+        timestamp: new Date(e.timestamp),
+        player,
+        ...(playerId ? { playerId } : {}),
+        ...(actorId ? { actorId } : {}),
+      };
+    });
     this._render();
   }
 }

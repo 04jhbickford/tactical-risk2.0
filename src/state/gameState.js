@@ -2335,6 +2335,9 @@ export class GameState {
       factoryTaken,
     };
 
+    // The log must name this seat. The index below is already the next seat.
+    try { this.onCapitalPlaced?.(player, territoryName); } catch { /* the log must not block placement */ }
+
     // Advance to the next non-surrendered player
     let capGuard = 0;
     do {
