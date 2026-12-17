@@ -59,6 +59,131 @@ export function entriesForLogTab(entries) {
   return Array.isArray(entries) ? entries.slice() : [];
 }
 
+// U+21B6. A text glyph, drawn in the existing gold accent.
+export const LOG_UNDO_MARK = '\u21B6';
+
+const MOVE_LOG_TYPES = new Set(['move', 'attack', 'ncm']);
+
+export function undoOfIds(entry) {
+  const raw = entry?.data?.undoOf;
+  const list = Array.isArray(raw) ? raw : (raw == null || raw === '' ? [] : [raw]);
+  const ids = [];
+  for (const id of list) {
+    if (id == null || typeof id === 'object') continue;
+    const text = String(id).trim();
+    if (text) ids.push(text);
+  }
+  return ids;
+}
+
+function entryRound(entry) {
+  return Math.max(1, Number(entry?.round || entry?.data?.round) || 1);
+}
+
+function entryPlayerId(entry) {
+  return String(entry?.player?.id || entry?.playerId || '');
+}
+
+function bareMoveId(entry) {
+  if (!entry || !MOVE_LOG_TYPES.has(entry.type)) return '';
+  const moveId = entry.data?.moveId;
+  return moveId != null && moveId !== '' ? String(moveId) : '';
+}
+
+// Round, player, and move id. A recycled mv1 from another turn does not match.
+export function moveLineKey(entry) {
+  const moveId = bareMoveId(entry);
+  if (!moveId) return '';
+  return `${entryRound(entry)}\n${entryPlayerId(entry)}\n${moveId}`;
+}
+
+export function undoTargetKey(round, playerId, moveId) {
+  if (moveId == null || moveId === '') return '';
+  return `${Math.max(1, Number(round) || 1)}\n${String(playerId || '')}\n${String(moveId)}`;
+}
+
+function unitSignature(units) {
+  return (Array.isArray(units) ? units : [])
+    .filter((unit) => unit && unit.type && (Number(unit.quantity) || 0) > 0)
+    .map((unit) => `${unit.type}:${Number(unit.quantity) || 0}`)
+    .sort()
+    .join('|');
+}
+
+// The newest history row this turn has not already claimed.
+// Another player's line, or another round, does not use up the id.
+// Same from/to and the same units win. A from/to match is the fallback.
+export function claimMoveId(entries, history, data, scope = {}) {
+  if (!data || typeof data !== 'object' || data.moveId) return '';
+  const round = Math.max(1, Number(scope.round) || 1);
+  const playerId = String(scope.playerId || '');
+  const used = new Set();
+  for (const entry of entries || []) {
+    if (!bareMoveId(entry)) continue;
+    if (entryRound(entry) !== round) continue;
+    const owner = entryPlayerId(entry);
+    if (playerId && owner && owner !== playerId) continue;
+    used.add(String(entry.data.moveId));
+  }
+  const origin = String(data.from ?? '');
+  const dest = String(data.to ?? '');
+  if (!origin || !dest) return '';
+  const want = unitSignature(data.units);
+  let fallback = '';
+  const rows = Array.isArray(history) ? history : [];
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const move = rows[i];
+    if (!move?.id || String(move.from ?? '') !== origin || String(move.to ?? '') !== dest) continue;
+    const id = String(move.id);
+    if (used.has(id)) continue;
+    if (!fallback) fallback = id;
+    if (want && unitSignature(move.units) === want) return id;
+  }
+  return fallback;
+}
+
+function routeSignature(entry) {
+  const data = entry?.data || {};
+  return `${String(data.from ?? '')}\n${String(data.to ?? '')}\n${unitSignature(data.units)}`;
+}
+
+// Only a link that names exactly one logged line is safe to paint.
+// A repeated mv1, or undoOf on a line that is not an undo, marks nothing.
+export function undoneMoveIds(entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  const keyCount = new Map();
+  const bareCount = new Map();
+  for (const entry of list) {
+    const key = moveLineKey(entry);
+    if (key) keyCount.set(key, (keyCount.get(key) || 0) + 1);
+    const bare = bareMoveId(entry);
+    if (bare) bareCount.set(bare, (bareCount.get(bare) || 0) + 1);
+  }
+  const ids = new Set();
+  for (const entry of list) {
+    if (entry?.type !== 'undo-move') continue;
+    for (const token of undoOfIds(entry)) {
+      const scoped = token.includes('\n');
+      const count = scoped ? keyCount.get(token) : bareCount.get(token);
+      if (count === 1) ids.add(token);
+    }
+  }
+  return ids;
+}
+
+// '' | 'undo' | 'undone'. Derived from undoOf. Old rows without it stay ''.
+export function logLineUndoRole(entry, undoneIds) {
+  if (!undoneIds?.has) return '';
+  if (entry?.type === 'undo-move') {
+    return undoOfIds(entry).some((token) => undoneIds.has(token)) ? 'undo' : '';
+  }
+  const key = moveLineKey(entry);
+  if (key && undoneIds.has(key)) return 'undone';
+  const bare = bareMoveId(entry);
+  if (bare && undoneIds.has(bare)) return 'undone';
+  return '';
+}
+
 function actionLogStorage() {
   return typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
 }
@@ -218,6 +343,54 @@ export function syncedActionLines(gameState) {
     }
   }
   return lines;
+}
+
+// One row per line the flat archive stores. undoOf is empty except on
+// undo-move rows that carry a link.
+export function actionLogLineFacts(actionLog) {
+  const entries = Array.isArray(actionLog?.entries) ? actionLog.entries : [];
+  const facts = [];
+  for (const entry of entries) {
+    const data = entry?.data || {};
+    const message = data.message || entry?.type || '';
+    const text = String(message).replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    facts.push({
+      text,
+      linkKey: moveLineKey(entry),
+      undoOf: entry?.type === 'undo-move' ? undoOfIds(entry) : [],
+    });
+  }
+  const seen = new Set(facts.map((fact) => fact.text));
+  for (const line of syncedActionLines(actionLog?.gameState)) {
+    if (!line || seen.has(line)) continue;
+    facts.push({ text: line, linkKey: '', undoOf: [] });
+  }
+  return facts;
+}
+
+// Indexes into that flat list. Null when nothing is linked.
+export function undoLinksForActionLog(actionLog) {
+  const facts = actionLogLineFacts(actionLog);
+  const keyCount = new Map();
+  for (const fact of facts) {
+    if (!fact.linkKey) continue;
+    keyCount.set(fact.linkKey, (keyCount.get(fact.linkKey) || 0) + 1);
+  }
+  const moveIndex = new Map();
+  facts.forEach((fact, index) => {
+    if (fact.linkKey && keyCount.get(fact.linkKey) === 1) moveIndex.set(fact.linkKey, index);
+  });
+  const links = facts.map((fact) => {
+    if (!fact.undoOf.length) return null;
+    const idxs = [];
+    for (const id of fact.undoOf) {
+      const index = moveIndex.get(id);
+      if (Number.isInteger(index) && !idxs.includes(index)) idxs.push(index);
+    }
+    return idxs.length ? idxs : null;
+  });
+  return links.some(Boolean) ? links : null;
 }
 
 export function panelLogView(entries, gameState) {
@@ -837,10 +1010,18 @@ export class ActionLog {
   }
 
   _push(type, data) {
+    let stored = data;
+    if (data && typeof data === 'object' && MOVE_LOG_TYPES.has(type) && !data.moveId) {
+      const moveId = claimMoveId(this.entries, this.gameState?.moveHistory, data, {
+        round: this.gameState?.round,
+        playerId: this.gameState?.currentPlayer?.id,
+      });
+      if (moveId) stored = { ...data, moveId };
+    }
     const entry = {
       id: Date.now() + Math.random(),
       type,
-      data,
+      data: stored,
       timestamp: new Date(),
       round: this.gameState?.round || 1,
       player: this.gameState?.currentPlayer || null,
@@ -1125,11 +1306,18 @@ export class ActionLog {
   // already refuses every other phase. Stays on this device.
   logMoveUndo(move) {
     const units = Array.isArray(move?.units) ? move.units : [];
+    const gs = this.gameState;
+    const key = undoTargetKey(gs?.round, gs?.currentPlayer?.id, move?.id);
+    const route = `${String(move?.from ?? '')}\n${String(move?.to ?? '')}\n${unitSignature(units)}`;
+    const candidates = key
+      ? this.entries.filter((entry) => moveLineKey(entry) === key && routeSignature(entry) === route)
+      : [];
     this.logLocal('undo-move', {
       message: formatUndoLine(units, move?.from, move?.to),
       from: move?.from || '',
       to: move?.to || '',
       units,
+      ...(candidates.length === 1 ? { undoOf: key } : {}),
     });
   }
 

@@ -29,7 +29,7 @@ import { formatUnitName } from '../utils/unitNames.js';
 import { aiLevelLabel } from '../ai/difficulty.js';
 import { aiSpecializationLabel, normalizeAiSpecialization } from '../ai/specialization.js';
 import { possessivePhrase } from '../utils/possessive.js';
-import { buildLogDisclosure, formatMobilizeLine, lossSectionsForLog, panelLogView, summarizeLogEntry } from './actionLog.js';
+import { buildLogDisclosure, formatMobilizeLine, LOG_UNDO_MARK, logLineUndoRole, lossSectionsForLog, panelLogView, summarizeLogEntry, undoneMoveIds } from './actionLog.js';
 import {
   DESKTOP_MIN_WIDTH,
   isMobileShell,
@@ -3220,7 +3220,7 @@ export class PlayerPanel {
       .replace(/"/g, '&quot;');
   }
 
-  _logEntryHtml(entry) {
+  _logEntryHtml(entry, role = '') {
     const summary = this._escapeLog(this._getLogSummary(entry));
     const when = entry?.timestamp instanceof Date && !Number.isNaN(entry.timestamp.getTime())
       ? entry.timestamp.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
@@ -3230,10 +3230,17 @@ export class PlayerPanel {
     const territoryData = this._getLogTerritoryData(entry);
     const dataAttrs = this._buildLogDataAttrs(territoryData);
     const time = when ? `<span class="pp-log-time">${this._escapeLog(when)}</span>` : '';
+    const roleClass = role === 'undone' ? ' pp-log-undone' : role === 'undo' ? ' pp-log-undo' : '';
+    const mark = role === 'undo'
+      ? `<span class="pp-log-undo-mark" aria-hidden="true">${LOG_UNDO_MARK}</span>`
+      : '';
+    const msg = role === 'undo'
+      ? `<span class="pp-log-undo-text">${summary}</span>`
+      : summary;
     return `
-            <div class="pp-log-entry" style="${colorStyle}" ${dataAttrs}>
-              ${time}
-              <span class="pp-log-msg">${summary}</span>
+            <div class="pp-log-entry${roleClass}" style="${colorStyle}" ${dataAttrs}>
+              ${mark}${time}
+              <span class="pp-log-msg">${msg}</span>
             </div>`;
   }
 
@@ -3274,6 +3281,7 @@ export class PlayerPanel {
     if (this.actionLog && this.actionLog.entries) {
       const view = panelLogView(this.actionLog.entries, this.gameState);
       const collapsedEntries = this._collapseLogEntries(view.local);
+      const undoneIds = undoneMoveIds(view.local);
       const rounds = buildLogDisclosure(
         collapsedEntries,
         lossSectionsForLog(view.local, this.gameState),
@@ -3294,7 +3302,9 @@ export class PlayerPanel {
               const phaseOpen = this._logOpenPhases.has(phase.key);
               const phaseUi = this._logDisclosureHtml('phase', phase.key, phase.title, phaseOpen);
               html += `<div class="pp-log-phase">${phaseUi.button}<div class="pp-log-disclosure-panel"${phaseUi.hidden}>`;
-              for (const entry of phase.entries) html += this._logEntryHtml(entry);
+              for (const entry of phase.entries) {
+                html += this._logEntryHtml(entry, logLineUndoRole(entry, undoneIds));
+              }
               html += `</div></div>`;
             }
             html += `</div></div>`;

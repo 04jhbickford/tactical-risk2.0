@@ -2403,6 +2403,21 @@ button.game-log-row:disabled {
   overflow-wrap: anywhere;
 }
 
+.game-log-lines li.game-log-undone,
+.game-log-lines li.game-log-undo .game-log-undo-text {
+  color: #888;
+}
+
+.game-log-lines li.game-log-undone {
+  text-decoration: line-through;
+  text-decoration-color: #888;
+}
+
+.game-log-undo-mark {
+  color: #ffd700;
+  margin-right: 0.35em;
+}
+
 .lobby-game-logs .back-btn:active {
   background: rgba(30, 41, 59, 0.95);
   color: #f8fafc;
@@ -8096,6 +8111,31 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
   color: #aaa;
   flex: 1;
   word-break: break-word;
+}
+
+/* Undo rows reuse #888 (dimmer than the #aaa log text) and #ffd700. */
+.pp-log-entry.pp-log-undone .pp-log-msg,
+.pp-log-entry.pp-log-undone .pp-log-time,
+.pp-log-entry.pp-log-undo .pp-log-undo-text,
+.pp-log-entry.pp-log-undo .pp-log-time,
+.pp-log-entry.hoverable.pp-log-undone:hover .pp-log-msg,
+.pp-log-entry.hoverable.pp-log-undo:hover .pp-log-undo-text {
+  color: #888;
+}
+
+.pp-log-entry.pp-log-undone .pp-log-msg {
+  text-decoration: line-through;
+  text-decoration-color: #888;
+}
+
+.pp-log-undo-mark {
+  color: #ffd700;
+  flex-shrink: 0;
+  margin-right: 0.35em;
+}
+
+.pp-log-entry.hoverable.pp-log-undo:hover .pp-log-undo-mark {
+  color: #ffd700;
 }
 
 .pp-log-empty {

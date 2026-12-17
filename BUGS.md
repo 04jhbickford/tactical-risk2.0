@@ -2,6 +2,14 @@
 
 ---
 
+## 12.17.26 — Log shows undo and undone actions in grey
+
+Stamp `V2.81.57-unified.96`. Schema stays 12. In the Log, a movement undo and the move it undid are grey. The undone line is struck through. The undo line starts with a gold ↶. Every other line stays as it was. Undo all greys and strikes every move it undid. The undo entry stores `undoOf` as round, player, and move id, so a reloaded game that hands out `mv1` again cannot strike another player's line. If two lines still share that key, neither is marked. The grey is `#888`, dimmer than the normal `#aaa` log text, and the strike is worked out when the log is drawn. A saved line without that link looks as it did before. Purchase undo still rewrites the purchase line. Mobilize undo still drops the placement. Neither adds an Undo line. Nothing new is written on the synced game doc.
+
+Report 1582122207344332962 (answer 1582976075229831289 to question 1582955375894728708). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-96-undo-log-style.mjs`.
+
 ## 12.17.26 — Cruiser Transports and Start with Random Tech
 
 Stamp `V2.81.57-unified.95`. Schema stays 12. Two optional rules.
