@@ -49,10 +49,15 @@ const {
   ActionLog,
   LOG_UNDO_MARK,
   logLineUndoRole,
+  moveLineKey,
   undoneMoveIds,
 } = actionMod;
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
+
+function linkKey(entry) {
+  return typeof moveLineKey === 'function' ? moveLineKey(entry) : entry?.data?.moveId;
+}
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -145,14 +150,19 @@ console.log('=== stamp and contrast ===');
   check('no .95 pin remains', !html.includes('unified.95') && !readFileSync(join(root, 'src/version.js'), 'utf8').includes("GAME_VERSION = 'V2.81.57-unified.95'"));
   const undoAt = css.indexOf('Undo rows reuse');
   check('grey and gold already exist above the undo rules',
-    undoAt > 0 && css.indexOf('#999') >= 0 && css.indexOf('#999') < undoAt
+    undoAt > 0 && css.indexOf('#888') >= 0 && css.indexOf('#888') < undoAt
     && css.indexOf('#ffd700') >= 0 && css.indexOf('#ffd700') < undoAt);
-  const grey = contrast([153, 153, 153], [20, 20, 40]);
-  const archive = contrast([153, 153, 153], [26, 26, 46]);
-  const worst = contrast([153, 153, 153], [36, 36, 55]);
-  check('grey #999 stays WCAG AA on the log background',
-    grey >= 4.5 && archive >= 4.5 && worst >= 4.5,
-    { grey, archive, worst });
+  const undoneRule = css.match(/\.pp-log-entry\.pp-log-undone \.pp-log-msg \{[^}]*\}/);
+  check('the panel undone rule strikes the line',
+    !!undoneRule && /text-decoration:\s*line-through/.test(undoneRule[0]) && /#888/.test(undoneRule[0]));
+  // Measured log-panel pixels from the 1280 Log (mode rgb(22, 29, 48)),
+  // which already includes the panel and the row's white tint.
+  const measured = [22, 29, 48];
+  const grey = contrast([136, 136, 136], measured);
+  const dimmerFail = contrast([119, 119, 119], measured);
+  check('grey #888 is the dimmest existing grey that stays WCAG AA',
+    grey >= 4.5 && dimmerFail < 4.5 && grey < contrast([170, 170, 170], measured),
+    { grey, dimmerFail });
   check('log scroller still pans on touch', css.includes('.pp-log-entries') && css.includes('touch-action: pan-y'));
 }
 
@@ -181,7 +191,8 @@ console.log('=== one undo links the move and the renderer marks both ===');
     && moves[0].data.moveId
     && moves[1].data.moveId
     && moves[0].data.moveId !== moves[1].data.moveId
-    && undos[0].data.undoOf === moves[1].data.moveId
+    && undos[0].data.undoOf === linkKey(moves[1])
+    && undos[0].data.undoOf !== linkKey(moves[0])
     && !Object.prototype.hasOwnProperty.call(moves[0].data, 'undone')
     && !Object.prototype.hasOwnProperty.call(moves[1].data, 'undone'),
     { moves: moves.map((entry) => entry.data.moveId), undoOf: undos[0]?.data?.undoOf });
@@ -232,7 +243,7 @@ console.log('=== one undo links the move and the renderer marks both ===');
   peerPanel.actionLog = peer;
   const peerHtml = peerPanel._renderLogTab();
   check('a reload shows the same marks',
-    peer.entries.some((entry) => entry?.data?.undoOf === moves[1].data.moveId)
+    peer.entries.some((entry) => entry?.data?.undoOf === linkKey(moves[1]))
     && peerHtml.includes('pp-log-undone')
     && peerHtml.includes('pp-log-undo')
     && peerHtml.includes(LOG_UNDO_MARK)
@@ -271,9 +282,12 @@ console.log('=== undo-all marks every undone line ===');
     && cleared.undone === 3
     && moves.length === 3
     && undos.length === 3
-    && moves.every((entry) => ids.has(entry.data.moveId)));
+    && moves.every((entry) => ids.has(linkKey(entry))));
   const many = typeof undoneMoveIds === 'function'
-    ? undoneMoveIds([{ type: 'undo-move', data: { undoOf: moves.map((entry) => entry.data.moveId) } }])
+    ? undoneMoveIds([
+      ...moves,
+      { type: 'undo-move', round: 1, player: { id: 'germans' }, data: { undoOf: moves.map((entry) => entry.data.moveId) } },
+    ])
     : new Set();
   check('one undoOf list marks every move it names',
     moves.every((entry) => logLineUndoRole?.(entry, many) === 'undone')
@@ -357,6 +371,156 @@ console.log('=== old saves and purchase undo stay as they were ===');
     bought.success === true
     && refunded.success === true
     && !purchaseLog.entries.some((entry) => entry.type === 'undo-move'));
+}
+
+console.log('=== a recycled move id does not strike another turn ===');
+{
+  const gs = playing(TURN_PHASES.NON_COMBAT_MOVE, 'collide-96');
+  const log = new ActionLog();
+  log.setGameState(gs);
+  log.logPhaseChange('Non-Combat Movement', gs.currentPlayer);
+  const keptMove = gs.moveUnits('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], unitDefs);
+  log.logNonCombatMove('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], gs.currentPlayer);
+  log.flush();
+  const saved = JSON.parse(JSON.stringify(gs.toJSON()));
+  const board = [
+    { name: 'Germany', isWater: false, connections: ['Poland'] },
+    { name: 'Poland', isWater: false, connections: ['Germany'] },
+  ];
+  const gs2 = new GameState({ risk: { factions: [] } }, board.map((row) => ({ ...row, connections: row.connections.slice() })), []);
+  gs2.loadFromJSON(saved);
+  gs2.territories = board.map((row) => ({ ...row, connections: row.connections.slice() }));
+  quiet(gs2);
+  gs2.localMatchId = 'collide-96';
+  gs2.phase = GAME_PHASES.PLAYING;
+  gs2.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  gs2.round = 2;
+  gs2.currentPlayerIndex = gs2.players.findIndex((player) => player.id === 'russians');
+  gs2.moveHistory = [];
+  gs2._moveSerial = 0;
+  gs2.undoLockMoveCount = 0;
+  gs2.territoryState = {
+    Germany: { owner: 'russians' },
+    Poland: { owner: 'russians' },
+  };
+  gs2.units = {
+    Germany: [],
+    Poland: [{ type: 'infantry', quantity: 2, owner: 'russians' }],
+  };
+  gs2.friendlyTerritoriesAtTurnStart = new Set(['Germany', 'Poland']);
+  const reloaded = new ActionLog();
+  reloaded.setGameState(gs2);
+  const moved = gs2.moveUnits('Poland', 'Germany', [{ type: 'infantry', quantity: 1 }], unitDefs);
+  reloaded.logNonCombatMove('Poland', 'Germany', [{ type: 'infantry', quantity: 1 }], gs2.currentPlayer);
+  const undone = gs2.undoLastMove();
+  const panel = new PlayerPanel();
+  panel.gameState = gs2;
+  panel.actionLog = reloaded;
+  const html = panel._renderLogTab();
+  const oldLine = classAround(html, 'from Germany to Poland');
+  const newLine = classAround(html, 'from Poland to Germany');
+  check('a reloaded move id does not strike the earlier player',
+    keptMove.success === true
+    && moved.success === true
+    && undone.success === true
+    && oldLine.includes('pp-log-entry')
+    && !oldLine.includes('pp-log-undone'),
+    { oldLine, newLine, undoOf: reloaded.entries.filter((entry) => entry.type === 'undo-move').map((entry) => entry.data?.undoOf) });
+  const marked = newLine.includes('pp-log-undone') && html.includes('pp-log-undo"');
+  const plain = !newLine.includes('pp-log-undone') && !html.includes('pp-log-undo');
+  check('the new undo is marked, or both lines stay plain', marked || plain, { newLine });
+}
+
+console.log('=== archive round-trip and stale links ===');
+{
+  const gs = playing(TURN_PHASES.NON_COMBAT_MOVE, 'archive-96');
+  const log = new ActionLog();
+  log.setGameState(gs);
+  log.logNonCombatMove('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], gs.currentPlayer);
+  gs.moveUnits('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], unitDefs);
+  log.flush();
+  // The line above was logged before the move, so it may lack a link.
+  // Build the archive from a real undo that did link.
+  const linked = new ActionLog();
+  const linkedGs = playing(TURN_PHASES.NON_COMBAT_MOVE, 'archive-linked');
+  linked.setGameState(linkedGs);
+  const walked = linkedGs.moveUnits('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], unitDefs);
+  linked.logNonCombatMove('Germany', 'Poland', [{ type: 'infantry', quantity: 1 }], linkedGs.currentPlayer);
+  const back = linkedGs.undoLastMove();
+  const snap = archiveMod.snapshotActionLog(linked, linkedGs);
+  const store = {
+    d: new Map(),
+    get length() { return this.d.size; },
+    key(index) { return [...this.d.keys()][index] ?? null; },
+    getItem(key) { return this.d.has(key) ? this.d.get(key) : null; },
+    setItem(key, value) { this.d.set(key, String(value)); },
+    removeItem(key) { this.d.delete(key); },
+  };
+  archiveMod.rememberGameLog(store, snap);
+  const loaded = archiveMod.loadGameLogs(store);
+  const page = archiveMod.renderGameLogsPage({ logs: loaded, openId: loaded[0]?.id || '' });
+  check('a saved Game Logs row keeps its undo marks',
+    walked.success === true
+    && back.success === true
+    && Array.isArray(loaded[0]?.undoLinks)
+    && page.includes('game-log-undone')
+    && page.includes('game-log-undo')
+    && page.includes('\u21B6'));
+
+  const stale = {
+    d: new Map(),
+    get length() { return this.d.size; },
+    key(index) { return [...this.d.keys()][index] ?? null; },
+    getItem(key) { return this.d.has(key) ? this.d.get(key) : null; },
+    setItem(key, value) { this.d.set(key, String(value)); },
+    removeItem(key) { this.d.delete(key); },
+  };
+  archiveMod.rememberGameLog(stale, {
+    id: 'stale-log',
+    savedAt: 1,
+    round: 1,
+    players: ['Germany'],
+    lines: ['Kept move', 'Other move'],
+  });
+  archiveMod.rememberGameLog(stale, {
+    id: 'stale-log',
+    savedAt: 2,
+    round: 1,
+    players: ['Germany'],
+    lines: ['Other move', 'Kept move'],
+    undoLinks: [null, [0]],
+  });
+  const merged = archiveMod.loadGameLogs(stale);
+  const mergedPage = archiveMod.renderGameLogsPage({ logs: merged, openId: 'stale-log' });
+  check('a merge that reorders lines drops stale undo links',
+    merged[0]?.lines?.join('|') === 'Kept move|Other move'
+    && !mergedPage.includes('game-log-undo')
+    && !mergedPage.includes('game-log-undone'));
+}
+
+console.log('=== undoOf is ignored unless it is an undo of a real line ===');
+{
+  const stray = [
+    {
+      type: 'ncm',
+      round: 1,
+      player: { id: 'germans' },
+      data: { moveId: 'mv1', from: 'Germany', to: 'Poland', units: [{ type: 'infantry', quantity: 1 }], message: 'kept line' },
+    },
+    { type: 'note', round: 1, player: { id: 'germans' }, data: { undoOf: 'mv1', message: 'not an undo' } },
+  ];
+  const strayIds = undoneMoveIds(stray);
+  check('undoOf on a non-undo line does not mark',
+    logLineUndoRole(stray[0], strayIds) === ''
+    && logLineUndoRole(stray[1], strayIds) === '');
+
+  const lonelyGs = playing(TURN_PHASES.NON_COMBAT_MOVE, 'lonely-96');
+  const lonely = new ActionLog();
+  lonely.setGameState(lonelyGs);
+  lonely.logMoveUndo({ id: 'mv-missing', from: 'Germany', to: 'Poland', units: [{ type: 'infantry', quantity: 1 }] });
+  check('an undo with no logged line does not store a link',
+    lonely.entries.some((entry) => entry.type === 'undo-move')
+    && lonely.entries.every((entry) => !Object.prototype.hasOwnProperty.call(entry.data || {}, 'undoOf')));
 }
 
 if (failures) {

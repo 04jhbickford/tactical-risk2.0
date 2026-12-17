@@ -2405,12 +2405,12 @@ button.game-log-row:disabled {
 
 .game-log-lines li.game-log-undone,
 .game-log-lines li.game-log-undo .game-log-undo-text {
-  color: #999;
+  color: #888;
 }
 
 .game-log-lines li.game-log-undone {
   text-decoration: line-through;
-  text-decoration-color: #999;
+  text-decoration-color: #888;
 }
 
 .game-log-undo-mark {
@@ -8113,19 +8113,19 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
   word-break: break-word;
 }
 
-/* Undo rows reuse #999 (muted text) and #ffd700 (gold accent). */
+/* Undo rows reuse #888 (dimmer than the #aaa log text) and #ffd700. */
 .pp-log-entry.pp-log-undone .pp-log-msg,
 .pp-log-entry.pp-log-undone .pp-log-time,
 .pp-log-entry.pp-log-undo .pp-log-undo-text,
 .pp-log-entry.pp-log-undo .pp-log-time,
 .pp-log-entry.hoverable.pp-log-undone:hover .pp-log-msg,
 .pp-log-entry.hoverable.pp-log-undo:hover .pp-log-undo-text {
-  color: #999;
+  color: #888;
 }
 
 .pp-log-entry.pp-log-undone .pp-log-msg {
   text-decoration: line-through;
-  text-decoration-color: #999;
+  text-decoration-color: #888;
 }
 
 .pp-log-undo-mark {
