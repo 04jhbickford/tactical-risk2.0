@@ -2,6 +2,18 @@
 
 ---
 
+## 12.17.26 — Cruiser Transports and Start with Random Tech
+
+Stamp `V2.81.57-unified.95`. Schema stays 12. Two optional rules.
+
+Cruiser Transports, Battle Sphere Naval group: each cruiser of the owner carries 1 ground unit of any type a transport can carry, including mechanized infantry. Large Transports does not raise that. Load, unload, and amphibious assault use the transport rules. The cruiser still attacks and defends as a cruiser, can be hit, and can shore bombard, including when it unloads. If it is sunk, the cargo is lost. A cruiser whose owner does not have the technology carries nothing. Classic and Expanded do not offer it.
+
+Start with Random Tech, all versions: an optional-rules toggle, off unless the host turns it on. When a tech tree is selected and the toggle is on, each player, human and AI, begins with one technology drawn uniformly from the whole tree (two dice, reject the remainder). The creating client rolls once. The ids are stored on `playerTechs`, and `startingTechRolled` is stored so a reload does not roll again. The log line is `<Player> starts with <Tech>`. With the toggle off, or on an old save that omits it, the game starts with no free technology. Research dice are unchanged.
+
+Reports 1582175059185762367 (answer 1582883296331964470), 1582886534535979179. Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-95-cruiser-transports-random-tech.mjs`.
+
 ## 12.16.26 — Carrier-purchase Non-Combat landing
 
 Stamp `V2.81.57-unified.94`. Schema stays 12. All versions. If the player bought at least one carrier this turn, Non-Combat Move lets that player's fighters and tactical bombers end in a sea zone where they can still place a carrier, even when no carrier is there yet or the one there is short of space. They stay loose. A fighter or tactical bomber that ends Non-Combat Move in that sea zone is not destroyed yet. The end-of-Non-Combat warning still lists those planes and adds "Air units not placed on a carrier at the end of the turn will be destroyed." A carrier placed in that same sea zone during Mobilize picks them up, up to the carrier's existing capacity. Tactical bombers fill before fighters. The same type keeps the earlier stack. A carrier placed in another sea zone does not help. Planes still without space at the end of the turn are destroyed, one loss line each, or one count when more than 8 places are involved. Bombers are never eligible. A sea zone that is not a legal carrier placement, and a turn with no carrier purchase, keep the previous destruction. The synced mark is `carrierWait` on the waiting stack. A plane that boards keeps that mark until the end of the turn, so undo puts that plane back and does not remove it when a purchased fighter is undone. The mark is cleared at the end of the turn. A reload between Non-Combat and Mobilize keeps the planes. Old saves have no mark and load unchanged.

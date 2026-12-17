@@ -23,6 +23,7 @@ import { unitFamilyEnabled } from '../gameOptions.js';
 import { renderIncomeCalculator } from './incomeCalculator.js';
 import { landBlitzOptions, mechanizedInfantryEnabled } from '../state/mechanizedInfantry.js';
 import { battleSphereEnabled, battleSphereGroupRows } from '../state/battleSphere.js';
+import { isCargoHull } from '../state/techStats.js';
 import { getUnitIconPath } from '../utils/unitIcons.js';
 import { formatUnitName } from '../utils/unitNames.js';
 import { aiLevelLabel } from '../ai/difficulty.js';
@@ -4736,7 +4737,7 @@ export class PlayerPanel {
 
       // Cargo can still unload after the transport has spent its movement.
       // Cargo that already unloaded this turn stays hidden.
-      if (territory.isWater && u.type === 'transport' && (u.cargo || []).length > 0) {
+      if (territory.isWater && isCargoHull(u, this.gameState) && (u.cargo || []).length > 0) {
         for (const cargoUnit of u.cargo) {
           if (!cargoUnit || cargoUnit.moved) continue;
           const cargoQty = cargoUnit.quantity || 1;
@@ -4752,7 +4753,7 @@ export class PlayerPanel {
               transportId: u.id || null,
               isCargo: true,
               cargoKey,
-              displayName: `${cargoUnit.type} (on transport)`
+              displayName: `${cargoUnit.type} (on ${u.type === 'cruiser' ? 'cruiser' : 'transport'})`
             });
           }
         }

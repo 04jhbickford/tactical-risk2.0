@@ -55,7 +55,7 @@ const { hasLegalAirLandingFrom } = await import(pathToFileURL(join(root, 'src/st
 const { CombatUI } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')));
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
-const STAMP = 'V2.81.57-unified.94';
+const STAMP = 'V2.81.57-unified.95';
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -164,9 +164,9 @@ console.log('=== stamp and group ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.94', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.95', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .94', [
+  check('index.html pins .95', [
     `name="tr-game-version" content="${STAMP}"`,
     `window.__TR_GAME_VERSION = '${STAMP}'`,
     `var LOCKED = '${STAMP}'`,
@@ -178,13 +178,14 @@ console.log('=== stamp and group ===');
   const byId = Object.fromEntries(BATTLE_SPHERE_GROUPS.map((group) => [group.id, group.techIds.slice()]));
   check('Air lists Paratroopers', byId.air.includes('paratroopers')
     && byId.air.indexOf('paratroopers') === byId.air.length - 1);
-  check('Partisans is live and Cruiser Transports stays commented',
-    /\/\/ 'cruiserTransports'/.test(source) && !/\/\/ 'partisans'/.test(source)
+  check('Partisans and Cruiser Transports are live',
+    /'cruiserTransports'/.test(source) && !/\/\/ 'cruiserTransports'/.test(source)
+    && !/\/\/ 'partisans'/.test(source)
     && /'partisans'/.test(source)
-    && !byId.naval.includes('cruiserTransports') && byId.land.includes('partisans'));
+    && byId.naval.includes('cruiserTransports') && byId.land.includes('partisans'));
   const live = battleSphereResearchIds();
-  check('live research includes Paratroopers and Partisans, not Cruiser Transports',
-    live.includes('paratroopers') && live.includes('partisans') && !live.includes('cruiserTransports'));
+  check('live research includes Paratroopers, Partisans, and Cruiser Transports',
+    live.includes('paratroopers') && live.includes('partisans') && live.includes('cruiserTransports'));
   const sphere = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'battleSphere' });
   const classic = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'classic' });
   const expanded = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'expanded' });

@@ -728,7 +728,7 @@ export class UnitRenderer {
       }
 
       // Include cargo from transports
-      if (includeCargo && p.type === 'transport' && p.cargo && p.cargo.length > 0) {
+      if (includeCargo && (p.type === 'transport' || p.type === 'cruiser') && p.cargo && p.cargo.length > 0) {
         for (const cargo of p.cargo) {
           // Skip invalid cargo entries (no type or owner)
           if (!cargo || !cargo.type || !cargo.owner) continue;

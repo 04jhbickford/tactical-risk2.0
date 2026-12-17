@@ -133,7 +133,7 @@ console.log('=== stamp and groups ===');
   check('Air lists Paratroopers',
     JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
   check('Naval is Super Subs, Advanced Naval Range, Expanded Carriers, and Large Transports',
-    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
+    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'cruiserTransports', 'expandedCarriers', 'largeTransports']));
   check('Land is Advanced Artillery, Mobile Artillery, and Partisans',
     JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery', 'partisans']));
   check('Economy is Industrial Technology, the four economy techs, and City State',
@@ -142,15 +142,16 @@ console.log('=== stamp and groups ===');
     ]));
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
   const live = battleSphereResearchIds();
-  check('Paratroopers and Partisans are live and Cruiser Transports stays commented',
+  check('Paratroopers, Partisans, and Cruiser Transports are live',
     /'paratroopers'/.test(source)
     && !/\/\/ 'paratroopers'/.test(source)
-    && /\/\/ 'cruiserTransports'/.test(source)
+    && /'cruiserTransports'/.test(source)
+    && !/\/\/ 'cruiserTransports'/.test(source)
     && /'partisans'/.test(source)
     && !/\/\/ 'partisans'/.test(source)
     && live.includes('paratroopers')
     && live.includes('partisans')
-    && !live.includes('cruiserTransports'));
+    && live.includes('cruiserTransports'));
   const sphere = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'battleSphere' });
   check('Battle Sphere research offers the four economy techs',
     FOUR.every((id) => sphere.includes(id)) && sphere.length === live.length);

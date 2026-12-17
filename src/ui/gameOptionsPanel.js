@@ -196,6 +196,12 @@ function rowsHtml(options, { editable, teamsToggleId, teamsToggleClass, draftMod
           title: 'Classic is the standard list. Expanded adds Radio Deception Networks and Wasserfall. Battle Sphere asks for a group before the roll.',
         }), techSetLabel(o.techSet))}
       </div>
+      <div class="go-row" title="Each player starts with one technology from the selected tech tree">
+        <span class="go-label">Start with Random Tech</span>
+        ${shownValue(editable, toggleHtml('startWithRandomTech', o.startWithRandomTech === true, {
+          editable: editable && (o.techSet === TECH_SET_CLASSIC || o.techSet === TECH_SET_EXPANDED || o.techSet === TECH_SET_BATTLE_SPHERE),
+        }), o.startWithRandomTech ? 'On' : 'Off')}
+      </div>
     </div>
     <div class="go-group">
       <h3 class="go-group-label">Map</h3>
@@ -427,6 +433,12 @@ export function readGameOptionsFrom(root) {
     territorySetup: valueOf('territorySetup')?.value,
     techAcquisition: valueOf('techAcquisition')?.value,
     techSet: valueOf('techSet')?.value,
+    startWithRandomTech: (() => {
+      const set = valueOf('techSet')?.value;
+      const known = set === TECH_SET_CLASSIC || set === TECH_SET_EXPANDED || set === TECH_SET_BATTLE_SPHERE;
+      if (!known) return false;
+      return flag('startWithRandomTech');
+    })(),
   });
 }
 
@@ -588,7 +600,7 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
         mapSelect.value = CLASSIC_MAP_ID;
         if (typeof onMapChange === 'function') onMapChange(CLASSIC_MAP_ID);
       }
-      for (const name of ['multipleTech', 'chooseTechnology', 'landBridges', 'landBridgeBlocking', 'teams', 'tacticalBombers', 'mechanizedInfantry', 'extraPacificBridges', 'garrisons', 'nukes', 'navalUnits', 'airUnits', 'alwaysOnAA', 'startingUnitsEnabled']) {
+      for (const name of ['multipleTech', 'chooseTechnology', 'startWithRandomTech', 'landBridges', 'landBridgeBlocking', 'teams', 'tacticalBombers', 'mechanizedInfantry', 'extraPacificBridges', 'garrisons', 'nukes', 'navalUnits', 'airUnits', 'alwaysOnAA', 'startingUnitsEnabled']) {
         const el = panel.querySelector(`[data-go="${name}"]`);
         if (!el) continue;
         const on = !!next[name];
@@ -629,7 +641,7 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!editable) return;
+      if (!editable || btn.disabled) return;
       const name = btn.dataset.go;
       const current = readGameOptionsFrom(panel);
       const on = !current[name];
@@ -704,6 +716,19 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
       if (select.dataset.go === 'mapId') {
         if (typeof onMapChange === 'function') onMapChange(select.value);
         return;
+      }
+      if (select.dataset.go === 'techSet') {
+        const toggle = panel.querySelector('[data-go="startWithRandomTech"]');
+        const allowed = select.value === TECH_SET_CLASSIC
+          || select.value === TECH_SET_EXPANDED
+          || select.value === TECH_SET_BATTLE_SPHERE;
+        if (toggle) {
+          toggle.disabled = !allowed;
+          if (!allowed) {
+            toggle.setAttribute('aria-checked', 'false');
+            toggle.textContent = 'Off';
+          }
+        }
       }
       emit(readGameOptionsFrom(panel));
     });

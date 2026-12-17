@@ -5,6 +5,7 @@
 export const ADVANCED_NAVAL_RANGE = 'advancedNavalRange';
 export const EXPANDED_CARRIERS = 'expandedCarriers';
 export const LARGE_TRANSPORTS = 'largeTransports';
+export const CRUISER_TRANSPORTS = 'cruiserTransports';
 export const ADVANCED_ARTILLERY = 'advancedArtillery';
 export const MOBILE_ARTILLERY = 'mobileArtillery';
 
@@ -20,6 +21,10 @@ export const BATTLE_SPHERE_STAT_TECH = Object.freeze({
   [LARGE_TRANSPORTS]: Object.freeze({
     name: 'Large Transports',
     description: 'Transports carry 3 units if one is infantry',
+  }),
+  [CRUISER_TRANSPORTS]: Object.freeze({
+    name: 'Cruiser Transports',
+    description: 'Each cruiser carries 1 ground unit',
   }),
   [ADVANCED_ARTILLERY]: Object.freeze({
     name: 'Advanced Artillery',
@@ -74,6 +79,37 @@ export function transportCargoLimits(gameState, ownerId) {
     : { maxUnits: 2, maxNonInfantry: 1 };
 }
 
+// Transports always. A cruiser only while its owner has Cruiser Transports.
+// Large Transports does not change that cruiser's one slot.
+export function isCargoHull(unit, gameState) {
+  if (!unit) return false;
+  if (unit.type === 'transport') return true;
+  return unit.type === 'cruiser' && playerHasTech(gameState, unit.owner, CRUISER_TRANSPORTS);
+}
+
+export function cargoLimitsForHull(gameState, unit) {
+  if (unit?.type === 'cruiser') return { maxUnits: 1, maxNonInfantry: 1 };
+  return transportCargoLimits(gameState, unit?.owner);
+}
+
+// Transports keep their old index. Cruisers follow, so a transport-only
+// caller still points at the same hull.
+export function orderedCargoHulls(units, playerId, gameState) {
+  const transports = [];
+  const cruisers = [];
+  for (const unit of units || []) {
+    if (!unit || unit.owner !== playerId || (Number(unit.quantity) || 0) <= 0) continue;
+    if (unit.type === 'transport') transports.push(unit);
+    else if (isCargoHull(unit, gameState)) cruisers.push(unit);
+  }
+  return transports.concat(cruisers);
+}
+
+function limitsOnHull(ship, limitsFor) {
+  if (ship?.type === 'cruiser') return { maxUnits: 1, maxNonInfantry: 1 };
+  return limitsFor(ship?.owner);
+}
+
 export function cargoWouldFit(cargo, unitType, limits) {
   const list = Array.isArray(cargo) ? cargo : [];
   let nonInfantry = unitType && unitType !== 'infantry' ? 1 : 0;
@@ -111,7 +147,7 @@ function expandHulls(ship) {
 export function cargoSelectionFits(ships, unitTypes, limitsFor) {
   const hulls = [];
   for (const ship of ships || []) {
-    const limits = limitsFor(ship.owner);
+    const limits = limitsOnHull(ship, limitsFor);
     for (const cargo of expandHulls(ship)) {
       hulls.push({ cargo: cargo.slice(), limits });
     }
@@ -133,7 +169,7 @@ export function cargoSelectionFits(ships, unitTypes, limitsFor) {
 export function slotsOnTransports(ships, unitType, limitsFor) {
   let slots = 0;
   for (const ship of ships || []) {
-    const limits = limitsFor(ship.owner);
+    const limits = limitsOnHull(ship, limitsFor);
     for (const cargo of expandHulls(ship)) {
       slots += slotsRemainingForType(cargo.map((type) => ({ type })), unitType, limits);
     }

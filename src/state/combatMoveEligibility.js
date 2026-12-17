@@ -6,7 +6,7 @@ import {
   playerHasParatroopers,
   pureParadropSelection,
 } from './paratroopers.js';
-import { cargoSelectionFits, statTechMoveBonus, transportCargoLimits } from './techStats.js';
+import { cargoSelectionFits, isCargoHull, statTechMoveBonus, transportCargoLimits } from './techStats.js';
 import { landBlitzOptions } from './mechanizedInfantry.js';
 import { enemyFactoryAt } from './strategicBombing.js';
 import { formatUnitName } from '../utils/unitNames.js';
@@ -120,7 +120,7 @@ function landCargoTypes(landUnits) {
 // destination only when those units fit the owner's transports there.
 function friendlyTransportCanLoad(gameState, seaName, playerId, landUnits) {
   const ships = (gameState.units?.[seaName] || []).filter((u) => (
-    u && u.type === 'transport' && u.owner === playerId && (Number(u.quantity) || 0) > 0
+    isCargoHull(u, gameState) && u.owner === playerId && (Number(u.quantity) || 0) > 0
   ));
   const types = landCargoTypes(landUnits);
   if (!ships.length || !types.length) return false;
@@ -412,7 +412,7 @@ export function legalMoveForDestination(gameState, fromName, toName, selected, u
     if (isCombatMove || !enemy) {
       for (const id of picked.shipIds) {
         const ship = seaUnits.find((unit) => unit?.id === id && unit.owner === playerId);
-        if (ship?.type === 'transport' && (ship.cargo || []).some((item) => item && !item.moved)) {
+        if (isCargoHull(ship, gameState) && (ship.cargo || []).some((item) => item && !item.moved)) {
           amphibiousShipIds.push(id);
         }
       }
@@ -454,7 +454,7 @@ export function unitRowMovable(gameState, unit, territory, player, unitDefs) {
   if (unit.moved) {
     return !!(
       territory?.isWater
-      && unit.type === 'transport'
+      && isCargoHull(unit, gameState)
       && (unit.cargo || []).some((item) => item && !item.moved && (item.quantity || 1) > 0)
     );
   }
@@ -467,7 +467,7 @@ export function territoryHasMovableUnits(gameState, territory, player, unitDefs)
   if (units.some((unit) => unitRowMovable(gameState, unit, territory, player, unitDefs))) return true;
   if (!territory.isWater) return false;
   return units.some((unit) => (
-    unit?.type === 'transport'
+    isCargoHull(unit, gameState)
     && unit.owner === player.id
     && (unit.cargo || []).some((item) => item && !item.moved && (item.quantity || 1) > 0)
   ));

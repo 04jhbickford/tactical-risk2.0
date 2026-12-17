@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.94';
+const STAMP = 'V2.81.57-unified.95';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -56,7 +56,7 @@ function qty(gs, territory, type, owner) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.94', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.95', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins .94', [
     `name="tr-game-version" content="${STAMP}"`,
@@ -334,11 +334,12 @@ console.log('=== Partisans ===');
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
   const byId = Object.fromEntries(BATTLE_SPHERE_GROUPS.map((group) => [group.id, group.techIds.slice()]));
   const live = battleSphereResearchIds();
-  check('Land lists Partisans and Cruiser Transports stays commented',
+  check('Land lists Partisans and Cruiser Transports is live',
     byId.land.includes('partisans')
     && !/\/\/ 'partisans'/.test(source)
-    && /\/\/ 'cruiserTransports'/.test(source)
-    && !byId.naval.includes('cruiserTransports'));
+    && /'cruiserTransports'/.test(source)
+    && !/\/\/ 'cruiserTransports'/.test(source)
+    && byId.naval.includes('cruiserTransports'));
   const techTable = TECHNOLOGIES;
   const info = resolveTechInfo('partisans', techTable, { techSet: 'battleSphere' });
   check('Partisans has a one-line description',

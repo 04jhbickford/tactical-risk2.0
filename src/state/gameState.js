@@ -138,6 +138,9 @@ import {
   statTechMoveBonus,
   transportCargoLimits,
   cargoWouldFit,
+  cargoLimitsForHull,
+  isCargoHull,
+  orderedCargoHulls,
   LARGE_TRANSPORTS,
 } from './techStats.js';
 import {
@@ -628,7 +631,9 @@ function matchLogLines(events, actorId, players) {
     lines = [...body, ...(tail.length ? tail : ['-No territories lost'])];
   }
   const notes = (events || [])
-    .filter((ev) => ev && ev.undone !== true && ev.message && (ev.type === 'economy' || ev.type === 'partisans'))
+    .filter((ev) => ev && ev.undone !== true && ev.message && (
+      ev.type === 'economy' || ev.type === 'partisans' || (ev.type === 'tech' && ev.starting === true)
+    ))
     .map((ev) => String(ev.message));
   return notes.length ? lines.concat(notes) : lines;
 }
@@ -710,6 +715,8 @@ export class GameState {
     // Fresh turn order after initial placement. Additive. False until that roll.
     this.playTurnOrderRolled = false;
     this.playTurnOrderLine = '';
+    // One starting-tech roll. Omitted from the save until that roll happens.
+    this.startingTechRolled = false;
     // Additive. One Radio Deception placement per player. Omitted when empty.
     this.radioDeception = {};
     // Client-only. The seat this screen views as. Not serialized.
@@ -810,7 +817,7 @@ export class GameState {
     if (stack.type === 'carrier' && aircraft?.length) {
       stack.aircraft = [...(stack.aircraft || []), ...aircraft.splice(0)];
     }
-    if (stack.type === 'transport' && cargo?.length) {
+    if (cargo?.length && (stack.type === 'transport' || (stack.type === 'cruiser' && isCargoHull(stack, this)))) {
       stack.cargo = [...(stack.cargo || []), ...cargo.splice(0)];
     }
   }
@@ -891,8 +898,10 @@ export class GameState {
     const cargoPool = Array.isArray(grouped.cargo) ? grouped.cargo : [];
     const lastHull = grouped.quantity <= 0;
     const takeAir = shipType === 'carrier' ? airPool.splice(0, lastHull ? airPool.length : 2) : [];
-    const cargoRoom = transportCargoLimits(this, playerId).maxUnits;
-    const takeCargo = shipType === 'transport'
+    const takesCargo = shipType === 'transport'
+      || (shipType === 'cruiser' && isCargoHull({ type: 'cruiser', owner: playerId }, this));
+    const cargoRoom = cargoLimitsForHull(this, { type: shipType, owner: playerId }).maxUnits;
+    const takeCargo = takesCargo
       ? cargoPool.splice(0, lastHull ? cargoPool.length : cargoRoom)
       : [];
     grouped.aircraft = airPool;
@@ -924,7 +933,7 @@ export class GameState {
       if (u.owner !== playerId) return false;
       if (shipType && u.type !== shipType) return false;
       if (!u.id) return false; // Only individualized ships have IDs
-      if (u.type !== 'carrier' && u.type !== 'transport') return false;
+      if (u.type !== 'carrier' && !isCargoHull(u, this)) return false;
       return true;
     });
   }
@@ -937,13 +946,17 @@ export class GameState {
     for (const u of units) {
       if (u.owner !== playerId) continue;
       if (shipType && u.type !== shipType) continue;
-      if (u.type !== 'carrier' && u.type !== 'transport') continue;
+      const cargoCruiser = u.type === 'cruiser'
+        && isCargoHull(u, this)
+        && (u.id || (u.cargo || []).length > 0);
+      if (u.type !== 'carrier' && u.type !== 'transport' && !cargoCruiser) continue;
 
       if (u.id) {
         // Individual ship - add directly
         result.push({
           id: u.id,
           type: u.type,
+          owner: u.owner,
           cargo: u.cargo || [],
           aircraft: u.aircraft || [],
           moved: u.moved || false
@@ -954,6 +967,7 @@ export class GameState {
           result.push({
             id: null,
             type: u.type,
+            owner: u.owner,
             cargo: i === 0 ? (u.cargo || []) : [], // Only first gets shared cargo
             aircraft: i === 0 ? (u.aircraft || []) : [], // Only first gets shared aircraft
             moved: u.moved || false,
@@ -1134,6 +1148,7 @@ export class GameState {
 
     this.phase = GAME_PHASES.PLAYING;
     this.currentPlayerIndex = 0;
+    this._grantStartingTechs();
   }
 
   _adoptRegisteredBoard(mapId) {
@@ -1223,6 +1238,7 @@ export class GameState {
     this._initFriendlyTerritoriesAtTurnStart();
     // Starting PUs are the opening bank. Do not add territory income on top.
     this._seedOpeningIncomeGuard();
+    this._grantStartingTechs();
   }
 
   _initRiskMode(selectedPlayers, options = {}) {
@@ -2646,13 +2662,13 @@ export class GameState {
           return { success: true, unitsPlacedThisRound: this.unitsPlacedThisRound };
         } else if (unitDef.isLand) {
           // Ground units can be placed on transports
-          const transports = seaUnits.filter(u => u.type === 'transport' && u.owner === player.id);
+          const transports = orderedCargoHulls(seaUnits, player.id, this);
           const transportDef = unitDefs.transport;
-          // Find transport with capacity
+          // Find transport with capacity. A cruiser with the tech holds 1.
           let placed = false;
           for (const transport of transports) {
             const currentCargo = transport.cargo || [];
-            if (transportDef && this._canLoadOnTransport(currentCargo, unitType, player.id)) {
+            if (transportDef && this._canLoadOnTransport(currentCargo, unitType, player.id, transport)) {
               if (transportDef.canCarry?.includes(unitType)) {
                 // Place on transport
                 unitEntry.quantity--;
@@ -2767,7 +2783,7 @@ export class GameState {
     // Handle transport placement undo
     } else if (lastPlacement.onTransport) {
       const seaUnits = this.units[lastPlacement.territory] || [];
-      const transports = seaUnits.filter(u => u.type === 'transport' && u.owner === player.id);
+      const transports = orderedCargoHulls(seaUnits, player.id, this);
       for (const transport of transports) {
         const cargo = transport.cargo || [];
         const idx = cargo.findIndex(c => c.type === lastPlacement.unitType && c.owner === player.id);
@@ -3704,6 +3720,7 @@ export class GameState {
     this.turnPhase = TURN_PHASES.DEVELOP_TECH;
     this._initFriendlyTerritoriesAtTurnStart();
     this._seedOpeningIncomeGuard();
+    this._grantStartingTechs();
     notePhaseSnapshot(this);
   }
 
@@ -4255,9 +4272,7 @@ export class GameState {
         Object.fromEntries(landUnits.map((unit) => [unit.type, unit.quantity])),
         unitDefs,
       );
-      const hasFriendlyTransport = (this.units[toTerritory] || []).some((unit) => (
-        unit.type === 'transport' && unit.owner === player.id && (Number(unit.quantity) || 0) > 0
-      ));
+      const hasFriendlyTransport = orderedCargoHulls(this.units[toTerritory] || [], player.id, this).length > 0;
       if (landOnlySeaAttackIllegal(profile, true) && !hasFriendlyTransport) {
         return { success: false, error: 'Land units cannot attack a sea zone' };
       }
@@ -4307,7 +4322,7 @@ export class GameState {
         if ((isNonCombatMove || isCombatMove) && canReachSeaZone) {
           // Check if there's a transport with capacity
           const seaUnits = this.units[toTerritory] || [];
-          const transports = seaUnits.filter(u => u.type === 'transport' && u.owner === player.id);
+          const transports = orderedCargoHulls(seaUnits, player.id, this);
           const transportDef = unitDefs.transport;
 
           if (transportDef && transportDef.canCarry?.includes(landUnit.type)) {
@@ -4344,9 +4359,7 @@ export class GameState {
       for (const unit of landUnits) {
         for (let i = 0; i < unit.quantity; i += 1) types.push(unit.type);
       }
-      const ships = (this.units[toTerritory] || []).filter((unit) => (
-        unit.type === 'transport' && unit.owner === player.id && (Number(unit.quantity) || 0) > 0
-      ));
+      const ships = orderedCargoHulls(this.units[toTerritory] || [], player.id, this);
       const limitsFor = (ownerId) => transportCargoLimits(this, ownerId);
       if (!cargoSelectionFits(ships, types, limitsFor)) {
         return { success: false, error: 'Not enough transport capacity' };
@@ -4545,7 +4558,7 @@ export class GameState {
 
       // Get all transports at destination
       const destUnits = this.units[toTerritory] || [];
-      const transports = destUnits.filter(u => u.type === 'transport' && u.owner === player.id);
+      const transports = orderedCargoHulls(destUnits, player.id, this);
 
       // Optimize cargo distribution
       this._optimizeTransportCargo(transports, unitsToLoadMap, player.id);
@@ -4747,8 +4760,8 @@ export class GameState {
           const last = sourceUnit.quantity - toTake <= 0;
           carriedAircraft.push(...sourceUnit.aircraft.splice(0, last ? sourceUnit.aircraft.length : room));
         }
-        if (sourceUnit.type === 'transport' && Array.isArray(sourceUnit.cargo)) {
-          const perHull = transportCargoLimits(this, sourceUnit.owner || player.id).maxUnits;
+        if (isCargoHull(sourceUnit, this) && Array.isArray(sourceUnit.cargo)) {
+          const perHull = cargoLimitsForHull(this, sourceUnit).maxUnits;
           const room = perHull * toTake;
           const last = sourceUnit.quantity - toTake <= 0;
           carriedCargo.push(...sourceUnit.cargo.splice(0, last ? sourceUnit.cargo.length : room));
@@ -4842,26 +4855,34 @@ export class GameState {
         let remaining = moveUnit.quantity;
 
         // First try individual transports (already have IDs)
-        const individualTransports = toUnits.filter(u =>
-          u.type === 'transport' && u.owner === player.id && u.id
-        );
+        const individualTransports = toUnits.filter((u) => (
+          isCargoHull(u, this) && u.owner === player.id && u.id
+        ));
 
         for (const transport of individualTransports) {
           if (remaining <= 0) break;
           transport.cargo = transport.cargo || [];
 
-          while (remaining > 0 && this._canLoadOnTransport(transport.cargo, moveUnit.type, transport.owner)) {
+          while (remaining > 0 && this._canLoadOnTransport(transport.cargo, moveUnit.type, transport.owner, transport)) {
             transport.cargo.push({ type: moveUnit.type, owner: player.id });
             remaining--;
           }
         }
 
-        // Then use grouped transports - individualize each one used
+        // Then use grouped hulls. Transports fill before cruisers so an
+        // ordinary transport load does not spill onto a cruiser first.
         while (remaining > 0) {
-          const newTransport = this._individualizeShip(toTerritory, 'transport', player.id);
+          const pool = this.units[toTerritory] || [];
+          const grouped = pool.find((u) => (
+            u.type === 'transport' && u.owner === player.id && !u.id && (Number(u.quantity) || 0) > 0
+          )) || pool.find((u) => (
+            u.type === 'cruiser' && isCargoHull(u, this) && !u.id && (Number(u.quantity) || 0) > 0
+          ));
+          if (!grouped) break;
+          const newTransport = this._individualizeShip(toTerritory, grouped.type, player.id);
           if (!newTransport) break;
 
-          while (remaining > 0 && this._canLoadOnTransport(newTransport.cargo, moveUnit.type, newTransport.owner || player.id)) {
+          while (remaining > 0 && this._canLoadOnTransport(newTransport.cargo, moveUnit.type, newTransport.owner || player.id, newTransport)) {
             newTransport.cargo.push({ type: moveUnit.type, owner: player.id });
             remaining--;
           }
@@ -5423,6 +5444,7 @@ export class GameState {
           ? earlierShips.some((id) => shipIds.has(id))
           : earlierShips.length > 0 || (earlier.units || []).some((unit) => (
             unit.type === 'transport' || unit.type === 'carrier'
+            || (unit.type === 'cruiser' && String(move.transportId || '').startsWith('cruiser'))
           ));
         if (!overlaps) continue;
         picked.add(i);
@@ -5579,7 +5601,7 @@ export class GameState {
       for (const moveUnit of lastMove.units) {
         let remaining = moveUnit.quantity;
         // Find transports at destination and remove cargo
-        const transports = toUnits.filter(u => u.type === 'transport' && u.owner === player.id);
+        const transports = orderedCargoHulls(toUnits, player.id, this);
         for (const transport of transports) {
           if (remaining <= 0) break;
           const cargo = transport.cargo || [];
@@ -6367,10 +6389,10 @@ export class GameState {
   _noteSunkCargo(unit) {
     if (!unit || unit._cargoNoted) return;
     if ((Number(unit.quantity) || 0) > 0) return;
-    if (unit.type !== 'transport' && unit.type !== 'carrier') return;
+    if (unit.type !== 'transport' && unit.type !== 'carrier' && unit.type !== 'cruiser') return;
     unit._cargoNoted = true;
     const rows = [];
-    const manifest = unit.type === 'transport' ? unit.cargo : unit.aircraft;
+    const manifest = unit.type === 'carrier' ? unit.aircraft : unit.cargo;
     for (const item of manifest || []) {
       if (!item?.type) continue;
       rows.push({
@@ -6381,7 +6403,7 @@ export class GameState {
     }
     if (!this._pendingCarriedLosses) this._pendingCarriedLosses = [];
     this._pendingCarriedLosses.push(...rows);
-    if (unit.type === 'transport') unit.cargo = [];
+    if (unit.type === 'transport' || unit.type === 'cruiser') unit.cargo = [];
     if (unit.type === 'carrier') unit.aircraft = [];
   }
 
@@ -8159,7 +8181,8 @@ export class GameState {
     const groups = new Map();
     for (const ev of this.turnEvents || []) {
       if (!ev || ev.undone === true) continue;
-      if (ev.type !== 'combat' && ev.type !== 'territory_captured' && ev.type !== 'aa_flyover' && ev.type !== 'economy') continue;
+      if (ev.type !== 'combat' && ev.type !== 'territory_captured' && ev.type !== 'aa_flyover' && ev.type !== 'economy'
+        && !(ev.type === 'tech' && ev.starting === true)) continue;
       const round = Number(ev.round) || 1;
       const playerId = ev.turnOwnerId || ev.attackerId || ev.playerId || ev.toPlayer || '';
       if (!playerId) continue;
@@ -8331,6 +8354,8 @@ export class GameState {
 
   // Shared with the tech dice. A seeded _rollDie (tests, and any peer
   // that replays the same sequence) draws the same technology.
+  // One d6. A pool of 6 or more only reaches the first six ids.
+  // Research keeps this. Starting tech does not.
   _pickFromTechPool(ids) {
     const pool = (ids || []).filter(Boolean);
     if (!pool.length) return null;
@@ -8349,6 +8374,35 @@ export class GameState {
     }
     const zero = (Number(faceOf()) || 1) - 1;
     return pool[((zero % span) + span) % span];
+  }
+
+  // Uniform index in [0, length) from two d6 (36 outcomes). Reject the
+  // remainder so every index is equally likely, then retry. Starting tech
+  // only. Research still uses _pickFromTechPool.
+  _uniformIndexFromDice(length) {
+    const n = Math.floor(Number(length) || 0);
+    if (n <= 1) return 0;
+    const outcomes = 36;
+    const limit = Math.floor(outcomes / n) * n;
+    const face = () => {
+      const raw = Number(this._rollDie({
+        context: 'tech',
+        side: 'attacker',
+        unit: 'tech',
+        need: null,
+      }));
+      const die = Number.isFinite(raw) ? Math.floor(raw) : 1;
+      if (die < 1) return 1;
+      if (die > 6) return 6;
+      return die;
+    };
+    let guard = 0;
+    while (guard++ < 16) {
+      const value = (face() - 1) * 6 + (face() - 1);
+      if (value < limit) return value % n;
+    }
+    const value = (face() - 1) * 6 + (face() - 1);
+    return value % n;
   }
 
   _noteTechResearch(playerId, techIds) {
@@ -8404,6 +8458,46 @@ export class GameState {
       payload: { action: 'buyTech', techId, ipcDelta: -DIRECT_TECH_IPC_COST },
     });
     return true;
+  }
+
+  // One technology each, rolled once on the client that starts the game.
+  // The ids sit on playerTechs, which already syncs. startingTechRolled
+  // is the only extra field, and only after the roll, so a reload or
+  // another client does not roll again.
+  _grantStartingTechs() {
+    if (this.startingTechRolled) return [];
+    if (this.gameOptions?.startWithRandomTech !== true) return [];
+    const pool = researchableTechIds(Object.keys(TECHNOLOGIES), this.gameOptions);
+    if (!pool.length) return [];
+    this.startingTechRolled = true;
+    const lines = [];
+    if (!this.turnEvents) this.turnEvents = [];
+    for (const player of this.players || []) {
+      if (!player?.id) continue;
+      if (!this.playerTechs[player.id]) {
+        this.playerTechs[player.id] = { techTokens: 0, unlockedTechs: [] };
+      }
+      const techId = pool[this._uniformIndexFromDice(pool.length)] || null;
+      if (!techId || !this.unlockTech(player.id, techId)) continue;
+      const info = resolveTechInfo(techId, TECHNOLOGIES, this.gameOptions);
+      const techName = info?.name || techId;
+      const message = `${player.name || player.id} starts with ${techName}`;
+      lines.push(message);
+      this.turnEvents.push({
+        type: 'tech',
+        starting: true,
+        playerId: player.id,
+        round: Number(this.round) || 1,
+        turnOwnerId: player.id,
+        timestamp: Date.now(),
+        techId,
+        message,
+      });
+      try { this.onEconomyLog?.(message); } catch { /* the log must not block the start */ }
+    }
+    this.lastTechNotice = lines;
+    try { this._rebuildMatchLog(); } catch { /* the log must not block the start */ }
+    return lines;
   }
 
   // Unlock a specific tech (called after breakthrough)
@@ -8850,7 +8944,7 @@ export class GameState {
     if (!player) return { success: false, error: 'No current player' };
 
     const seaUnits = this.units[seaZone] || [];
-    const transports = seaUnits.filter(u => u.type === 'transport' && u.owner === player.id);
+    const transports = orderedCargoHulls(seaUnits, player.id, this);
     if (transportIndex >= transports.length) {
       return { success: false, error: 'Invalid transport' };
     }
@@ -8865,7 +8959,7 @@ export class GameState {
 
     // Check cargo capacity
     const currentCargo = transport.cargo || [];
-    const canLoad = this._canLoadOnTransport(currentCargo, unitType, transport.owner);
+    const canLoad = this._canLoadOnTransport(currentCargo, unitType, transport.owner, transport);
     if (!canLoad) {
       return { success: false, error: 'Transport is full' };
     }
@@ -8894,19 +8988,23 @@ export class GameState {
   // The resulting cargo set is checked, so the loading order does not matter.
   // Without Large Transports: 2 units, at most 1 not infantry.
   // With it, on this owner's transports: 3 units, at most 2 not infantry.
-  _canLoadOnTransport(cargo, unitType, ownerId = null) {
-    return cargoWouldFit(cargo, unitType, transportCargoLimits(this, ownerId));
+  _canLoadOnTransport(cargo, unitType, ownerId = null, hull = null) {
+    const ship = hull && typeof hull === 'object' ? hull : { type: 'transport', owner: ownerId };
+    return cargoWouldFit(cargo, unitType, cargoLimitsForHull(this, ship));
   }
 
-  _countAvailableSlotsForType(cargo, unitType, ownerId = null) {
-    return slotsRemainingForType(cargo, unitType, transportCargoLimits(this, ownerId));
+  _countAvailableSlotsForType(cargo, unitType, ownerId = null, hull = null) {
+    const ship = hull && typeof hull === 'object' ? hull : { type: 'transport', owner: ownerId };
+    return slotsRemainingForType(cargo, unitType, cargoLimitsForHull(this, ship));
   }
 
   // Optimize transport cargo to maximize loading capacity
   // Reorganizes existing cargo to make room for non-infantry units
   _optimizeTransportCargo(transports, unitsToLoad, playerId) {
-    // Large Transports validates the whole set before loading. The classic
-    // rearrange below assumes one non-infantry per hull.
+    // Cruisers hold one unit and are not rearranged. Large Transports
+    // validates the whole set before loading. The classic rearrange below
+    // assumes one non-infantry per transport hull.
+    transports = (transports || []).filter((unit) => unit?.type === 'transport');
     if (this.hasTech(playerId, LARGE_TRANSPORTS)) return;
     // unitsToLoad: { infantry: 10, armour: 2, artillery: 1, ... }
     const nonInfantryTypes = Object.keys(unitsToLoad).filter(t => t !== 'infantry');
@@ -8999,7 +9097,7 @@ export class GameState {
     if (!player) return { success: false, error: 'No current player' };
 
     const seaUnits = this.units[seaZone] || [];
-    const transports = seaUnits.filter(u => u.type === 'transport' && u.owner === player.id);
+    const transports = orderedCargoHulls(seaUnits, player.id, this);
     if (transportIndex >= transports.length) {
       return { success: false, error: 'Invalid transport' };
     }
@@ -9011,7 +9109,7 @@ export class GameState {
 
     // Ensure transport has a unique ID for undo tracking
     if (!transport.id) {
-      transport.id = this._generateShipId('transport');
+      transport.id = this._generateShipId(transport.type || 'transport');
     }
 
     // Check adjacency
@@ -9105,7 +9203,7 @@ export class GameState {
     if (!player) return { success: false, error: 'No current player' };
 
     const seaUnits = this.units[seaZone] || [];
-    const transports = seaUnits.filter(u => u.type === 'transport' && u.owner === player.id);
+    const transports = orderedCargoHulls(seaUnits, player.id, this);
     if (transportIndex >= transports.length) {
       return { success: false, error: 'Invalid transport' };
     }
@@ -9117,7 +9215,7 @@ export class GameState {
 
     // Ensure transport has a unique ID for undo tracking
     if (!transport.id) {
-      transport.id = this._generateShipId('transport');
+      transport.id = this._generateShipId(transport.type || 'transport');
     }
 
     // Find the unit in cargo
@@ -9303,11 +9401,12 @@ export class GameState {
   // Get transport cargo summary for UI
   getTransportCargo(seaZone, playerId) {
     const units = this.units[seaZone] || [];
-    const transports = units.filter(u => u.type === 'transport' && u.owner === playerId);
+    const transports = orderedCargoHulls(units, playerId, this);
     return transports.map((t, i) => ({
       index: i,
+      type: t.type,
       cargo: t.cargo || [],
-      capacity: transportCargoLimits(this, playerId).maxUnits,
+      capacity: cargoLimitsForHull(this, t).maxUnits,
     }));
   }
 
@@ -9910,6 +10009,9 @@ export class GameState {
       placementRound: this.placementRound,
       // Additive (no schema bump). The post-placement turn order, rolled once.
       playTurnOrderRolled: this.playTurnOrderRolled === true ? true : undefined,
+      // Additive (no schema bump). Set only after Start with Random Tech
+      // has rolled, so a reload does not roll again. Omitted when off.
+      startingTechRolled: this.startingTechRolled === true ? true : undefined,
       playTurnOrderLine: this.playTurnOrderLine || undefined,
       // Additive (no schema bump): mid-wave rejoin must restore the 6-unit cap.
       unitsPlacedThisRound: this.unitsPlacedThisRound || 0,
@@ -10078,6 +10180,7 @@ export class GameState {
       }
       : null;
     this.playTurnOrderRolled = data.playTurnOrderRolled === true;
+    this.startingTechRolled = data.startingTechRolled === true;
     this.playTurnOrderLine = typeof data.playTurnOrderLine === 'string' ? data.playTurnOrderLine : '';
     this.radioDeception = normalizeRadioBook(data.radioDeception);
     this._sweepRadioDeception();

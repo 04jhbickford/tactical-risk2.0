@@ -15,7 +15,7 @@ import {
   playerHasParatroopers,
   pureParadropSelection,
 } from '../state/paratroopers.js';
-import { cargoSelectionFits, statTechMoveBonus, transportCargoLimits } from '../state/techStats.js';
+import { cargoSelectionFits, isCargoHull, statTechMoveBonus, transportCargoLimits } from '../state/techStats.js';
 
 const COMBAT_MOVE = 'combat_move';
 const NON_COMBAT_MOVE = 'non_combat_move';
@@ -414,7 +414,7 @@ function unitCanStep(gameState, session, key, to, unitDefs) {
   if (toT.isWater) {
     if (seaZoneHasEnemyForAirAttack(gameState, to, id)) return false;
     const ships = (gameState.units?.[to] || []).filter((unit) => (
-      unit?.type === 'transport' && unit.owner === id && positive(unit.quantity) > 0
+      isCargoHull(unit, gameState) && unit.owner === id && positive(unit.quantity) > 0
     ));
     const types = [];
     for (const unit of landUnitsOf(session, unitDefs)) {

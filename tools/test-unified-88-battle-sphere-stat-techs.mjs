@@ -154,7 +154,7 @@ console.log('=== stamp and groups ===');
   check('Air lists Paratroopers',
     JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
   check('Naval is Super Subs, Advanced Naval Range, Expanded Carriers, and Large Transports',
-    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
+    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'cruiserTransports', 'expandedCarriers', 'largeTransports']));
   check('Land is Advanced Artillery, Mobile Artillery, and Partisans',
     JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery', 'partisans']));
   check('Economy is Industrial Technology plus the economy techs',
@@ -162,10 +162,10 @@ console.log('=== stamp and groups ===');
       'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
     ]));
   const live = battleSphereResearchIds();
-  check('Paratroopers and Partisans are live and Cruiser Transports stays out',
+  check('Paratroopers, Partisans, and Cruiser Transports are live',
     live.includes('paratroopers')
     && live.includes('partisans')
-    && !live.includes('cruiserTransports'));
+    && live.includes('cruiserTransports'));
   const sphereIds = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'battleSphere' });
   check('Battle Sphere research includes the four new techs',
     FOUR.every((id) => sphereIds.includes(id)) && sphereIds.length === live.length);

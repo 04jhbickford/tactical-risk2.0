@@ -31,6 +31,7 @@ import {
 } from './map/mapRegistry.js';
 import { getBoard, registerBoard } from './map/boardCatalog.js';
 import { legalMoveForDestination } from './state/combatMoveEligibility.js';
+import { orderedCargoHulls } from './state/techStats.js';
 import { MapRenderer } from './map/mapRenderer.js';
 import { TerritoryRenderer } from './map/territoryRenderer.js';
 import { TerritoryMap, resolveOwnedIslandCapitalHit } from './map/territoryMap.js';
@@ -1006,7 +1007,7 @@ async function init() {
 
           if (data.isAmphibiousUnload && (amphibiousIds.length > 0 || data.cargoUnloads?.length > 0)) {
             const seaUnits = gameState.getUnitsAt(data.from) || [];
-            const transports = seaUnits.filter(u => u.type === 'transport' && u.owner === gameState.currentPlayer.id);
+            const transports = orderedCargoHulls(seaUnits, gameState.currentPlayer.id, gameState);
             let anySuccess = false;
             const unloadedUnits = [];
 
@@ -1014,8 +1015,11 @@ async function init() {
               for (const cargoUnload of data.cargoUnloads) {
                 let remaining = cargoUnload.quantity;
                 while (remaining > 0) {
-                  const live = (gameState.getUnitsAt(data.from) || [])
-                    .filter(u => u.type === 'transport' && u.owner === gameState.currentPlayer.id);
+                  const live = orderedCargoHulls(
+                    gameState.getUnitsAt(data.from) || [],
+                    gameState.currentPlayer.id,
+                    gameState,
+                  );
                   const transportIdx = live.findIndex(t => t.id === cargoUnload.transportId);
                   if (transportIdx < 0) break;
                   const result = gameState.unloadSingleUnit(
@@ -1033,8 +1037,11 @@ async function init() {
             }
 
             for (const shipId of amphibiousIds) {
-              const live = (gameState.getUnitsAt(data.from) || [])
-                .filter(u => u.type === 'transport' && u.owner === gameState.currentPlayer.id);
+              const live = orderedCargoHulls(
+                gameState.getUnitsAt(data.from) || [],
+                gameState.currentPlayer.id,
+                gameState,
+              );
               const transportIdx = live.findIndex(t => t.id === shipId);
               const fallback = transportIdx >= 0 ? transportIdx : transports.findIndex(t => t.id === shipId);
               if (fallback >= 0) {
