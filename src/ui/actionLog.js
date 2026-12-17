@@ -59,6 +59,75 @@ export function entriesForLogTab(entries) {
   return Array.isArray(entries) ? entries.slice() : [];
 }
 
+// U+21B6. A text glyph, drawn in the existing gold accent.
+export const LOG_UNDO_MARK = '\u21B6';
+
+const MOVE_LOG_TYPES = new Set(['move', 'attack', 'ncm']);
+
+export function undoOfIds(entry) {
+  const raw = entry?.data?.undoOf;
+  const list = Array.isArray(raw) ? raw : (raw == null || raw === '' ? [] : [raw]);
+  const ids = [];
+  for (const id of list) {
+    if (id == null || typeof id === 'object') continue;
+    const text = String(id).trim();
+    if (text) ids.push(text);
+  }
+  return ids;
+}
+
+function unitSignature(units) {
+  return (Array.isArray(units) ? units : [])
+    .filter((unit) => unit && unit.type && (Number(unit.quantity) || 0) > 0)
+    .map((unit) => `${unit.type}:${Number(unit.quantity) || 0}`)
+    .sort()
+    .join('|');
+}
+
+// The newest history row this log line has not already claimed.
+// Same from/to and the same units win. A from/to match is the fallback.
+export function claimMoveId(entries, history, data) {
+  if (!data || typeof data !== 'object' || data.moveId) return '';
+  const used = new Set();
+  for (const entry of entries || []) {
+    if (entry?.data?.moveId) used.add(String(entry.data.moveId));
+  }
+  const origin = String(data.from ?? '');
+  const dest = String(data.to ?? '');
+  if (!origin || !dest) return '';
+  const want = unitSignature(data.units);
+  let fallback = '';
+  const rows = Array.isArray(history) ? history : [];
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const move = rows[i];
+    if (!move?.id || String(move.from ?? '') !== origin || String(move.to ?? '') !== dest) continue;
+    const id = String(move.id);
+    if (used.has(id)) continue;
+    if (!fallback) fallback = id;
+    if (want && unitSignature(move.units) === want) return id;
+  }
+  return fallback;
+}
+
+export function undoneMoveIds(entries) {
+  const ids = new Set();
+  for (const entry of entries || []) {
+    if (entry?.type !== 'undo-move') continue;
+    for (const id of undoOfIds(entry)) ids.add(id);
+  }
+  return ids;
+}
+
+// '' | 'undo' | 'undone'. Derived from undoOf. Old rows without it stay ''.
+export function logLineUndoRole(entry, undoneIds) {
+  if (entry?.type === 'undo-move' && undoOfIds(entry).length) return 'undo';
+  const moveId = entry?.data?.moveId != null && entry.data.moveId !== ''
+    ? String(entry.data.moveId)
+    : '';
+  if (MOVE_LOG_TYPES.has(entry?.type) && moveId && undoneIds?.has?.(moveId)) return 'undone';
+  return '';
+}
+
 function actionLogStorage() {
   return typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
 }
@@ -218,6 +287,49 @@ export function syncedActionLines(gameState) {
     }
   }
   return lines;
+}
+
+// One row per line the flat archive stores. undoOf is empty except on
+// undo-move rows that carry a link.
+export function actionLogLineFacts(actionLog) {
+  const entries = Array.isArray(actionLog?.entries) ? actionLog.entries : [];
+  const facts = [];
+  for (const entry of entries) {
+    const data = entry?.data || {};
+    const message = data.message || entry?.type || '';
+    const text = String(message).replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    facts.push({
+      text,
+      moveId: data.moveId ? String(data.moveId) : '',
+      undoOf: entry?.type === 'undo-move' ? undoOfIds(entry) : [],
+    });
+  }
+  const seen = new Set(facts.map((fact) => fact.text));
+  for (const line of syncedActionLines(actionLog?.gameState)) {
+    if (!line || seen.has(line)) continue;
+    facts.push({ text: line, moveId: '', undoOf: [] });
+  }
+  return facts;
+}
+
+// Indexes into that flat list. Null when nothing is linked.
+export function undoLinksForActionLog(actionLog) {
+  const facts = actionLogLineFacts(actionLog);
+  const moveIndex = new Map();
+  facts.forEach((fact, index) => {
+    if (fact.moveId && !moveIndex.has(fact.moveId)) moveIndex.set(fact.moveId, index);
+  });
+  const links = facts.map((fact) => {
+    if (!fact.undoOf.length) return null;
+    const idxs = [];
+    for (const id of fact.undoOf) {
+      const index = moveIndex.get(id);
+      if (Number.isInteger(index) && !idxs.includes(index)) idxs.push(index);
+    }
+    return idxs.length ? idxs : null;
+  });
+  return links.some(Boolean) ? links : null;
 }
 
 export function panelLogView(entries, gameState) {
@@ -837,10 +949,15 @@ export class ActionLog {
   }
 
   _push(type, data) {
+    let stored = data;
+    if (data && typeof data === 'object' && MOVE_LOG_TYPES.has(type) && !data.moveId) {
+      const moveId = claimMoveId(this.entries, this.gameState?.moveHistory, data);
+      if (moveId) stored = { ...data, moveId };
+    }
     const entry = {
       id: Date.now() + Math.random(),
       type,
-      data,
+      data: stored,
       timestamp: new Date(),
       round: this.gameState?.round || 1,
       player: this.gameState?.currentPlayer || null,
@@ -1125,11 +1242,16 @@ export class ActionLog {
   // already refuses every other phase. Stays on this device.
   logMoveUndo(move) {
     const units = Array.isArray(move?.units) ? move.units : [];
+    const moveId = move?.id ? String(move.id) : '';
+    const linked = !!moveId && this.entries.some((entry) => (
+      entry?.type !== 'undo-move' && String(entry?.data?.moveId || '') === moveId
+    ));
     this.logLocal('undo-move', {
       message: formatUndoLine(units, move?.from, move?.to),
       from: move?.from || '',
       to: move?.to || '',
       units,
+      ...(linked ? { undoOf: moveId } : {}),
     });
   }
 

@@ -1,4 +1,4 @@
-// V2.81.57-unified.95 — Cruiser Transports and Start with Random Tech.
+// V2.81.57-unified.96 — Cruiser Transports and Start with Random Tech.
 // Run: node tools/test-unified-95-cruiser-transports-random-tech.mjs
 
 import { readFileSync } from 'fs';
@@ -129,14 +129,14 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.95', GAME_VERSION === 'V2.81.57-unified.95');
+  check('display stamp is V2.81.57-unified.96', GAME_VERSION === 'V2.81.57-unified.96');
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .95', [
-    'name="tr-game-version" content="V2.81.57-unified.95"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.95'",
-    "var LOCKED = 'V2.81.57-unified.95'",
-    'style.css?v=V2.81.57-unified.95',
-    'src/main.js?v=V2.81.57-unified.95',
+  check('index.html pins .96', [
+    'name="tr-game-version" content="V2.81.57-unified.96"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.96'",
+    "var LOCKED = 'V2.81.57-unified.96'",
+    'style.css?v=V2.81.57-unified.96',
+    'src/main.js?v=V2.81.57-unified.96',
   ].every((pin) => html.includes(pin)));
   check('no .94 pin remains', !html.includes('unified.94') && !versionFile.includes('unified.94'));
   const live = battleSphereResearchIds();
@@ -696,4 +696,4 @@ if (failures) {
   console.error(`\n${failures} failed`);
   process.exit(1);
 }
-console.log('\nAll unified.95 cruiser-transport and random-tech checks passed');
+console.log('\nAll unified.96 cruiser-transport and random-tech checks passed');

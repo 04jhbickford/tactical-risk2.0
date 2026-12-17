@@ -2,7 +2,7 @@
 // synced game doc. Newest first. Player-entered text is stored as text
 // and escaped when drawn.
 
-import { forgetActionLog, syncedActionLines } from './actionLog.js';
+import { actionLogLineFacts, forgetActionLog, LOG_UNDO_MARK, undoLinksForActionLog } from './actionLog.js';
 import { forgetResumableOnlineGame, gameIdFromOnlineLogMatchId } from '../state/actionLogStorage.js';
 
 export const GAME_LOG_STORAGE_KEY = 'tacticalRisk_gameLogs';
@@ -18,15 +18,21 @@ export function escapeGameLogText(value) {
 }
 
 export function linesFromActionLog(actionLog) {
-  const entries = Array.isArray(actionLog?.entries) ? actionLog.entries : [];
-  const local = entries.map((entry) => {
-    const data = entry?.data || {};
-    const message = data.message || entry?.type || '';
-    return String(message).replace(/\s+/g, ' ').trim();
-  }).filter(Boolean);
-  const seen = new Set(local);
-  const synced = syncedActionLines(actionLog?.gameState).filter((line) => line && !seen.has(line));
-  return [...local, ...synced];
+  return actionLogLineFacts(actionLog).map((fact) => fact.text);
+}
+
+function sanitizeUndoLinks(raw, count) {
+  if (!Array.isArray(raw) || raw.length !== count) return null;
+  const links = raw.map((cell) => {
+    if (!Array.isArray(cell)) return null;
+    const idxs = [];
+    for (const n of cell) {
+      if (!Number.isInteger(n) || n < 0 || n >= count || idxs.includes(n)) continue;
+      idxs.push(n);
+    }
+    return idxs.length ? idxs : null;
+  });
+  return links.some(Boolean) ? links : null;
 }
 
 export function loadGameLogs(storage) {
@@ -57,7 +63,12 @@ export function rememberGameLog(storage, entry) {
   const existing = loadGameLogs(storage);
   const prior = existing.find((row) => row.id === next.id);
   if (prior) {
-    next.lines = mergeGameLogLines(prior.lines, next.lines);
+    const incoming = next.lines;
+    const merged = mergeGameLogLines(prior.lines, incoming);
+    const same = merged.length === incoming.length
+      && incoming.every((line, index) => merged[index] === line);
+    next.lines = merged;
+    if (!same) delete next.undoLinks;
     if (!next.players.length) next.players = prior.players;
     next.round = Math.max(prior.round, next.round);
   }
@@ -91,12 +102,14 @@ export function snapshotActionLog(actionLog, gameState, savedAt = Date.now()) {
   const players = (gameState?.players || [])
     .map((player) => String(player?.name || player?.id || '').replace(/\s+/g, ' ').trim().slice(0, 40))
     .filter(Boolean);
+  const undoLinks = undoLinksForActionLog(actionLog);
   return {
     id: String(actionLog.sessionId),
     savedAt: Number(savedAt) || Date.now(),
     round: Math.max(1, Number(gameState?.round) || 1),
     players,
     lines,
+    ...(undoLinks && undoLinks.length === lines.length ? { undoLinks } : {}),
   };
 }
 
@@ -107,12 +120,14 @@ function normalizeLog(entry) {
   const players = Array.isArray(entry?.players)
     ? entry.players.map((name) => String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean).slice(0, 8)
     : [];
+  const undoLinks = sanitizeUndoLinks(entry?.undoLinks, lines.length);
   return {
     id: String(entry?.id || '').slice(0, 40),
     savedAt: Number(entry?.savedAt) || 0,
     round: Math.max(1, Number(entry?.round) || 1),
     players,
     lines,
+    ...(undoLinks ? { undoLinks } : {}),
   };
 }
 
@@ -146,7 +161,22 @@ export function renderGameLogsPage({ logs = [], openId = '' } = {}) {
 }
 
 function renderGameLogDetail(row) {
-  const lines = row.lines.map((line) => `<li>${escapeGameLogText(line)}</li>`).join('');
+  const links = Array.isArray(row.undoLinks) ? row.undoLinks : [];
+  const undone = new Set();
+  const undoAt = new Set();
+  links.forEach((cell, index) => {
+    if (!Array.isArray(cell) || !cell.length) return;
+    undoAt.add(index);
+    for (const n of cell) if (Number.isInteger(n)) undone.add(n);
+  });
+  const lines = row.lines.map((line, index) => {
+    const text = escapeGameLogText(line);
+    if (undoAt.has(index)) {
+      return `<li class="game-log-undo"><span class="game-log-undo-mark" aria-hidden="true">${LOG_UNDO_MARK}</span><span class="game-log-undo-text">${text}</span></li>`;
+    }
+    if (undone.has(index)) return `<li class="game-log-undone">${text}</li>`;
+    return `<li>${text}</li>`;
+  }).join('');
   return `
     <div class="lobby-my-games lobby-game-logs">
       <div class="setup-header">

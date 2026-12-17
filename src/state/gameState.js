@@ -5488,6 +5488,7 @@ export class GameState {
     this.pendingFlyoverAa = dropFlyoverShots(this.pendingFlyoverAa, moves.map((move) => move?.id));
     this._flyoverPlan = null;
     const undoneMoves = moves.map((move) => ({
+      ...(move?.id ? { id: String(move.id) } : {}),
       from: move?.from,
       to: move?.to,
       units: (Array.isArray(move?.units) ? move.units : []).map((unit) => ({
