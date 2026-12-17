@@ -3,6 +3,7 @@
 
 import { GAME_PHASES } from '../state/gameState.js';
 import { carrierCapacity } from '../state/carrierPlacement.js';
+import { isCargoHull } from '../state/techStats.js';
 import { getUnitIconPath } from '../utils/unitIcons.js';
 
 export class PlacementUI {
@@ -215,12 +216,12 @@ export class PlacementUI {
 
           // Land units can be placed if there's a transport with capacity
           if (def.isLand && !def.isBuilding) {
-            const transports = seaUnits.filter(t => t.type === 'transport' && t.owner === player.id);
+            const transports = seaUnits.filter((t) => isCargoHull(t, this.gameState) && t.owner === player.id);
             const transportDef = this.unitDefs.transport;
             if (transportDef && transportDef.canCarry?.includes(u.type)) {
               for (const transport of transports) {
                 const currentCargo = transport.cargo || [];
-                if (this._canLoadOnTransport(currentCargo, u.type, transport.owner)) {
+                if (this._canLoadOnTransport(currentCargo, u.type, transport.owner, transport)) {
                   return true;
                 }
               }
@@ -367,12 +368,13 @@ export class PlacementUI {
   }
 
   // Check if a unit can be loaded onto a transport given current cargo
-  _canLoadOnTransport(cargo, unitType, ownerId = null) {
+  _canLoadOnTransport(cargo, unitType, ownerId = null, hull = null) {
     if (typeof this.gameState?._canLoadOnTransport === 'function') {
-      return this.gameState._canLoadOnTransport(cargo, unitType, ownerId);
+      return this.gameState._canLoadOnTransport(cargo, unitType, ownerId, hull);
     }
+    const cap = hull?.type === 'cruiser' ? 1 : 2;
     const otherCount = (cargo || []).filter((item) => item.type !== 'infantry').length;
-    if ((cargo || []).length >= 2) return false;
+    if ((cargo || []).length >= cap) return false;
     if (unitType === 'infantry') return true;
     return otherCount === 0;
   }

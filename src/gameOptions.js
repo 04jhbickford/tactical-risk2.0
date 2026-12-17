@@ -69,6 +69,9 @@ export const DEFAULT_GAME_OPTIONS = Object.freeze({
   // Always On AA is off until the host turns it on. A missing field
   // loads off, so an old save fires AA only in the attack territory.
   alwaysOnAA: false,
+  // Start with Random Tech is off until the host turns it on. A missing
+  // field loads off, so an old save begins with no free technology.
+  startWithRandomTech: false,
   // Null derives each count from the catalog, or from the legacy single
   // value. A map is one count per starting type.
   startingUnitCounts: null,
@@ -253,6 +256,9 @@ export function normalizeGameOptions(raw, legacy = {}) {
   const countsRaw = src.startingUnitCounts !== undefined ? src.startingUnitCounts : old.startingUnitCounts;
   const enabledRaw = src.startingUnitsEnabled !== undefined ? src.startingUnitsEnabled : old.startingUnitsEnabled;
   const alwaysAaRaw = src.alwaysOnAA !== undefined ? src.alwaysOnAA : old.alwaysOnAA;
+  const randomTechRaw = src.startWithRandomTech !== undefined
+    ? src.startWithRandomTech
+    : old.startWithRandomTech;
   const hasChoose = src.chooseTechnology !== undefined || old.chooseTechnology !== undefined;
   const chooseRaw = src.chooseTechnology !== undefined ? src.chooseTechnology : old.chooseTechnology;
   const hasGrant = src.garrisonGrant !== undefined || old.garrisonGrant !== undefined;
@@ -325,6 +331,8 @@ export function normalizeGameOptions(raw, legacy = {}) {
       || (startingUnitsEnabled && startingUnits != null ? flatStartingUnitCounts(startingUnits) : null),
     // Default OFF. Only an explicit true fires AA at territories flown over.
     alwaysOnAA: alwaysAaRaw === true,
+    // Default OFF. Only an explicit true deals one technology at game start.
+    startWithRandomTech: randomTechRaw === true,
     // Absent on an in-progress save: that game still picks the technology.
     // A new game writes false (random) or true (pick). Do not fill it in here.
     ...(hasChoose ? { chooseTechnology: chooseRaw === true } : {}),
@@ -564,7 +572,8 @@ export function isStandardRules(raw, legacy) {
     && (o.purchasedFactoryOutput == null || o.purchasedFactoryOutput === 5)
     && o.startingUnits == null
     && !startingUnitCountsAreCustom(o)
-    && o.alwaysOnAA !== true;
+    && o.alwaysOnAA !== true
+    && o.startWithRandomTech !== true;
 }
 
 /** Live summary. Standard rules, or "Custom: Heavy army, 8 per round, no land bridges". */
@@ -607,6 +616,7 @@ export function describe(raw, legacy) {
     parts.push(`factory ${o.purchasedFactoryOutput}`);
   }
   if (o.alwaysOnAA) parts.push('Always On AA');
+  if (o.startWithRandomTech) parts.push('start with random tech');
   if (o.startingUnits != null) parts.push(`starting units ${o.startingUnits}`);
   else if (startingUnitCountsAreCustom(o)) parts.push('chosen starting units');
   if (parts.length === 0) return 'Standard rules';
@@ -657,6 +667,7 @@ export const PROTECTED_OPTION_KEYS = Object.freeze([
   'nukes',
   'techSet',
   'chooseTechnology',
+  'startWithRandomTech',
   'garrisonGrant',
   'navalUnits',
   'airUnits',
@@ -747,6 +758,7 @@ export function optionRows(raw, legacy) {
     ['Garrisons', o.garrisons ? 'On' : 'Off'],
     ['Nukes', o.nukes ? 'On' : 'Off'],
     ['Tech tree', techSetLabel(o.techSet)],
+    ['Start with Random Tech', o.startWithRandomTech ? 'On' : 'Off'],
     ['Naval units', o.navalUnits ? 'On' : 'Off'],
     ['Air units', o.airUnits ? 'On' : 'Off'],
     ['Land-bridge blocking', o.landBridgeBlocking ? 'On' : 'Off'],

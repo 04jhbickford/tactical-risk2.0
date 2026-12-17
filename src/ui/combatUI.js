@@ -2466,9 +2466,9 @@ export class CombatUI {
 
   _recordHullCargo(unit, lossMap, ownerMap) {
     if (!unit || (Number(unit.quantity) || 0) > 0 || unit._cargoNoted) return;
-    if (unit.type !== 'transport' && unit.type !== 'carrier') return;
+    if (unit.type !== 'transport' && unit.type !== 'carrier' && unit.type !== 'cruiser') return;
     unit._cargoNoted = true;
-    const manifest = unit.type === 'transport' ? (unit.cargo || []) : (unit.aircraft || []);
+    const manifest = unit.type === 'carrier' ? (unit.aircraft || []) : (unit.cargo || []);
     const attackerId = this.gameState?.currentPlayer?.id;
     const seat = this.combatState?.defenderSeatId || null;
     for (const item of manifest) {

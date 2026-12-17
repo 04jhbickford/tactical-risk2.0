@@ -19,7 +19,7 @@ import {
   playerHasParatroopers,
   pureParadropSelection,
 } from '../state/paratroopers.js';
-import { statTechMoveBonus } from '../state/techStats.js';
+import { isCargoHull, statTechMoveBonus } from '../state/techStats.js';
 
 export class MovementUI {
   constructor() {
@@ -385,7 +385,7 @@ export class MovementUI {
         cargoDesc = Object.entries(aircraftByType)
           .map(([type, qty]) => `${qty}x ${type}`)
           .join(', ');
-      } else if (ship.type === 'transport' && ship.cargo && ship.cargo.length > 0) {
+      } else if ((ship.type === 'transport' || ship.type === 'cruiser') && ship.cargo && ship.cargo.length > 0) {
         const cargoByType = {};
         ship.cargo.forEach(c => {
           cargoByType[c.type] = (cargoByType[c.type] || 0) + 1;
@@ -525,11 +525,11 @@ export class MovementUI {
       let remainingCapacity = 0;
       let cargoDesc = 'Empty';
 
-      if (ship.type === 'transport') {
+      if (ship.type === 'transport' || ship.type === 'cruiser') {
         const cargo = ship.cargo || [];
         remainingCapacity = typeof this.gameState?._countAvailableSlotsForType === 'function'
-          ? this.gameState._countAvailableSlotsForType(cargo, unitType, player.id)
-          : Math.max(0, 2 - cargo.length);
+          ? this.gameState._countAvailableSlotsForType(cargo, unitType, ship.owner || player.id, ship)
+          : Math.max(0, (ship.type === 'cruiser' ? 1 : 2) - cargo.length);
 
         if (cargo.length > 0) {
           const cargoByType = {};
@@ -563,7 +563,7 @@ export class MovementUI {
       };
     }).filter(ship =>
       ship.remainingCapacity > 0 &&
-      ((ship.type === 'transport' && this.unitDefs[unitType]?.isLand) ||
+      ((isCargoHull(ship, this.gameState) && this.unitDefs[unitType]?.isLand) ||
        (ship.type === 'carrier' && this.unitDefs[unitType]?.isAir))
     );
 
@@ -634,7 +634,8 @@ export class MovementUI {
       if (transport.cargo.length === 0) continue;
 
       html += `<div class="mp-transport" data-transport="${transport.index}">`;
-      html += `<div class="mp-transport-label">Transport ${transport.index + 1}</div>`;
+      const hullName = transport.type === 'cruiser' ? 'Cruiser' : 'Transport';
+      html += `<div class="mp-transport-label">${hullName} ${transport.index + 1}</div>`;
 
       // Group cargo by type
       const cargoByType = {};

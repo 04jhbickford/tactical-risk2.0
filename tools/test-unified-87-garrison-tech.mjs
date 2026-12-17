@@ -310,7 +310,7 @@ console.log('=== battle sphere ===');
   check('Air is the existing air techs plus Paratroopers',
     JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
   check('Naval is Super Submarines, Advanced Naval Range, Expanded Carriers, and Large Transports',
-    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
+    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'cruiserTransports', 'expandedCarriers', 'largeTransports']));
   check('Land is Advanced Artillery, Mobile Artillery, and Partisans',
     JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery', 'partisans']));
   check('Economy is Industrial Technology, War Bonds, Increased Production, City State, Convoy Blockades, and Industrial Espionage',
@@ -321,7 +321,7 @@ console.log('=== battle sphere ===');
   check('researchable techs are the live Battle Sphere groups',
     JSON.stringify(live) === JSON.stringify([
       'longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers',
-      'superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports',
+      'superSubs', 'advancedNavalRange', 'cruiserTransports', 'expandedCarriers', 'largeTransports',
       'advancedArtillery', 'mobileArtillery', 'partisans',
       'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
     ]));

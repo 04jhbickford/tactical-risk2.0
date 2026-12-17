@@ -52,7 +52,7 @@ const { promptCityState } = await import(pathToFileURL(join(root, 'src/ui/citySt
 const { AIController } = await import(pathToFileURL(join(root, 'src/ai/aiController.js')));
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
-const STAMP = 'V2.81.57-unified.94';
+const STAMP = 'V2.81.57-unified.95';
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -135,9 +135,9 @@ console.log('=== stamp and groups ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.94', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.95', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
-  check('index.html pins .94', [
+  check('index.html pins .95', [
     `name="tr-game-version" content="${STAMP}"`,
     `window.__TR_GAME_VERSION = '${STAMP}'`,
     `var LOCKED = '${STAMP}'`,
@@ -151,21 +151,21 @@ console.log('=== stamp and groups ===');
     JSON.stringify(byId.air) === JSON.stringify(['longRangeAircraft', 'jets', 'heavyBombers', 'radar', 'paratroopers']));
   check('Land lists Partisans', JSON.stringify(byId.land) === JSON.stringify(['advancedArtillery', 'mobileArtillery', 'partisans']));
   check('Naval is Super Subs, Advanced Naval Range, Expanded Carriers, Large Transports',
-    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'expandedCarriers', 'largeTransports']));
-  check('Cruiser Transports stays commented',
-    /\/\/ 'cruiserTransports'/.test(source) && !byId.naval.includes('cruiserTransports'));
+    JSON.stringify(byId.naval) === JSON.stringify(['superSubs', 'advancedNavalRange', 'cruiserTransports', 'expandedCarriers', 'largeTransports']));
+  check('Cruiser Transports is live',
+    /'cruiserTransports'/.test(source) && !/\/\/ 'cruiserTransports'/.test(source) && byId.naval.includes('cruiserTransports'));
   check('Economy is the .90 list plus City State',
     JSON.stringify(byId.economy) === JSON.stringify([
       'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
     ]));
-  check('Paratroopers and Partisans are live and Cruiser Transports stays commented',
+  check('Paratroopers, Partisans, and Cruiser Transports are live',
     /'paratroopers'/.test(source) && !/\/\/ 'paratroopers'/.test(source)
     && /'partisans'/.test(source) && !/\/\/ 'partisans'/.test(source)
-    && /\/\/ 'cruiserTransports'/.test(source));
+    && /'cruiserTransports'/.test(source) && !/\/\/ 'cruiserTransports'/.test(source));
   const live = battleSphereResearchIds();
   check('live research matches the groups', live.includes('largeTransports') && live.includes('cityState')
     && live.includes('paratroopers') && live.includes('partisans')
-    && !live.includes('cruiserTransports'));
+    && live.includes('cruiserTransports'));
   const sphere = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'battleSphere' });
   const classic = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'classic' });
   const expanded = researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'expanded' });

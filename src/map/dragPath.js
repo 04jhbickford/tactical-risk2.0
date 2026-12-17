@@ -13,7 +13,7 @@ import {
   playerHasParatroopers,
   pureParadropSelection,
 } from '../state/paratroopers.js';
-import { statTechMoveBonus } from '../state/techStats.js';
+import { isCargoHull, statTechMoveBonus } from '../state/techStats.js';
 
 export const DRAG_PATH_YELLOW = '#ffeb3b';
 export const DRAG_PATH_OUTLINE = '#000000';
@@ -84,7 +84,7 @@ function landRoute(gameState, from, to, playerId, isCombatMove, land) {
   if (!dest?.isWater) return null;
   const zone = gameState.getUnitsAt?.(to) || gameState.units?.[to] || [];
   const hasTransport = zone.some((unit) => (
-    unit?.type === 'transport' && unit.owner === playerId && (Number(unit.quantity) || 0) > 0
+    isCargoHull(unit, gameState) && unit.owner === playerId && (Number(unit.quantity) || 0) > 0
   ));
   if (!hasTransport) return null;
 

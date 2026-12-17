@@ -22,7 +22,7 @@ export const BATTLE_SPHERE_GROUPS = Object.freeze([
     techIds: Object.freeze([
       'superSubs',
       'advancedNavalRange', // Advanced Naval Range
-      // 'cruiserTransports', // Cruiser Transports
+      'cruiserTransports', // Cruiser Transports
       'expandedCarriers', // Expanded Carriers
       'largeTransports', // Large Transports
     ]),
