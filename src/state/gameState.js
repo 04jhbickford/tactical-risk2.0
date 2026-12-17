@@ -8354,6 +8354,8 @@ export class GameState {
 
   // Shared with the tech dice. A seeded _rollDie (tests, and any peer
   // that replays the same sequence) draws the same technology.
+  // One d6. A pool of 6 or more only reaches the first six ids.
+  // Research keeps this. Starting tech does not.
   _pickFromTechPool(ids) {
     const pool = (ids || []).filter(Boolean);
     if (!pool.length) return null;
@@ -8372,6 +8374,35 @@ export class GameState {
     }
     const zero = (Number(faceOf()) || 1) - 1;
     return pool[((zero % span) + span) % span];
+  }
+
+  // Uniform index in [0, length) from two d6 (36 outcomes). Reject the
+  // remainder so every index is equally likely, then retry. Starting tech
+  // only. Research still uses _pickFromTechPool.
+  _uniformIndexFromDice(length) {
+    const n = Math.floor(Number(length) || 0);
+    if (n <= 1) return 0;
+    const outcomes = 36;
+    const limit = Math.floor(outcomes / n) * n;
+    const face = () => {
+      const raw = Number(this._rollDie({
+        context: 'tech',
+        side: 'attacker',
+        unit: 'tech',
+        need: null,
+      }));
+      const die = Number.isFinite(raw) ? Math.floor(raw) : 1;
+      if (die < 1) return 1;
+      if (die > 6) return 6;
+      return die;
+    };
+    let guard = 0;
+    while (guard++ < 16) {
+      const value = (face() - 1) * 6 + (face() - 1);
+      if (value < limit) return value % n;
+    }
+    const value = (face() - 1) * 6 + (face() - 1);
+    return value % n;
   }
 
   _noteTechResearch(playerId, techIds) {
@@ -8446,7 +8477,7 @@ export class GameState {
       if (!this.playerTechs[player.id]) {
         this.playerTechs[player.id] = { techTokens: 0, unlockedTechs: [] };
       }
-      const techId = this._pickFromTechPool(pool);
+      const techId = pool[this._uniformIndexFromDice(pool.length)] || null;
       if (!techId || !this.unlockTech(player.id, techId)) continue;
       const info = resolveTechInfo(techId, TECHNOLOGIES, this.gameOptions);
       const techName = info?.name || techId;
