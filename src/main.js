@@ -864,7 +864,8 @@ async function init() {
         if (gameState.phase === GAME_PHASES.PLAYING &&
             gameState.turnPhase === TURN_PHASES.DEVELOP_TECH &&
             gameState.gameOptions?.techAcquisition !== 'buy' &&
-            ((data.diceCount > 0) || (gameState.playerTechs?.[gameState.currentPlayer?.id]?.techTokens > 0))) {
+            ((data.diceCount > 0) || ((gameState.techTokensFor?.(gameState.currentPlayer?.id, data.groupId || null)
+              ?? gameState.playerTechs?.[gameState.currentPlayer?.id]?.techTokens) > 0))) {
           techUI.performInlineRoll(data.diceCount || 0, { groupId: data.groupId || null });
           camera.dirty = true;
         }

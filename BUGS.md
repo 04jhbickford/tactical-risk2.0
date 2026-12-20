@@ -2,6 +2,24 @@
 
 ---
 
+## 12.20.26 — Battle Sphere tech rules, carried dice, one roll per turn, Game Rules listing
+
+Stamp `V2.81.57-unified.99`. Schema stays 12. Five Battle Sphere and research-rule corrections.
+
+Start with Random Tech still deals one technology from the active tree, including Battle Sphere, at the start of turn 1. Classic init now seeds `playerTechs` before that deal. The grant also runs again if Develop Tech is left and the deal has not happened yet. Each player, human and AI, gets one live Battle Sphere id. The log line stays `<Player> starts with <Tech>`.
+
+Keep Dice Tokens with Battle Sphere stores failed dice on the category they were bought for, in `playerTechs[id].techTokensByGroup`. Economy `1` stays Economy. On the next Develop Tech the Economy tile is blue and shows `1` without a click. Those dice roll only for Economy. An old save that has only the generic `techTokens` count still rolls that count for the chosen category, then locks any kept dice to that category.
+
+With carried dice and 0 new IPCs, Roll is on screen at once. If exactly one Battle Sphere category holds carried dice, that category is selected so the player does not have to click it first.
+
+A player gets one research roll per turn. After that roll, more dice cannot be bought and a second roll is refused, including after a reload. The synced mark is `techRolledRound`. An old save that omits it can still roll. Multiple breakthroughs still rolls every die, and every 6 is a success, capped at the techs left in that tree or category. Off, at most one success is granted.
+
+Game Rules now lists every live Battle Sphere technology by Air, Naval, Land, and Economy, with the effect the code applies.
+
+Reports 1583898954930847847, 1583916216962129933 (robfox007); 1584012373214105763, 1584013111613202443, 1584023055208808572 (crusader_bastion). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-99-battlesphere-tech.mjs`.
+
 ## 12.19.26 — Combat overkill lock, active-combat switch, fighter sea-zone and carrier loading
 
 Stamp `V2.81.57-unified.98`. Schema stays 12. Three playtest bugs.

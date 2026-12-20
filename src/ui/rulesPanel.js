@@ -29,6 +29,57 @@ export const EXPANDED_TECH_RULES = Object.freeze([
   { id: 'wasserfall', name: 'Wasserfall', text: 'AA guns defend at 2. Without this technology they defend at 1. Attack is unchanged.' },
 ]);
 
+// Effects taken from the Battle Sphere code that applies each technology.
+export const BATTLE_SPHERE_TECH_GROUPS = Object.freeze([
+  Object.freeze({
+    id: 'air',
+    label: 'Air',
+    techs: Object.freeze([
+      { id: 'longRangeAircraft', name: 'Long Range Aircraft', text: 'Fighters, bombers, and tactical bombers move 2 farther.' },
+      { id: 'jets', name: 'Jets', text: 'Fighters attack and defend 1 higher.' },
+      { id: 'heavyBombers', name: 'Heavy Bombers', text: 'Bombers roll 2 dice in combat. Each bomber that survives factory AA on a strategic bombing raid also rolls 2 dice.' },
+      { id: 'radar', name: 'Radar', text: 'Anti-aircraft guns, and anti-aircraft fire in a strategic bombing raid, hit on 1 or 2. Without Radar they hit only on 1.' },
+      { id: 'paratroopers', name: 'Paratroopers', text: 'Each bomber carries one infantry into the first hostile territory on its path, or to a friendly land territory in Non-Combat Move if neither unit moved in Combat Move. The bomber cannot strategic-bomb on a turn it carried infantry.' },
+    ]),
+  }),
+  Object.freeze({
+    id: 'naval',
+    label: 'Naval',
+    techs: Object.freeze([
+      { id: 'superSubs', name: 'Super Submarines', text: 'Submarines attack 1 higher.' },
+      { id: 'advancedNavalRange', name: 'Advanced Naval Range', text: 'Naval units, including transports and submarines, move 1 farther.' },
+      { id: 'cruiserTransports', name: 'Cruiser Transports', text: 'Each cruiser carries 1 ground unit of any type a transport can carry. The cruiser still fights as a cruiser. If it is sunk, the cargo is lost.' },
+      { id: 'expandedCarriers', name: 'Expanded Carriers', text: 'Carriers carry 3 aircraft.' },
+      { id: 'largeTransports', name: 'Large Transports', text: 'Transports carry 3 units, and at most 2 of them may be units other than infantry.' },
+    ]),
+  }),
+  Object.freeze({
+    id: 'land',
+    label: 'Land',
+    techs: Object.freeze([
+      { id: 'advancedArtillery', name: 'Advanced Artillery', text: 'Each artillery supports two infantry, or mechanized infantry, on attack. Defence is unchanged.' },
+      { id: 'mobileArtillery', name: 'Mobile Artillery', text: 'Artillery and AA guns move 2. AA guns still move only in Non-Combat Move and do not blitz.' },
+      { id: 'partisans', name: 'Partisans', text: 'At the end of your turn, each land territory you hold with only 0, 1, or 2 of your infantry gains 1 infantry, up to 3. A factory, an AA gun, or any other non-infantry unit blocks this.' },
+    ]),
+  }),
+  Object.freeze({
+    id: 'economy',
+    label: 'Economy',
+    techs: Object.freeze([
+      { id: 'industrialTech', name: 'Industrial Technology', text: 'Units cost 1 IPC less, and never less than 1.' },
+      { id: 'warBonds', name: 'War Bonds', text: 'At Collect Income, roll 2d6 and gain that many IPCs.' },
+      { id: 'increasedProduction', name: 'Increased Production', text: 'Each factory you hold places 5 more units. Damage still subtracts from that number.' },
+      { id: 'cityState', name: 'City State', text: 'Choose one land territory you hold that is not a capital. It gains a factory if it has none, and one AA gun. Its IPC value and factory capacity become half the capital values, rounded down.' },
+      { id: 'convoyBlockades', name: 'Convoy Blockades', text: 'At Collect Income, gain 2 IPCs for each land bridge where you have a warship, including a submarine, and no enemy warship sits in a sea zone that bridge crosses.' },
+      { id: 'industrialEspionage', name: 'Industrial Espionage', text: 'After Mobilize, choose one living opponent who is not an ally. That opponent loses 2d6 IPCs, and the loss stops at 0.' },
+    ]),
+  }),
+]);
+
+export const BATTLE_SPHERE_TECH_RULES = Object.freeze(
+  BATTLE_SPHERE_TECH_GROUPS.flatMap((group) => group.techs),
+);
+
 function escapeRulesText(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
@@ -47,6 +98,14 @@ function techRulesHtml(id, title, note, rows) {
   const items = rows.map((row) => `<li><strong>${row.name}:</strong> ${row.text}</li>`).join('');
   const lead = note ? `<p>${note}</p>` : '';
   return `<section class="rules-section" id="rules-${id}" data-rules-section="${id}"><h3>${title}</h3>${lead}<ul>${items}</ul></section>`;
+}
+
+function battleSphereTechRulesHtml() {
+  const groups = BATTLE_SPHERE_TECH_GROUPS.map((group) => {
+    const items = group.techs.map((row) => `<li><strong>${row.name}:</strong> ${row.text}</li>`).join('');
+    return `<h4>${group.label}</h4><ul>${items}</ul>`;
+  }).join('');
+  return `<section class="rules-section" id="rules-tech-battle-sphere" data-rules-section="tech-battle-sphere"><h3>Battle Sphere technologies</h3><p>In the game only when the host picks Battle Sphere. Choose Air, Naval, Land, or Economy before the roll. Dice bought for a category can be rolled only for that category.</p>${groups}</section>`;
 }
 
 export const CARRIER_BULLET_ON = 'Can carry up to 2 air units (fighters or tactical bombers).';
@@ -108,6 +167,7 @@ export class RulesPanel {
             <option value="canals">Canals</option>
             <option value="tech-classic">Classic technologies</option>
             <option value="tech-expanded">Expanded technologies</option>
+            <option value="tech-battle-sphere">Battle Sphere technologies</option>
           </select>
         </label>
 
@@ -120,7 +180,7 @@ export class RulesPanel {
           <section class="rules-section" id="rules-phases" data-rules-section="phases">
             <h3>Turn Phases</h3>
             <ol>
-              <li><strong>Develop Tech</strong> - Dice tokens cost 5 IPCs each and are spent on the roll. Roll 6 to unlock a technology. <span data-rules-tech-extra></span> If the host chose Keep tokens until success, a roll with no 6 keeps those tokens for the next turn, and a breakthrough spends them. If the host chose Buy directly, there is no research roll: during Purchase, pick a technology for 20 IPCs.</li>
+              <li><strong>Develop Tech</strong> - Dice tokens cost 5 IPCs each and are spent on the roll. Roll 6 to unlock a technology. One research roll per turn. If Multiple breakthroughs is on, every 6 is its own success. <span data-rules-tech-extra></span> If the host chose Keep tokens until success, a roll with no 6 keeps those tokens for the next turn, and a breakthrough spends them. Battle Sphere keeps those dice on the category they were bought for. If the host chose Buy directly, there is no research roll: during Purchase, pick a technology for 20 IPCs.</li>
               <li><strong>Purchase Units</strong> - Buy units with IPCs. Units are placed during Mobilize phase. Buy directly also sells technologies here for 20 IPCs.</li>
               <li><strong>Combat Movement</strong> - Move units into enemy territories to attack.</li>
               <li><strong>Combat</strong> - Resolve battles in contested territories.</li>
@@ -208,6 +268,7 @@ export class RulesPanel {
           </section>
           ${techRulesHtml('tech-classic', 'Classic technologies', '', CLASSIC_TECH_RULES)}
           ${techRulesHtml('tech-expanded', 'Expanded technologies', 'In the game only when the host picks Expanded tech.', EXPANDED_TECH_RULES)}
+          ${battleSphereTechRulesHtml()}
         </div>
       </div>
     `;

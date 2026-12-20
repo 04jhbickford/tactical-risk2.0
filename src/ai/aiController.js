@@ -9,6 +9,7 @@ import {
   firstSelectableBattleSphereGroup,
   groupIdForTech,
 } from '../state/battleSphere.js';
+import { groupsWithCarriedTechTokens } from '../state/techDiceTokens.js';
 import { transportCargoLimits, unitMoveRange } from '../state/techStats.js';
 import { tacticalBombersEnabled } from '../state/tacticalPairing.js';
 import { MECHANIZED_INFANTRY, mechanizedInfantryEnabled } from '../state/mechanizedInfantry.js';
@@ -544,9 +545,14 @@ export class AIController {
     const ipcs = this.gameState.getIPCs(player.id);
     const availableTechs = this.gameState.getAvailableTechs?.(player.id, null) || [];
     let groupId = null;
+    if (this.gameState.hasRolledTechThisTurn?.(player.id)) {
+      this._advancePhase(player);
+      return;
+    }
     if (battleSphereEnabled(this.gameState.gameOptions)) {
+      const held = groupsWithCarriedTechTokens(this.gameState.playerTechs?.[player.id]);
       const preferred = preferredTechId(player?.aiSpecialization, availableTechs, this.gameState?.gameOptions);
-      groupId = groupIdForTech(preferred) || firstSelectableBattleSphereGroup(availableTechs);
+      groupId = held[0] || groupIdForTech(preferred) || firstSelectableBattleSphereGroup(availableTechs);
       if (!groupId) {
         this._advancePhase(player);
         return;
@@ -572,11 +578,12 @@ export class AIController {
       }
     }
 
-    if (diceCount > 0) {
-      this._updateStatus(`${player.name} researching technology (${diceCount} dice)...`);
-      this.gameState.purchaseTechDice(player.id, diceCount);
+    const carried = this.gameState.techTokensFor?.(player.id, groupId) || 0;
+    if (diceCount > 0 || carried > 0) {
+      this._updateStatus(`${player.name} researching technology (${diceCount + carried} dice)...`);
+      if (diceCount > 0) this.gameState.purchaseTechDice(player.id, diceCount, { groupId });
       this._logAction('tech', {
-        message: `${player.name} rolled ${diceCount} tech dice`,
+        message: `${player.name} rolled ${diceCount + carried} tech dice`,
       }, player);
       await this._delay(500);
 

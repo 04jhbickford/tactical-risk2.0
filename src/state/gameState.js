@@ -184,6 +184,11 @@ import {
   groupTechIds,
 } from './battleSphere.js';
 import {
+  groupsWithCarriedTechTokens,
+  normalizeTechTokensByGroup,
+  techTokensByGroupTotal,
+} from './techDiceTokens.js';
+import {
   applyCasualtySelection,
   airMayUseLandingOption,
   airVersusSubStalemate,
@@ -719,6 +724,9 @@ export class GameState {
     this.playTurnOrderLine = '';
     // One starting-tech roll. Omitted from the save until that roll happens.
     this.startingTechRolled = false;
+    // Additive. Round in which each seat already rolled research dice.
+    // Old saves omit it and load as {}. Schema stays 12.
+    this.techRolledRound = {};
     // Additive. One Radio Deception placement per player. Omitted when empty.
     this.radioDeception = {};
     // Client-only. The seat this screen views as. Not serialized.
@@ -1148,6 +1156,7 @@ export class GameState {
         hasPlacedCapital: true,
         capitalTerritory: null,
       };
+      this._ensurePlayerTechs(p.id);
     }
 
     this.phase = GAME_PHASES.PLAYING;
@@ -3914,21 +3923,89 @@ export class GameState {
     }
   }
 
-  // Held keep-tokens roll when Research ends, same path as the Roll button.
-  // In-memory only (not serialized). Schema stays 12.
+    // Held keep-tokens roll when Research ends, same path as the Roll button.
+  // Battle Sphere rolls the one category that still holds carried dice.
   _autoRollCarriedTech() {
     if (this.phase !== GAME_PHASES.PLAYING) return null;
     if (this.turnPhase !== TURN_PHASES.DEVELOP_TECH) return null;
     if (this.gameOptions?.techAcquisition !== 'keep') return null;
     const player = this.currentPlayer;
     if (!player) return null;
-    const tokens = Number(this.playerTechs?.[player.id]?.techTokens) || 0;
+    if (this.hasRolledTechThisTurn(player.id)) return null;
+    const groupId = this._autoRollTechGroupId(player.id);
+    const tokens = this.techTokensFor(player.id, groupId);
     if (tokens <= 0) return null;
-    if (this._techRolledRound?.[player.id] === this.round) return null;
     this.pendingTechRollReveal = { rolling: true };
-    const result = this.rollTechDice(player.id);
+    const result = this.rollTechDice(player.id, groupId ? { groupId } : {});
     this.pendingTechRollReveal = result?.rolls?.length ? result : null;
     return this.pendingTechRollReveal;
+  }
+
+  hasRolledTechThisTurn(playerId) {
+    if (!playerId) return false;
+    const round = Number(this.round) || 1;
+    if (Number(this.techRolledRound?.[playerId]) === round) return true;
+    return this._techRolledRound?.[playerId] === this.round;
+  }
+
+  _markTechRolled(playerId) {
+    if (!playerId) return;
+    const round = Number(this.round) || 1;
+    if (!this._techRolledRound) this._techRolledRound = {};
+    this._techRolledRound[playerId] = this.round;
+    if (!this.techRolledRound) this.techRolledRound = {};
+    this.techRolledRound[playerId] = round;
+  }
+
+  _ensurePlayerTechs(playerId) {
+    if (!playerId) return null;
+    if (!this.playerTechs[playerId]) {
+      this.playerTechs[playerId] = { techTokens: 0, unlockedTechs: [] };
+    }
+    const row = this.playerTechs[playerId];
+    if (!Array.isArray(row.unlockedTechs)) row.unlockedTechs = [];
+    row.techTokens = Math.max(0, Math.floor(Number(row.techTokens) || 0));
+    if (battleSphereEnabled(this.gameOptions)) {
+      row.techTokensByGroup = normalizeTechTokensByGroup(row.techTokensByGroup);
+      const grouped = techTokensByGroupTotal(row.techTokensByGroup);
+      if (grouped > 0) row.techTokens = grouped;
+    }
+    return row;
+  }
+
+  techTokensFor(playerId, groupId = null) {
+    const row = this._ensurePlayerTechs(playerId);
+    if (!row) return 0;
+    if (!battleSphereEnabled(this.gameOptions)) return row.techTokens;
+    const grouped = techTokensByGroupTotal(row.techTokensByGroup);
+    if (!groupId) return grouped > 0 ? grouped : row.techTokens;
+    if (grouped > 0) return Math.max(0, Math.floor(Number(row.techTokensByGroup[groupId]) || 0));
+    return row.techTokens;
+  }
+
+  _autoRollTechGroupId(playerId) {
+    if (!battleSphereEnabled(this.gameOptions)) return null;
+    const row = this._ensurePlayerTechs(playerId);
+    const held = groupsWithCarriedTechTokens(row);
+    if (held.length === 1) return held[0];
+    if (held.length === 0 && (Number(row?.techTokens) || 0) > 0) {
+      const open = this.getAvailableTechs(playerId, null);
+      return battleSphereGroupRows(open).find((group) => group.selectable)?.id || null;
+    }
+    return null;
+  }
+
+  _setGroupTechTokens(playerId, groupId, count) {
+    const row = this._ensurePlayerTechs(playerId);
+    if (!row) return;
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (battleSphereEnabled(this.gameOptions) && groupId) {
+      row.techTokensByGroup = normalizeTechTokensByGroup(row.techTokensByGroup);
+      row.techTokensByGroup[groupId] = n;
+      row.techTokens = techTokensByGroupTotal(row.techTokensByGroup);
+      return;
+    }
+    row.techTokens = n;
   }
 
   // Advance to the next turn phase
@@ -3946,6 +4023,7 @@ export class GameState {
       return;
     }
     if (this.turnPhase === TURN_PHASES.DEVELOP_TECH) {
+      this._grantStartingTechs();
       this._autoPickPendingTech();
       if (this.mustPickTech()) {
         console.warn('Cannot leave Develop Tech until the breakthrough is chosen');
@@ -3953,6 +4031,13 @@ export class GameState {
       }
       if (this.needsCityStateChoice()) {
         console.warn('Cannot leave Develop Tech until City State is chosen');
+        return;
+      }
+      if (this.gameOptions?.techAcquisition === 'keep'
+        && battleSphereEnabled(this.gameOptions)
+        && !this.hasRolledTechThisTurn(this.currentPlayer?.id)
+        && groupsWithCarriedTechTokens(this.playerTechs?.[this.currentPlayer?.id]).length > 1) {
+        console.warn('Cannot leave Develop Tech until one category of carried dice is rolled');
         return;
       }
     }
@@ -8260,28 +8345,43 @@ export class GameState {
 
   // --- Tech Research System ---
 
-  // Purchase tech research dice (5 IPCs each)
-  purchaseTechDice(playerId, count) {
+  // Purchase tech research dice (5 IPCs each).
+  // Battle Sphere dice lock to options.groupId. One research roll per turn.
+  purchaseTechDice(playerId, count, options = {}) {
     if (this.gameOptions?.techAcquisition === 'buy') return false;
+    if (this.hasRolledTechThisTurn(playerId)) return false;
     const pState = this.playerState[playerId];
     if (!pState) return false;
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (n <= 0) return false;
 
-    const cost = count * 5;
+    const sphere = battleSphereEnabled(this.gameOptions);
+    const groupId = sphere ? (options?.groupId || null) : null;
+    if (sphere) {
+      const open = this.getAvailableTechs(playerId, null);
+      const group = battleSphereGroupRows(open).find((row) => row.id === groupId);
+      if (!group?.selectable) return false;
+    }
+
+    const cost = n * 5;
     if (pState.ipcs < cost) return false;
 
     const ipcBefore = ipcMapFromState(this);
     pState.ipcs -= cost;
 
-    if (!this.playerTechs[playerId]) {
-      this.playerTechs[playerId] = { techTokens: 0, unlockedTechs: [] };
+    const techState = this._ensurePlayerTechs(playerId);
+    if (sphere) {
+      const current = this.techTokensFor(playerId, groupId);
+      this._setGroupTechTokens(playerId, groupId, current + n);
+    } else {
+      techState.techTokens += n;
     }
-    this.playerTechs[playerId].techTokens += count;
 
     this._notify();
     this._emitLedger('purchase', {
       playerId,
       ipcBefore,
-      payload: { action: 'techDice', count, ipcDelta: -cost },
+      payload: { action: 'techDice', count: n, ipcDelta: -cost, ...(groupId ? { groupId } : {}) },
     });
     return true;
   }
@@ -8289,11 +8389,10 @@ export class GameState {
   // Roll tech dice - returns { success: bool, rolls: [], tech?: string }
   // options.groupId is the Battle Sphere group for this roll only.
   rollTechDice(playerId, options = {}) {
-    const techState = this.playerTechs[playerId];
-    if (!techState || techState.techTokens <= 0) {
-      return { success: false, rolls: [] };
+    if (this.hasRolledTechThisTurn(playerId)) {
+      return { success: false, rolls: [], picks: 0, error: 'already-rolled' };
     }
-
+    const techState = this._ensurePlayerTechs(playerId);
     const sphere = battleSphereEnabled(this.gameOptions);
     const groupId = sphere ? (options?.groupId || null) : null;
     if (sphere) {
@@ -8303,10 +8402,14 @@ export class GameState {
         return { success: false, rolls: [], picks: 0, error: 'empty-group' };
       }
     }
+    const dice = this.techTokensFor(playerId, groupId);
+    if (!techState || dice <= 0) {
+      return { success: false, rolls: [] };
+    }
 
     const rolls = [];
 
-    for (let i = 0; i < techState.techTokens; i++) {
+    for (let i = 0; i < dice; i++) {
       const roll = this._rollDie({
         context: 'tech',
         side: 'attacker',
@@ -8325,9 +8428,12 @@ export class GameState {
     // Dice tokens (today): spent on the roll. Keep: a miss leaves them
     // for the next turn; a breakthrough spends the tokens that were rolled.
     const kept = keep && picks === 0;
-    if (!kept) techState.techTokens = 0;
-    if (!this._techRolledRound) this._techRolledRound = {};
-    this._techRolledRound[playerId] = this.round;
+    if (sphere && groupId) {
+      this._setGroupTechTokens(playerId, groupId, kept ? dice : 0);
+    } else if (!kept) {
+      techState.techTokens = 0;
+    }
+    this._markTechRolled(playerId);
     const pool = this.getAvailableTechs(playerId, groupId);
     if (picks > 0 && pool.length > 0) {
       if (!choosesTechnology(this.gameOptions)) {
@@ -8482,9 +8588,7 @@ export class GameState {
     if (!this.turnEvents) this.turnEvents = [];
     for (const player of this.players || []) {
       if (!player?.id) continue;
-      if (!this.playerTechs[player.id]) {
-        this.playerTechs[player.id] = { techTokens: 0, unlockedTechs: [] };
-      }
+      this._ensurePlayerTechs(player.id);
       const techId = pool[this._uniformIndexFromDice(pool.length)] || null;
       if (!techId || !this.unlockTech(player.id, techId)) continue;
       const info = resolveTechInfo(techId, TECHNOLOGIES, this.gameOptions);
@@ -10021,6 +10125,19 @@ export class GameState {
       // Additive (no schema bump). Set only after Start with Random Tech
       // has rolled, so a reload does not roll again. Omitted when off.
       startingTechRolled: this.startingTechRolled === true ? true : undefined,
+      // Additive (no schema bump). Seat -> round of the research roll
+      // already made. Omitted when empty so an old save can still roll.
+      techRolledRound: (() => {
+        const book = this.techRolledRound && typeof this.techRolledRound === 'object'
+          ? this.techRolledRound
+          : {};
+        const out = {};
+        for (const [id, round] of Object.entries(book)) {
+          const n = Math.floor(Number(round) || 0);
+          if (id && n > 0) out[id] = n;
+        }
+        return Object.keys(out).length ? out : undefined;
+      })(),
       playTurnOrderLine: this.playTurnOrderLine || undefined,
       // Additive (no schema bump): mid-wave rejoin must restore the 6-unit cap.
       unitsPlacedThisRound: this.unitsPlacedThisRound || 0,
@@ -10190,6 +10307,14 @@ export class GameState {
       : null;
     this.playTurnOrderRolled = data.playTurnOrderRolled === true;
     this.startingTechRolled = data.startingTechRolled === true;
+    this.techRolledRound = {};
+    if (data.techRolledRound && typeof data.techRolledRound === 'object') {
+      for (const [id, round] of Object.entries(data.techRolledRound)) {
+        const n = Math.floor(Number(round) || 0);
+        if (id && n > 0) this.techRolledRound[id] = n;
+      }
+    }
+    this._techRolledRound = { ...this.techRolledRound };
     this.playTurnOrderLine = typeof data.playTurnOrderLine === 'string' ? data.playTurnOrderLine : '';
     this.radioDeception = normalizeRadioBook(data.radioDeception);
     this._sweepRadioDeception();
@@ -10228,6 +10353,9 @@ export class GameState {
     this.gameOptions = clampStartingUnitOptions(data.gameOptions, {
       teamsEnabled: this.teamsEnabled,
     });
+    for (const playerId of Object.keys(this.playerTechs || {})) {
+      this._ensurePlayerTechs(playerId);
+    }
     if (data.gameOptions && data.gameOptions.teams !== undefined) {
       this.teamsEnabled = this.gameOptions.teams;
     }
