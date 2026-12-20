@@ -1,4 +1,6 @@
 import { hasLegalAirLandingFrom, wasFriendlyAtTurnStart } from './airLanding.js';
+import { seaZoneCarrierCapacity } from './carrierPlacement.js';
+import { ncmPurchasedCarrierLanding } from './ncmAirCheck.js';
 import {
   listNcmParadropDestinations,
   listParadropDestinations,
@@ -303,7 +305,26 @@ function airCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isCo
       return false;
     }
   }
+  if (toT.isWater && !isCombatMove && !airCanLandInSeaZone(
+    gameState, toName, unit, unitDefs, playerId, Number(unit.quantity) || 1,
+  )) {
+    return false;
+  }
   return true;
+}
+
+function carrierAirNeeded(airUnits) {
+  return (airUnits || []).reduce((sum, unit) => {
+    if (!unit || unit.type === 'bomber') return sum;
+    return sum + (Number(unit.quantity) || 0);
+  }, 0);
+}
+
+function airCanLandInSeaZone(gameState, seaName, unit, unitDefs, playerId, needed = 1) {
+  if (!unit || unit.type === 'bomber') return false;
+  const slots = seaZoneCarrierCapacity(gameState, seaName, playerId, unitDefs, unit.type, { includeAllies: true });
+  if (slots >= Math.max(1, Number(needed) || 1)) return true;
+  return ncmPurchasedCarrierLanding(gameState, seaName, unit.type, unitDefs, playerId);
 }
 
 function landCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isCombatMove) {
@@ -499,6 +520,7 @@ function boardStamp(gameState) {
     gameState.currentPlayer?.id || '',
     gameState.gameOptions?.landBridges === false ? 0 : 1,
     gameState.gameOptions?.landBridgeBlocking === false ? 0 : 1,
+    JSON.stringify(gameState.playerTechs || {}),
   ];
   const owners = gameState.territoryState;
   if (owners) {
@@ -522,6 +544,7 @@ function boardStamp(gameState) {
           unit?.moved ? 1 : 0,
           Number(unit?.movementUsed) || 0,
           unit?.id || '',
+          Array.isArray(unit?.aircraft) ? unit.aircraft.length : 0,
         );
       }
     }
@@ -610,6 +633,13 @@ function moveCandidateReach(gameState, fromName, selection, unitDefs) {
         if (!(bombersOnly && enemyFactoryAt(gameState, name, playerId))) continue;
       }
       if (!isCombat && !zone.isWater && !wasFriendlyAtTurnStart(gameState, name, playerId)) continue;
+      if (!isCombat && zone.isWater) {
+        const needed = carrierAirNeeded(airUnits);
+        const canLand = needed > 0 && airUnits.every((unit) => airCanLandInSeaZone(
+          gameState, name, unit, unitDefs, playerId, needed,
+        ));
+        if (!canLand) continue;
+      }
       if (isCombat) {
         const distance = Number(info?.distance) || 0;
         const lands = airUnits.every((unit, index) => hasLegalAirLandingFrom(
@@ -624,6 +654,18 @@ function moveCandidateReach(gameState, fromName, selection, unitDefs) {
       }
       air.set(name, info);
       names.add(name);
+    }
+    // A fighter already in a sea zone can board a carrier there. The reach
+    // search does not list the hex the aircraft is already in.
+    if (!isCombat && fromT?.isWater) {
+      const needed = carrierAirNeeded(airUnits);
+      const canBoard = needed > 0 && airUnits.every((unit) => airCanLandInSeaZone(
+        gameState, fromName, unit, unitDefs, playerId, needed,
+      ));
+      if (canBoard) {
+        air.set(fromName, { distance: 0, path: [fromName] });
+        names.add(fromName);
+      }
     }
   }
 
@@ -664,6 +706,11 @@ function moveCandidateReach(gameState, fromName, selection, unitDefs) {
   names.delete(fromName);
   const paradrop = paradropReach(gameState, fromName, selection, unitDefs);
   if (paradrop) return paradrop;
+  // names.delete drops the origin. A non-combat fighter in a sea zone may
+  // still board a carrier in that same zone.
+  if (gameState.turnPhase !== 'combat_move' && fromT?.isWater && air.has(fromName)) {
+    names.add(fromName);
+  }
   return { names, land, air, sea, landUnits };
 }
 

@@ -48,9 +48,16 @@ export function landingCarriersAt(gameState, seaZoneName, playerId) {
     .filter((unit) => isLandingCarrier(gameState, unit, playerId));
 }
 
+export function carrierHullCount(carrier) {
+  if (!carrier) return 0;
+  if (carrier.id) return 1;
+  return Math.max(1, Number(carrier.quantity) || 1);
+}
+
 export function carrierOpenSlots(carrier, unitDefs, gameState = null) {
   const aboard = Array.isArray(carrier?.aircraft) ? carrier.aircraft.length : 0;
-  return Math.max(0, carrierCapacity(unitDefs, gameState, carrier?.owner) - aboard);
+  const hulls = carrierHullCount(carrier);
+  return Math.max(0, carrierCapacity(unitDefs, gameState, carrier?.owner) * hulls - aboard);
 }
 
 export function seaZoneCarrierCapacity(gameState, seaZoneName, playerId, unitDefs, unitType = 'fighter', { includeAllies = false } = {}) {

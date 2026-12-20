@@ -397,6 +397,20 @@ export function countSubHits(rolls) {
   }, 0);
 }
 
+// A battle is locked once dice have been thrown or a round is underway.
+// Opening a battle that is still waiting on the first roll stays switchable.
+export function combatSessionLocked(session) {
+  if (!session || typeof session !== 'object') return false;
+  const phase = String(session.phase || 'ready');
+  const round = Number(session.combatRound) || 1;
+  if (round > 1) return true;
+  if (phase && phase !== 'ready') return true;
+  if (session.aaFired || session.bombardmentFired || session.submarineFirstStrikeFired) return true;
+  if ((Number(session.pendingAttackerCasualties) || 0) > 0) return true;
+  if ((Number(session.pendingDefenderCasualties) || 0) > 0) return true;
+  return false;
+}
+
 // Fighters and tactical bombers may use a carrier. A bomber never lands at sea.
 export function airMayUseLandingOption(unitType, option) {
   if (!option?.territory) return false;
