@@ -12,11 +12,16 @@ export class VictoryScreen {
   constructor() {
     this.gameState = null;
     this.onGameOver = null;
+    this.onQuit = null;
     this._create();
   }
 
   setOnGameOver(callback) {
     this.onGameOver = typeof callback === 'function' ? callback : null;
+  }
+
+  setOnQuit(callback) {
+    this.onQuit = typeof callback === 'function' ? callback : null;
   }
 
   _create() {
@@ -69,8 +74,11 @@ export class VictoryScreen {
       console.warn('[leaderboard] record failed', err);
     }
 
-    // Reload returns to the main menu. The label matches that.
     this.el.querySelector('#victoryNewGame').addEventListener('click', () => {
+      if (this.onQuit) {
+        this.onQuit();
+        return;
+      }
       window.location.reload();
     });
   }

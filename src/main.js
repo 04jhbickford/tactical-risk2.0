@@ -90,7 +90,8 @@ function paintGameStamp() {
 paintGameStamp();
 import { ContinentPanel } from './ui/continentPanel.js';
 import { GameState, GAME_PHASES, TURN_PHASES, shouldShowPurchase } from './state/gameState.js';
-import { clickEndsHumanTurn, shouldResumeLocalDesktopSave } from './state/localDesktopResume.js';
+import { clickEndsHumanTurn, shouldResumeLocalDesktopSave, isFinishedLocalSave } from './state/localDesktopResume.js';
+import { healConductCombatState, phaseAdvanceClickBlocked } from './state/combatPhaseGate.js';
 import { ncmAirWarningCopy, shouldPromptNcmAirWarning } from './state/ncmAirCheck.js';
 import { confirmNcmAirWarning } from './ui/ncmAirWarning.js';
 import { promptEspionage } from './ui/espionagePrompt.js';
@@ -1150,7 +1151,8 @@ async function init() {
         break;
 
       case 'next-phase':
-        if (gameState.needsCityStateChoice?.() && gameState.currentPlayer?.isAI !== true) {
+        if (gameState.turnPhase === TURN_PHASES.DEVELOP_TECH
+          && gameState.needsCityStateChoice?.() && gameState.currentPlayer?.isAI !== true) {
           const territory = await promptCityState(gameState);
           if (!territory) {
             camera.dirty = true;
@@ -1166,10 +1168,12 @@ async function init() {
           }
           camera.dirty = true;
         }
-        if (gameState.turnPhase === TURN_PHASES.COMBAT
-          && (gameState.combatQueue?.length || 0) > 0) {
-          camera.dirty = true;
-          break;
+        if (gameState.turnPhase === TURN_PHASES.COMBAT) {
+          healConductCombatState(gameState, { unitDefs });
+          if (phaseAdvanceClickBlocked(gameState, { heal: false, unitDefs })) {
+            camera.dirty = true;
+            break;
+          }
         }
         if (gameState.turnPhase === TURN_PHASES.COMBAT_MOVE
           || gameState.turnPhase === TURN_PHASES.NON_COMBAT_MOVE) {
@@ -2242,11 +2246,31 @@ async function init() {
     reportStartupStatus('Board ready…', 92);
     dismissStartupLoader();
 
+    const clearActiveGameUrl = () => {
+      try {
+        if (typeof location === 'undefined' || typeof history === 'undefined') return;
+        const url = new URL(location.href);
+        if (!url.search && !url.hash) return;
+        history.replaceState(null, '', url.pathname);
+      } catch { /* private mode / opaque origin */ }
+    };
+
+    const dropFinishedLocalSave = (state = gameState) => {
+      if (!state || state.isMultiplayer) return;
+      try {
+        const snap = typeof state.toJSON === 'function' ? state.toJSON() : state;
+        if (isFinishedLocalSave(snap) || state.gameOver) GameState.clearAutoSave();
+      } catch {
+        if (state.gameOver) GameState.clearAutoSave();
+      }
+    };
+
     const leaveToLobby = () => {
       try { aiController?.setGameState(null); } catch { /* already stopped */ }
       try { actionLog.flush?.(); } catch { /* private mode */ }
       document.title = 'Tactical Risk';
       forgetLastMatch();
+      clearActiveGameUrl();
       if (presenceManager) {
         presenceManager.stop();
       }
@@ -2267,6 +2291,18 @@ async function init() {
       rulesPanel.setGameState(null);
       lobby.show();
     };
+
+    victoryScreen.setOnQuit(() => {
+      const finishedLocal = !!(gameState && !gameState.isMultiplayer
+        && (gameState.gameOver || isFinishedLocalSave(gameState.toJSON?.() || gameState)));
+      if (finishedLocal) {
+        try { GameState.clearAutoSave(); } catch { /* private mode */ }
+      }
+      leaveToLobby();
+      if (finishedLocal) {
+        try { GameState.clearAutoSave(); } catch { /* private mode */ }
+      }
+    });
 
     hud.setOnExitToLobby(() => {
       leaveToLobby();
@@ -2304,8 +2340,15 @@ async function init() {
         const json = gameState.toJSON();
         const result = applySurrenderToState(json, resignId);
         if (result.changed) {
+          gameState._suppressPersist = true;
           gameState.loadFromJSON(json);
-          try { gameState.autoSave?.(); } catch { /* private mode */ }
+          const dropLocal = !gameState.isMultiplayer && isFinishedLocalSave(gameState.toJSON());
+          if (dropLocal) {
+            try { GameState.clearAutoSave(); } catch { /* private mode */ }
+          } else {
+            gameState._suppressPersist = false;
+            try { gameState.autoSave?.(); } catch { /* private mode */ }
+          }
           archiveCurrentLog(gameState);
           if (shouldLeaveLobbyAfterResign({
             gameOver: alreadyOver || !!gameState.gameOver,
@@ -2314,6 +2357,9 @@ async function init() {
             surrenderEndedGame: !!result.gameOver,
           })) {
             leaveToLobby();
+            if (dropLocal) {
+              try { GameState.clearAutoSave(); } catch { /* private mode */ }
+            }
             return;
           }
           camera.dirty = true;
@@ -2841,6 +2887,11 @@ async function init() {
     // Check if loading from save
     if (options.loadFromSave) {
       try {
+        if (isFinishedLocalSave(options.loadFromSave)) {
+          GameState.clearAutoSave();
+          lobby.show();
+          return;
+        }
         gameState.loadFromJSON(options.loadFromSave);
       } catch (err) {
         if (err?.code === 'unknown_map' || err?.code === 'map_unplayable') {

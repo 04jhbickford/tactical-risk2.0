@@ -1,4 +1,4 @@
-// V2.81.57-unified.101 — combat overkill, active-combat lock, fighter sea zones.
+// V2.81.57-unified.102 — combat overkill, active-combat lock, fighter sea zones.
 // Run: node tools/test-unified-98-combat-and-fighters.mjs
 
 import { readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.101';
+const STAMP = 'V2.81.57-unified.102';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -83,7 +83,7 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.101', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.102', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins .98', [
     `name="tr-game-version" content="${STAMP}"`,

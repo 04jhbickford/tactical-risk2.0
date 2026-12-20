@@ -2,6 +2,18 @@
 
 ---
 
+## 12.20.26 — Conduct Combat End Phase click and single-player resign / Quit Game
+
+Stamp `V2.81.57-unified.102`. Schema stays 12. Two playtest bugs.
+
+Conduct Combat: after the last battle, including as a non-host active player and after save and exit, the green `End Phase · Conduct Combat` button advances. The click handler in `PlayerPanel._dispatchAction` used to treat `mustCashRiskCards()` as a block in every phase, while the button only greys that check during Purchase. A player who picked up a sixth RISK card in combat saw a ready button that did nothing. Cash-in still holds Purchase. A live unresolved battle, raid, or locked casualty step still blocks leaving combat. A saved queue row whose fight is already over is pruned on load and on End Phase, so a stuck combat save can leave the phase.
+
+Single-player resign clears the local autosave and will not write it back. My Games drops a finished or fully resigned local save, including one left from an earlier build. Quit Game on the win/lose screen returns to the main menu and clears the resume URL instead of reloading the finished game.
+
+Reports 1584299186525052980, 1584310843267620966 (dne44); 1584293504685838513 (crusader_bastion). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-102-combat-end-and-resign.mjs`.
+
 ## 12.20.26 — Right pane Log phase order and Players tab own technologies
 
 Stamp `V2.81.57-unified.101`. Schema stays 12. Two right-pane presentation fixes.

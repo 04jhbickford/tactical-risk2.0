@@ -135,6 +135,10 @@ console.log('=== 9.21.26.02 fighters cannot end non-combat over open water ===')
   blocked.turnPhase = TURN_PHASES.COMBAT;
   blocked.combatQueue = ['East Europe'];
   blocked.units['East Canada'] = [];
+  blocked.units['East Europe'] = [
+    { type: 'infantry', quantity: 1, owner: 'usa' },
+    { type: 'infantry', quantity: 1, owner: 'ger' },
+  ];
   blocked.units['Caribbean Sea Zone'] = [{ type: 'fighter', quantity: 1, owner: 'usa', moved: true }];
   blocked.nextPhase();
   check('unresolved combat does not leave COMBAT', blocked.turnPhase === TURN_PHASES.COMBAT);

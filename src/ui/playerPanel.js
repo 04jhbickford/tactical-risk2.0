@@ -81,6 +81,11 @@ import { bottomActionEdgeClass, resolvePhaseConfirmSplit, shouldOfferBottomTechR
 import { resolvePresenceState } from '../multiplayer/presencePolicy.js';
 import { resolveHostReconnectCopy } from '../multiplayer/lastMatch.js';
 import {
+  healConductCombatState,
+  conductCombatHasUnresolved,
+  phaseAdvanceClickBlocked,
+} from '../state/combatPhaseGate.js';
+import {
   shouldFlushPeekOnPhaseOrSeatChange,
   flushPeekState,
   looksBrokenBarHtml,
@@ -2371,8 +2376,11 @@ export class PlayerPanel {
         disabled: !ux.showDone,
       };
     } else if (phase === GAME_PHASES.PLAYING) {
+      if (turnPhase === TURN_PHASES.COMBAT) {
+        healConductCombatState(this.gameState, { unitDefs: this.unitDefs || {} });
+      }
       const hasUnresolvedCombats = turnPhase === TURN_PHASES.COMBAT
-        && ((this.gameState.combatQueue?.length || 0) + (this.gameState.raidQueue?.length || 0)) > 0;
+        && conductCombatHasUnresolved(this.gameState);
       const pendingPurchases = this.gameState.getPendingPurchases?.() || [];
       const unplacedUnits = pendingPurchases.reduce((sum, p) => sum + p.quantity, 0);
       const hasUnplacedUnits = turnPhase === TURN_PHASES.MOBILIZE && unplacedUnits > 0;
@@ -6311,9 +6319,7 @@ export class PlayerPanel {
         }
 
         if (action === 'next-phase') {
-          const stillCombat = this.gameState?.turnPhase === TURN_PHASES.COMBAT
-            && (this.gameState?.combatQueue?.length || 0) > 0;
-          if (stillCombat || this.gameState?.mustCashRiskCards?.() || this.gameState?.mustPickTech?.()) {
+          if (phaseAdvanceClickBlocked(this.gameState, { unitDefs: this.unitDefs || {} })) {
             this._scheduleRender();
             return;
           }

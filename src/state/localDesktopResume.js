@@ -9,6 +9,17 @@ const LOCAL_RESUME_PHASES = new Set([
   'territory_draft',
 ]);
 
+// A resigned or finished local game is not a continue. Hotseat keeps the
+// save while another human is still in.
+export function isFinishedLocalSave(save) {
+  if (!save || typeof save !== 'object') return false;
+  if (save.isMultiplayer) return false;
+  if (save.gameOver) return true;
+  const humans = (save.players || []).filter((player) => player && !player.isAI);
+  if (!humans.length) return false;
+  return humans.every((player) => player.surrendered);
+}
+
 export function shouldResumeLocalDesktopSave({
   width,
   save,
@@ -19,6 +30,7 @@ export function shouldResumeLocalDesktopSave({
   if (onlineMatch) return false;
   if (!save || typeof save !== 'object') return false;
   if (save.isMultiplayer) return false;
+  if (isFinishedLocalSave(save)) return false;
   return LOCAL_RESUME_PHASES.has(save.phase);
 }
 

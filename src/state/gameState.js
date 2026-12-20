@@ -56,7 +56,8 @@ import {
   ipcMapFromState,
 } from './unitLedger.js';
 import { omitUndefinedDeep, persistableUnit } from './persistState.js';
-import { newLocalMatchId, shouldAcceptDesktopAutosave } from './localDesktopResume.js';
+import { newLocalMatchId, shouldAcceptDesktopAutosave, isFinishedLocalSave } from './localDesktopResume.js';
+import { healConductCombatState } from './combatPhaseGate.js';
 import { forgetActionLog, freeActionLogSpaceForAutosave, isQuotaError } from './actionLogStorage.js';
 import { flushDiceBuffer, observeRolledDie } from '../stats/diceTracker.js';
 import {
@@ -4079,6 +4080,10 @@ export class GameState {
     // Fail-closed: named post-combat landings apply on any advance
     // (COMBAT→NCM and leftover NCM overlay → mobilize).
     this.applyPendingAirLandings({ notify: false });
+
+    if (leavingPhase === TURN_PHASES.COMBAT) {
+      healConductCombatState(this, { unitDefs: this._unitDefs || this.unitDefs || {} });
+    }
 
     // Loose air over water is legal during the phase (battle hex, or an NCM
     // hop). Landing/crash runs only when that phase actually ends. Doing it
@@ -10500,6 +10505,10 @@ export class GameState {
     syncLedgerIdSeq(this.units);
     this._resetLedgerBaseline();
 
+    if (this.phase === GAME_PHASES.PLAYING && this.turnPhase === TURN_PHASES.COMBAT) {
+      healConductCombatState(this, { unitDefs: this._unitDefs || this.unitDefs || {} });
+    }
+
     this._notify();
   }
 
@@ -10587,6 +10596,10 @@ export class GameState {
     if (this.isMultiplayer) return false;
     try {
       const next = this.toJSON();
+      if (isFinishedLocalSave(next)) {
+        GameState.clearAutoSave();
+        return false;
+      }
       let previous = null;
       try {
         const raw = localStorage.getItem('tacticalRisk_autoSave');
