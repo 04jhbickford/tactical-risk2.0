@@ -384,6 +384,10 @@ console.log('=== refresh mid-move and mid-combat ===');
 
   gs.turnPhase = TURN_PHASES.COMBAT;
   gs.combatQueue = ['B'];
+  gs.units.B = [
+    { type: 'infantry', quantity: 1, owner: 'germans' },
+    { type: 'infantry', quantity: 1, owner: 'british' },
+  ];
   gs.setActiveCombatSession({
     territory: 'B',
     combatRound: 2,

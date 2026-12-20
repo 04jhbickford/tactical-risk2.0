@@ -7,6 +7,7 @@
 // import GAME_VERSION from lobby.js. A bare `export … from` would satisfy those
 // importers but leave GAME_VERSION undefined inside this module.
 import { GAME_VERSION } from '../version.js';
+import { isFinishedLocalSave } from '../state/localDesktopResume.js';
 import { isMobileShell } from './mobileShell.js';
 import { captureLobbyScroll, restoreLobbyScroll } from './lobbyScroll.js';
 import { clampMaxPlayers, draftModeSource, normalizeGameOptions, startingUnitsStartBlock } from '../gameOptions.js';
@@ -653,15 +654,20 @@ export class Lobby {
       } else {
         try {
           const data = JSON.parse(autoSave);
-          games.push({
-            id: 'local_autosave',
-            type: 'local',
-            lastPlayed: new Date(autoSaveTime),
-            round: data.round || 1,
-            playerCount: data.players?.length || 0,
-            playerNames: data.players?.map(p => p.name) || [],
-            data: data
-          });
+          if (isFinishedLocalSave(data)) {
+            localStorage.removeItem('tacticalRisk_autoSave');
+            localStorage.removeItem('tacticalRisk_autoSave_time');
+          } else {
+            games.push({
+              id: 'local_autosave',
+              type: 'local',
+              lastPlayed: new Date(autoSaveTime),
+              round: data.round || 1,
+              playerCount: data.players?.length || 0,
+              playerNames: data.players?.map(p => p.name) || [],
+              data: data
+            });
+          }
         } catch (e) {
           console.error('Failed to parse local save:', e);
         }
