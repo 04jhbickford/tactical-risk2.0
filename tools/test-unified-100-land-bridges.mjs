@@ -215,6 +215,18 @@ console.log('=== (a) SA–Africa land bridge ===');
     waterHits.every((name) => name === 'South Brazil Sea Zone' || name === 'West Africa Sea Zone'),
     waterHits);
 
+  check('SA–Africa drawn path has no downward detour',
+    Array.isArray(path) && path.length >= 2 && path.every((point, i) => (
+      i === 0 || (path[i][1] <= path[i - 1][1] && path[i][0] >= path[i - 1][0])
+    )), path);
+  const fineHits = samplePath(path || [], byName, Math.max(1, Math.ceil(Math.hypot(
+    (path?.[path.length - 1]?.[0] || 0) - (path?.[0]?.[0] || 0),
+    (path?.[path.length - 1]?.[1] || 0) - (path?.[0]?.[1] || 0),
+  ))));
+  const fineWater = [...fineHits].filter((name) => byName[name]?.isWater).sort();
+  check('SA–Africa 1px water hits are strictly South Brazil and West Africa',
+    sameSet(fineWater, ['South Brazil Sea Zone', 'West Africa Sea Zone']), fineWater);
+
   gs.units['North Brazil Sea Zone'] = [{ type: 'destroyer', quantity: 1, owner: 'Germans' }];
   gs.players = [{ id: 'Americans', name: 'US' }, { id: 'Germans', name: 'Germany' }];
   gs.areAllies = () => false;

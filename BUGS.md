@@ -6,7 +6,7 @@
 
 Stamp `V2.81.57-unified.100`. Schema stays 12. Three map and hover corrections from Rob.
 
-The Brazil–French West Africa land bridge now crosses only South Brazil Sea Zone and West Africa Sea Zone. North Brazil Sea Zone is no longer on that crossing, so a warship there does not close the bridge and Collect Income does not count it. The yellow dotted line leaves Brazil on the South Brazil coast, runs through South Brazil Sea Zone, then West Africa Sea Zone, and meets French West Africa.
+The Brazil–French West Africa land bridge now crosses only South Brazil Sea Zone and West Africa Sea Zone. North Brazil Sea Zone is no longer on that crossing, so a warship there does not close the bridge and Collect Income does not count it. The yellow dotted line is one straight stroke from Brazil’s South Brazil coast through South Brazil Sea Zone and West Africa Sea Zone to French West Africa.
 
 The Hawaiian Islands–West US extra Pacific bridge still crosses only Hawaii Sea Zone and West US Sea Zone. The yellow dotted line meets West US higher on the west coast, away from Mexico and Mexico Sea Zone. Mexico and Mexico Sea Zone stay off that bridge.
 

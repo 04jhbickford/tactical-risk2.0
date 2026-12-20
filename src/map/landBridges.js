@@ -23,13 +23,12 @@ export const LAND_BRIDGE_SEA_ZONES = Object.freeze({
 });
 
 // Drawn yellow dotted paths in map pixels. Other bridges still use the
-// closest-edge straight line. Endpoints sit on the land coasts; inner
-// points keep the stroke inside the sea zones named above.
+// closest-edge straight line. Brazil–French West Africa is one straight
+// stroke from Brazil’s South Brazil coast to French West Africa, so the
+// line never drops south through a detour.
 export const LAND_BRIDGE_PATHS = Object.freeze({
   [pairKey('Brazil', 'French West Africa')]: Object.freeze([
-    Object.freeze([556, 1345]),
-    Object.freeze([607, 1490]),
-    Object.freeze([640, 1280]),
+    Object.freeze([548, 1384]),
     Object.freeze([685, 1182]),
   ]),
   [pairKey('Hawaiian Islands', 'West US')]: Object.freeze([
