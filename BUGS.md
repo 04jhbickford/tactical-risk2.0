@@ -2,6 +2,18 @@
 
 ---
 
+## 12.20.26 — Right pane Log phase order and Players tab own technologies
+
+Stamp `V2.81.57-unified.101`. Schema stays 12. Two right-pane presentation fixes.
+
+The Log no longer opens a generic `Moves` section. Combat moves file under `Combat Moves` and non-combat moves under `Non-Combat Moves`, including saved lines that lack a phase header. Turn sections read `Purchases` → `Combat Moves` → `Conduct Combat` → `Non-Combat Moves` → `Mobilize`. Develop Tech and Collect Income keep their places around that order. Undo strike, filters, and expand/collapse are unchanged.
+
+On the Players tab, the local player's technologies list under that player's name with the same chips as opponents. The separate `Your Technologies` block is gone so the list is not shown twice. Classic, Battle Sphere, single-player, hotseat, and multiplayer share this pane.
+
+Reports 1583901960006934580, 1584017644472766587 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-101-log-and-techs.mjs`.
+
 ## 12.20.26 — SA–Africa and Hawaii–West US land bridges, sea-zone hover listing
 
 Stamp `V2.81.57-unified.100`. Schema stays 12. Three map and hover corrections from Rob.

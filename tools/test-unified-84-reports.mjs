@@ -153,7 +153,7 @@ console.log('=== A. oldest-first rounds, Mobilize after Non-Combat ===');
     && tree[1]?.turns?.map((turn) => turn.title).join('|') === 'Germany Turn 2|UK Turn 2',
     tree.map((round) => round.turns?.map((turn) => turn.title)));
   const phases = tree[0]?.turns?.[0]?.phases?.map((phase) => phase.title) || [];
-  const ncm = phases.indexOf('Non-Combat Movement');
+  const ncm = phases.indexOf('Non-Combat Moves');
   const mobilize = phases.indexOf('Mobilize');
   check('Mobilize follows Non-Combat and is not the old phase name',
     ncm >= 0 && mobilize === ncm + 1 && !phases.includes('Mobilize Units'),
@@ -288,7 +288,7 @@ console.log('=== A1. undone mobilize placements leave the list ===');
   lateLog.logPhaseChange('Collect Income', late.currentPlayer);
   lateLog.log('income', { message: 'Germany collected 10 IPCs', amount: 10 });
   const titles = phaseTitles(lateLog.entries, 'Turn 1', 'Germany Turn 1');
-  const ncmAt = titles.indexOf('Non-Combat Movement');
+  const ncmAt = titles.indexOf('Non-Combat Moves');
   check('Mobilize stays immediately after Non-Combat when the placement was logged early',
     ncmAt >= 0
     && titles[ncmAt + 1] === 'Mobilize'
@@ -316,7 +316,7 @@ console.log('=== B. undo lines in Combat Move and Non-Combat Move ===');
   check('combat-move undo succeeds', undone.success === true, undone);
   const combatTree = buildLogDisclosure(combatLog.entries);
   const combatLines = (combatTree[0]?.turns?.[0]?.phases || [])
-    .find((phase) => phase.title === 'Combat Movement')?.entries
+    .find((phase) => phase.title === 'Combat Moves')?.entries
     ?.map((entry) => entry.data.message) || [];
   check('the combat undo line follows the move',
     combatLines.some((line) => line.includes('from Germany to Poland'))
@@ -360,7 +360,7 @@ console.log('=== B. undo lines in Combat Move and Non-Combat Move ===');
   check('non-combat undo succeeds', ncmUndo.success === true, ncmUndo);
   const ncmTree = buildLogDisclosure(ncmLog.entries);
   const ncmLines = (ncmTree[0]?.turns?.[0]?.phases || [])
-    .find((phase) => phase.title === 'Non-Combat Movement')?.entries
+    .find((phase) => phase.title === 'Non-Combat Moves')?.entries
     ?.map((entry) => entry.data.message) || [];
   check('the non-combat undo line follows the move',
     ncmLines.some((line, index) => (

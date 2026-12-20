@@ -2923,7 +2923,7 @@ export class PlayerPanel {
   }
 
   _renderOpponentTechs(playerId, viewerId, techIds) {
-    if (!playerId || playerId === viewerId || !techIds?.length) return '';
+    if (!playerId || !techIds?.length) return '';
     const names = [];
     for (const techId of techIds) {
       const tech = resolveTechInfo(techId, TECHNOLOGIES, this.gameState?.gameOptions);
@@ -3103,21 +3103,6 @@ export class PlayerPanel {
         html += `</div></div>`;
       }
 
-      // Technologies for LOCAL player only
-      const techs = this.gameState.playerTechs?.[localPlayer.id]?.unlockedTechs || [];
-      if (techs.length > 0) {
-        html += `
-          <div class="pp-stat-section">
-            <div class="pp-stat-header">🔬 Your Technologies</div>
-            <div class="pp-tech-list">`;
-        for (const techId of techs) {
-          const tech = resolveTechInfo(techId, TECHNOLOGIES, this.gameState?.gameOptions);
-          if (tech) {
-            html += `<div class="pp-tech-item"><span class="pp-tech-name">${tech.name}</span></div>`;
-          }
-        }
-        html += `</div></div>`;
-      }
     }
 
     html += `</div>`;

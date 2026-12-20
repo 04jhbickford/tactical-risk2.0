@@ -398,7 +398,7 @@ console.log('=== F. collapsible log ===');
     tree.length === 1
     && tree[0].title === 'Turn 2'
     && germany?.title === 'Germany Turn 2'
-    && germany?.phases.map((phase) => phase.title).join('|') === 'Combat Movement|Conduct Combat'
+    && germany?.phases.map((phase) => phase.title).join('|') === 'Combat Moves|Conduct Combat'
     && germany?.phases[0].entries.length === 1
     && String(germany.phases[0].entries[0].data.message).includes('Germany moved 2 infantry from Alaska to Soviet Far East'),
     tree);
@@ -462,7 +462,7 @@ console.log('=== F. collapsible log ===');
     opened.includes(`data-log-key="${tree[0].key}" aria-expanded="true"`)
     && opened.includes(`data-log-key="${germany.key}" aria-expanded="true"`)
     && opened.includes(`data-log-key="${germany.phases[0].key}" aria-expanded="true"`)
-    && opened.includes('Non-Combat Movement')
+    && opened.includes('Non-Combat Moves')
     && opened.includes('aria-expanded="false"'));
   const button = {
     attrs: { 'data-log-key': germany.phases[1].key, 'data-log-toggle': 'phase', 'aria-expanded': 'false' },

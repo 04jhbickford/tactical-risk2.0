@@ -377,7 +377,7 @@ console.log('=== C. a human purchase is one log line, and undo removes it ===');
     purchases[0]?.data?.message === 'Bastion purchased 3 Infantry, 1 Tank', purchases[0]?.data?.message);
   const tree = buildLogDisclosure(log.entries);
   const titles = tree[0]?.turns?.[0]?.phases?.map((phase) => phase.title) || [];
-  check('the line is in a Purchase phase', titles.includes('Purchase') && titles.indexOf('Purchase') < (titles.indexOf('Mobilize') === -1 ? 99 : titles.indexOf('Mobilize')));
+  check('the line is in a Purchases phase', titles.includes('Purchases') && titles.indexOf('Purchases') < (titles.indexOf('Mobilize') === -1 ? 99 : titles.indexOf('Mobilize')));
   gs.undoLastPurchase(unitDefs);
   const afterUndo = log.entries.filter((entry) => entry.type === 'purchase');
   check('undo drops the tank from the line', afterUndo.length === 1 && afterUndo[0].data.message === 'Bastion purchased 3 Infantry', afterUndo[0]?.data?.message);
