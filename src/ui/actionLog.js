@@ -614,6 +614,89 @@ function isPurchaseTitle(title) {
   return /^purchase/i.test(String(title || ''));
 }
 
+function isNonCombatTitle(title) {
+  return /non[-\s]?combat/i.test(String(title || ''));
+}
+
+function isCombatMovesTitle(title) {
+  const text = String(title || '');
+  return /combat/i.test(text) && !isNonCombatTitle(text);
+}
+
+// Log section titles. Game HUD phase names stay Combat Movement / Purchase Units.
+export function normalizeLogPhaseTitle(title) {
+  const text = logText(title);
+  if (!text || /^moves$/i.test(text)) return '';
+  if (isPurchaseTitle(text)) return 'Purchases';
+  if (isNonCombatTitle(text)) return 'Non-Combat Moves';
+  if (isCombatMovesTitle(text) && !/conduct/i.test(text)) return 'Combat Moves';
+  if (isMobilizeTitle(text)) return 'Mobilize';
+  return text;
+}
+
+const LOG_PHASE_RANK = {
+  'Develop Tech': 0,
+  Purchases: 1,
+  'Combat Moves': 2,
+  'Conduct Combat': 3,
+  'Non-Combat Moves': 4,
+  Mobilize: 5,
+  'Collect Income': 6,
+};
+
+function isMoveLogEntry(entry) {
+  const type = entry?.type;
+  if (type === 'move' || type === 'attack' || type === 'ncm' || type === 'undo-move') return true;
+  const message = logText(entry?.data?.message);
+  return /\bmoved\b/i.test(message) || /^Undo:/i.test(message);
+}
+
+function inferMoveSectionTitle(entry, currentTitle) {
+  const current = normalizeLogPhaseTitle(currentTitle);
+  if (current === 'Combat Moves' || current === 'Non-Combat Moves') return current;
+  if (entry?.type === 'ncm') return 'Non-Combat Moves';
+  const named = normalizeLogPhaseTitle(entry?.data?.phase || entry?.phase || '');
+  if (named === 'Combat Moves' || named === 'Non-Combat Moves') return named;
+  return 'Combat Moves';
+}
+
+function inferLooseSectionTitle(entry) {
+  const type = entry?.type;
+  if (type === 'purchase') return 'Purchases';
+  if (type === 'mobilize' || type === 'placement') return 'Mobilize';
+  if (type === 'combat' || type === 'combat-summary' || type === 'capture') return 'Conduct Combat';
+  if (type === 'tech') return 'Develop Tech';
+  if (type === 'income') return 'Collect Income';
+  if (type === 'capital') return 'Setup';
+  return '';
+}
+
+function mergeAndSortLogPhases(phases) {
+  const merged = [];
+  const byTitle = new Map();
+  for (const phase of phases || []) {
+    const title = normalizeLogPhaseTitle(phase?.title) || logText(phase?.title) || 'Phase';
+    const existing = byTitle.get(title);
+    if (existing) {
+      existing.entries.push(...(phase.entries || []));
+      continue;
+    }
+    const row = { ...phase, title, entries: [...(phase.entries || [])] };
+    byTitle.set(title, row);
+    merged.push(row);
+  }
+  return merged
+    .map((phase, index) => ({ phase, index }))
+    .sort((a, b) => {
+      const aRank = LOG_PHASE_RANK[a.phase.title];
+      const bRank = LOG_PHASE_RANK[b.phase.title];
+      const left = aRank == null ? 50 + a.index : aRank;
+      const right = bRank == null ? 50 + b.index : bRank;
+      return left - right || a.index - b.index;
+    })
+    .map((row) => row.phase);
+}
+
 // One Purchase phase, ahead of Mobilize. Lines already filed under a
 // purchase header move with it. An empty header is dropped.
 function withPurchase(turn) {
@@ -631,18 +714,14 @@ function withPurchase(turn) {
   }
   if (!bought.length) return kept;
   const phase = {
-    key: `${turn.key}:Purchase`,
-    title: 'Purchase',
+    key: `${turn.key}:Purchases`,
+    title: 'Purchases',
     entries: bought,
   };
   const mobilize = kept.findIndex((item) => isMobilizeTitle(item.title));
   if (mobilize >= 0) kept.splice(mobilize, 0, phase);
   else kept.unshift(phase);
   return kept;
-}
-
-function isNonCombatTitle(title) {
-  return /non[-\s]?combat/i.test(String(title || ''));
 }
 
 // Pull purchased placements into one Mobilize phase and put that phase
@@ -745,16 +824,45 @@ export function buildLogDisclosure(entries, lossSections = []) {
     return turn;
   };
 
-  const pushLine = (turn, entry) => {
-    if (!phase || !String(phase.key).startsWith(`${turn.key}:`)) {
-      phase = {
-        key: `${turn.key}:Moves`,
-        title: 'Moves',
+  const ensurePhaseRow = (turn, title) => {
+    const normalized = normalizeLogPhaseTitle(title) || logText(title) || 'Phase';
+    let row = turn.phases.find((item) => item.title === normalized);
+    if (!row) {
+      row = {
+        key: `${turn.key}:${normalized}`,
+        title: normalized,
         entries: [],
       };
-      turn.phases.push(phase);
+      turn.phases.push(row);
     }
-    phase.entries.push(entry);
+    return row;
+  };
+
+  const pushLine = (turn, entry) => {
+    const currentTitle = (phase && String(phase.key).startsWith(`${turn.key}:`))
+      ? normalizeLogPhaseTitle(phase.title)
+      : '';
+    let title = currentTitle;
+    if (isMoveLogEntry(entry)) title = inferMoveSectionTitle(entry, currentTitle);
+    else if (!title) title = inferLooseSectionTitle(entry);
+    if (!title) {
+      turn._pending = turn._pending || [];
+      turn._pending.push(entry);
+      return;
+    }
+    const row = ensurePhaseRow(turn, title);
+    row.entries.push(entry);
+  };
+
+  const flushPending = (turn) => {
+    const pending = turn._pending || [];
+    delete turn._pending;
+    if (!pending.length) return;
+    const hostTitle = turn.phases[0]?.title
+      || inferLooseSectionTitle(pending[0])
+      || (isMoveLogEntry(pending[0]) ? inferMoveSectionTitle(pending[0], '') : 'Setup');
+    const host = ensurePhaseRow(turn, hostTitle);
+    host.entries.unshift(...pending);
   };
 
   for (const entry of Array.isArray(entries) ? entries : []) {
@@ -781,7 +889,7 @@ export function buildLogDisclosure(entries, lossSections = []) {
     }
     if (isPhaseHeader(entry)) {
       const turn = ensureTurn(entry);
-      const title = logText(entry?.data?.phase) || 'Phase';
+      const title = normalizeLogPhaseTitle(entry?.data?.phase) || logText(entry?.data?.phase) || 'Phase';
       let key = `${turn.key}:${title}`;
       let n = 2;
       while (turn.phases.some((item) => item.key === key)) {
@@ -800,13 +908,17 @@ export function buildLogDisclosure(entries, lossSections = []) {
     pushLine(turn, entry);
   }
 
+  for (const round of rounds) {
+    for (const turn of round.turns) flushPending(turn);
+  }
+
   for (const section of lossSections || []) {
     if (!section?.lines?.length) continue;
     const turn = ensureTurn({
       round: section.round,
       player: { id: section.playerId, name: section.playerName },
     });
-    const title = logText(section.phase) || 'Conduct Combat';
+    const title = normalizeLogPhaseTitle(section.phase) || 'Conduct Combat';
     let phaseRow = turn.phases.find((item) => item.title === title);
     if (!phaseRow) {
       phaseRow = {
@@ -814,23 +926,7 @@ export function buildLogDisclosure(entries, lossSections = []) {
         title,
         entries: [],
       };
-      const rank = {
-        'Combat Movement': 2,
-        'Conduct Combat': 3,
-        'Non-Combat Movement': 4,
-      }[title];
-      const at = rank == null
-        ? -1
-        : turn.phases.findIndex((item) => {
-          const other = {
-            'Combat Movement': 2,
-            'Conduct Combat': 3,
-            'Non-Combat Movement': 4,
-          }[item.title];
-          return other != null && other > rank;
-        });
-      if (at >= 0) turn.phases.splice(at, 0, phaseRow);
-      else turn.phases.push(phaseRow);
+      turn.phases.push(phaseRow);
     }
     for (const line of section.lines) {
       phaseRow.entries.push({
@@ -845,6 +941,7 @@ export function buildLogDisclosure(entries, lossSections = []) {
     for (const turn of round.turns) {
       turn.phases = withMobilize(turn);
       turn.phases = withPurchase(turn);
+      turn.phases = mergeAndSortLogPhases(turn.phases);
     }
   }
   rounds.sort((a, b) => a.round - b.round);
