@@ -4078,6 +4078,13 @@ button.game-log-row:disabled {
   font-style: italic;
 }
 
+.tt-land-bridge {
+  font-size: 11px;
+  color: #ffd700;
+  margin-top: 4px;
+  line-height: 1.35;
+}
+
 .tt-units {
   display: flex;
   flex-wrap: wrap;
@@ -20262,12 +20269,19 @@ html.mobile-shell .player-panel--expanded.player-panel--mobilize .pp-inline-mobi
   html.mobile-shell .territory-tooltip .tt-continent-title,
   html.mobile-shell .territory-tooltip .tt-continent-count,
   html.mobile-shell .territory-tooltip .tt-type,
+  html.mobile-shell .territory-tooltip .tt-land-bridge,
   html.mobile-shell .territory-tooltip .tt-player-name {
     color: #f8fafc;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  html.mobile-shell .territory-tooltip .tt-land-bridge {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
   }
 
   html.mobile-shell .combat-header {
