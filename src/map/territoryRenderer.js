@@ -3,6 +3,7 @@
 import { MAP_WIDTH, SCROLL_WRAP_X } from './camera.js';
 import { strokeDragPath } from './dragPath.js';
 import { CLASSIC_LAND_BRIDGES as LAND_BRIDGES, getActiveMap } from './mapRegistry.js';
+import { landBridgeDrawnPath } from './landBridges.js';
 import { experimentalControlFlagSize, politicalControlMarks } from './politicalControl.js';
 import {
   isMobileShell,
@@ -1816,27 +1817,31 @@ export class TerritoryRenderer {
 
       if (!t1 || !t2) continue;
 
-      // Find closest edge points between territories
-      const [x1, y1, x2, y2] = this._findClosestEdgePoints(t1, t2);
-      if (x1 === null) continue;
+      const path = landBridgeDrawnPath(t1Name, t2Name)
+        || (() => {
+          const [x1, y1, x2, y2] = this._findClosestEdgePoints(t1, t2);
+          return x1 === null ? null : [[x1, y1], [x2, y2]];
+        })();
+      if (!path || path.length < 2) continue;
+
+      const strokePath = () => {
+        ctx.beginPath();
+        ctx.moveTo(path[0][0], path[0][1]);
+        for (let i = 1; i < path.length; i++) ctx.lineTo(path[i][0], path[i][1]);
+        ctx.stroke();
+      };
 
       // Draw subtle glow effect
       ctx.strokeStyle = 'rgba(255, 215, 0, 0.2)';
       ctx.lineWidth = lineWidth + 2;
       ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
+      strokePath();
 
       // Draw main line
       ctx.strokeStyle = 'rgba(255, 215, 0, 0.7)';
       ctx.lineWidth = lineWidth;
       ctx.setLineDash([8, 4]);
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
+      strokePath();
 
       // Draw small anchor circles at endpoints
       ctx.setLineDash([]);
@@ -1844,6 +1849,8 @@ export class TerritoryRenderer {
       ctx.strokeStyle = 'rgba(0,0,0,0.5)';
       ctx.lineWidth = 1;
 
+      const [x1, y1] = path[0];
+      const [x2, y2] = path[path.length - 1];
       ctx.beginPath();
       ctx.arc(x1, y1, circleSize, 0, Math.PI * 2);
       ctx.fill();

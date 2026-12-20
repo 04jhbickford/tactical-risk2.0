@@ -1,4 +1,4 @@
-// V2.81.57-unified.99 — Log files each capital under the seat who placed it.
+// V2.81.57-unified.100 — Log files each capital under the seat who placed it.
 // Run: node tools/test-unified-97-log-attribution.mjs
 
 import { readFileSync } from 'node:fs';
@@ -54,7 +54,7 @@ const formatCapitalLine = actionMod.formatCapitalLine
 const withCapitalPlacements = actionMod.withCapitalPlacements
   || ((entries) => (Array.isArray(entries) ? entries.slice() : []));
 
-const STAMP = 'V2.81.57-unified.99';
+const STAMP = 'V2.81.57-unified.100';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -132,14 +132,14 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.99', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.100', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins .97', [
-    'name="tr-game-version" content="V2.81.57-unified.99"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.99'",
-    "var LOCKED = 'V2.81.57-unified.99'",
-    'style.css?v=V2.81.57-unified.99',
-    'src/main.js?v=V2.81.57-unified.99',
+    'name="tr-game-version" content="V2.81.57-unified.100"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.100'",
+    "var LOCKED = 'V2.81.57-unified.100'",
+    'style.css?v=V2.81.57-unified.100',
+    'src/main.js?v=V2.81.57-unified.100',
   ].every((pin) => html.includes(pin)));
   check('no .96 pin remains', !html.includes('unified.96') && !versionFile.includes("GAME_VERSION = 'V2.81.57-unified.96'"));
 }

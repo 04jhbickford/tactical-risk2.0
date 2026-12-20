@@ -88,6 +88,7 @@ import {
   resolveMapId,
   UNKNOWN_MAP_MESSAGE,
 } from '../map/mapRegistry.js';
+import { landBridgeSeaZoneOverride } from '../map/landBridges.js';
 import { getBoard } from '../map/boardCatalog.js';
 import { applyPacificRoundVictory } from '../map/pacificVictory.js';
 import {
@@ -2105,6 +2106,8 @@ export class GameState {
   // route between a zone touching one end and a zone touching the other.
   // Kenya-Rhodesia–Madagascar is Mozambique only; East Indies–Australia
   // is East Indies, North Australia, and West Australia.
+  // Brazil–French West Africa is South Brazil and West Africa only.
+  // Hawaiian Islands–West US is Hawaii and West US only.
   landBridgeSeaZones(t1Name, t2Name) {
     const key = t1Name < t2Name ? `${t1Name}|${t2Name}` : `${t2Name}|${t1Name}`;
     if (!this._bridgeZoneCache || this._bridgeZoneCacheFor !== this.territoryByName) {
@@ -2112,6 +2115,12 @@ export class GameState {
       this._bridgeZoneCacheFor = this.territoryByName;
     }
     if (this._bridgeZoneCache.has(key)) return this._bridgeZoneCache.get(key);
+    const override = landBridgeSeaZoneOverride(t1Name, t2Name);
+    if (override) {
+      const zones = override.filter((zone) => this.territoryByName?.[zone]?.isWater);
+      this._bridgeZoneCache.set(key, zones);
+      return zones;
+    }
     const byName = this.territoryByName || {};
     const seaOf = (name) => (byName[name]?.connections || []).filter((c) => byName[c]?.isWater);
     const distances = (starts) => {

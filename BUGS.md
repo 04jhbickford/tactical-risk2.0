@@ -2,6 +2,20 @@
 
 ---
 
+## 12.20.26 — SA–Africa and Hawaii–West US land bridges, sea-zone hover listing
+
+Stamp `V2.81.57-unified.100`. Schema stays 12. Three map and hover corrections from Rob.
+
+The Brazil–French West Africa land bridge now crosses only South Brazil Sea Zone and West Africa Sea Zone. North Brazil Sea Zone is no longer on that crossing, so a warship there does not close the bridge and Collect Income does not count it. The yellow dotted line leaves Brazil on the South Brazil coast, runs through South Brazil Sea Zone, then West Africa Sea Zone, and meets French West Africa.
+
+The Hawaiian Islands–West US extra Pacific bridge still crosses only Hawaii Sea Zone and West US Sea Zone. The yellow dotted line meets West US higher on the west coast, away from Mexico and Mexico Sea Zone. Mexico and Mexico Sea Zone stay off that bridge.
+
+Hovering a sea zone lists every active land bridge whose sea-zone list contains that zone, as `Land Bridge: <land> ↔ <land>`. North Brazil Sea Zone does not list Brazil–French West Africa. Mexico Sea Zone does not list Hawaiian Islands–West US. The same helper feeds Classic, Battle Sphere, Pacific, local play, and multiplayer. Names are drawn as text.
+
+Reports 1583905996831588484, 1583906116415529232, 1584033821878394991 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-100-land-bridges.mjs`.
+
 ## 12.20.26 — Battle Sphere tech rules, carried dice, one roll per turn, Game Rules listing
 
 Stamp `V2.81.57-unified.99`. Schema stays 12. Five Battle Sphere and research-rule corrections.

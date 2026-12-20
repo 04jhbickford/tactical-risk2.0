@@ -5,6 +5,14 @@ import { isMobileShell, readableFactionTextColor, isPhoneCapitalInspectOnlyLand 
 import { GAME_PHASES } from '../state/gameState.js';
 import { presentTerritoryUnits } from '../state/radioDeception.js';
 import { isPhaseGuideChromeTarget } from './phaseGuide.js';
+import { seaZoneLandBridgeHoverLines } from '../map/landBridges.js';
+
+function escapeTooltipText(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
 
 // Phone tooltip sits under #hud (70) so the full-screen menu sheet covers it.
 // Desktop / tablet keep the unscoped z-index: 100.
@@ -448,6 +456,7 @@ export class TerritoryTooltip {
         html += `<div class="tt-stats"><span class="tt-ipc">💰 ${ipc} IPC</span></div>`;
       } else {
         html += `<div class="tt-type">🌊 Sea Zone</div>`;
+        html += this._landBridgeHoverHtml(t);
       }
       this.el.innerHTML = html;
       this.el.classList.remove('hidden');
@@ -516,6 +525,7 @@ export class TerritoryTooltip {
       html += `</div>`;
     } else {
       html += `<div class="tt-type">🌊 Sea Zone</div>`;
+      html += this._landBridgeHoverHtml(t);
     }
 
     // Units section - grouped by owner. Fog and illusions use the same view as the map.
@@ -801,6 +811,13 @@ export class TerritoryTooltip {
 
     this.el.style.left = `${pos.left}px`;
     this.el.style.top = `${pos.top}px`;
+  }
+
+  _landBridgeHoverHtml(territory) {
+    if (!territory?.isWater) return '';
+    const lines = seaZoneLandBridgeHoverLines(this.gameState, territory.name);
+    if (!lines.length) return '';
+    return lines.map((line) => `<div class="tt-land-bridge">${escapeTooltipText(line)}</div>`).join('');
   }
 
   hide() {
