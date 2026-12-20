@@ -16,6 +16,7 @@ import {
   applyCasualtySelection,
   sideCanFirstStrike,
   sideHasDestroyer,
+  combatSessionLocked,
   countAirHits,
   unitsForGeneralCombat,
   unitsSubsMayRoll,
@@ -469,8 +470,13 @@ export class CombatUI {
       return { shown: false, skipped };
     }
 
-    this.currentTerritory = this.gameState.combatQueue[0];
     const savedSession = this.gameState.activeCombatSession || null;
+    if (combatSessionLocked(savedSession) && savedSession.territory
+      && (this.gameState.combatQueue || []).includes(savedSession.territory)
+      && this.gameState.combatQueue[0] !== savedSession.territory) {
+      this.gameState.moveCombatToFront?.(savedSession.territory);
+    }
+    this.currentTerritory = this.gameState.combatQueue[0];
     this._initCombatState();
     if (savedSession?.territory === this.currentTerritory) {
       this._applySavedCombatSession(savedSession);
@@ -500,7 +506,11 @@ export class CombatUI {
   }
 
   hide() {
-    this.gameState?.setActiveCombatSession?.(null);
+    const session = this.gameState?.activeCombatSession;
+    const stillQueued = session?.territory && (this.gameState?.combatQueue || []).includes(session.territory);
+    if (!combatSessionLocked(session) || !stillQueued) {
+      this.gameState?.setActiveCombatSession?.(null);
+    }
     flushDiceBuffer(this.gameState);
     this.el.classList.add('hidden');
     this._syncCombatChromeFlag();
@@ -690,6 +700,12 @@ export class CombatUI {
       submarineFirstStrikeFired: !!state.submarineFirstStrikeFired,
       attackerSubmergedSubs: state.attackerSubmergedSubs || 0,
       defenderSubmergedSubs: state.defenderSubmergedSubs || 0,
+      attackerSubHits: state.attackerSubHits || 0,
+      defenderSubHits: state.defenderSubHits || 0,
+      attackerAirHits: state.attackerAirHits || 0,
+      defenderAirHits: state.defenderAirHits || 0,
+      attackerHasDestroyer: !!state.attackerHasDestroyer,
+      defenderHasDestroyer: !!state.defenderHasDestroyer,
     });
   }
 
@@ -714,6 +730,12 @@ export class CombatUI {
     if (saved.submarineFirstStrikeFired) this.combatState.submarineFirstStrikeFired = true;
     if (saved.attackerSubmergedSubs) this.combatState.attackerSubmergedSubs = saved.attackerSubmergedSubs;
     if (saved.defenderSubmergedSubs) this.combatState.defenderSubmergedSubs = saved.defenderSubmergedSubs;
+    if (saved.attackerSubHits) this.combatState.attackerSubHits = Number(saved.attackerSubHits) || 0;
+    if (saved.defenderSubHits) this.combatState.defenderSubHits = Number(saved.defenderSubHits) || 0;
+    if (saved.attackerAirHits) this.combatState.attackerAirHits = Number(saved.attackerAirHits) || 0;
+    if (saved.defenderAirHits) this.combatState.defenderAirHits = Number(saved.defenderAirHits) || 0;
+    if (saved.attackerHasDestroyer) this.combatState.attackerHasDestroyer = true;
+    if (saved.defenderHasDestroyer) this.combatState.defenderHasDestroyer = true;
   }
 
   // Subs facing only aircraft leave the fight and stay in the zone.
@@ -1477,6 +1499,7 @@ export class CombatUI {
       return { attackHits: 0, defenseHits: 0 };
     }
     this.combatState.phase = 'rolling';
+    this._persistCombatSession();
     this._render();
 
     // Animate dice for 0.5 seconds (faster animation)
@@ -1499,6 +1522,7 @@ export class CombatUI {
           this.combatState.pendingAttackerCasualties = result.defenseHits;
           this.combatState.phase = 'selectCasualties';
           this._autoSelectCasualties();
+          this._persistCombatSession();
           this._render();
           resolve(result);
         }
@@ -1571,23 +1595,23 @@ export class CombatUI {
 
   _assignableCasualtyHits(units, pendingHits, profile) {
     const pending = Math.max(0, pendingHits || 0);
+    if (pending <= 0) return 0;
     const max = this._getMaxAbsorbableCasualties(units);
-    const subHits = Math.min(Math.max(0, profile?.subHits || 0), pending);
-    const seaMax = this._getMaxAbsorbableCasualties((units || []).filter((unit) => {
-      const def = this.unitDefs?.[unit.type];
-      return def && def.isSea && !def.isAir;
-    }));
-    const subPlaced = Math.min(subHits, seaMax);
-    const rest = pending - subHits;
-    let restPlaced = Math.min(rest, Math.max(0, max - subPlaced));
-    if (profile && profile.canAirHitSubs === false && profile.airHits > 0) {
-      const nonSubMax = this._getMaxAbsorbableCasualties((units || []).filter((unit) => unit.type !== 'submarine'));
-      const airHits = Math.min(Math.max(0, profile.airHits), rest);
-      const nonAir = rest - airHits;
-      const subRoom = Math.max(0, max - nonSubMax);
-      restPlaced = Math.min(rest, nonSubMax + Math.min(subRoom, nonAir));
-    }
-    return Math.min(pending, subPlaced + restPlaced);
+    if (max <= 0) return 0;
+    // Count the hits a legal assignment can actually place. Sub hits take
+    // sea hulls first, then air hits that cannot touch a sub spend only
+    // non-sub HP. Adding those pools separately counted the same destroyer twice.
+    const picked = this._selectCasualtiesWithSubHits(
+      units,
+      pending,
+      profile?.subHits || 0,
+      {
+        canAirHitSubs: profile?.canAirHitSubs,
+        airHits: profile?.airHits,
+        preferBattleshipDamage: false,
+      },
+    );
+    return Math.min(pending, max, this._getTotalSelectedCasualties(picked));
   }
 
   _effectiveCasualtyCount(casualtySide) {
@@ -1609,8 +1633,11 @@ export class CombatUI {
     const profile = this._airVsSubProfile(casualtySide);
     const pending = this._pendingCasualties(casualtySide);
     if (profile.canAirHitSubs || !(profile.airHits > 0) || pending <= 0) return false;
+    const units = this._unitsTakingCasualties(casualtySide);
+    const hasSub = (units || []).some((unit) => unit?.type === 'submarine' && (Number(unit.quantity) || 0) > 0);
+    if (!hasSub) return false;
     const nonSubMax = this._getMaxAbsorbableCasualties(
-      this._unitsTakingCasualties(casualtySide).filter((u) => u.type !== 'submarine'),
+      units.filter((u) => u.type !== 'submarine'),
     );
     return profile.airHits > nonSubMax;
   }
@@ -4578,6 +4605,7 @@ export class CombatUI {
       btn.addEventListener('click', () => {
         const territory = btn.dataset.territory;
         if (!territory || btn.disabled || territory === this.currentTerritory) return;
+        if (combatSessionLocked(this.gameState.activeCombatSession)) return;
         const picked = this.gameState.moveCombatToFront?.(territory);
         if (picked?.success) this.showNextCombat();
       });

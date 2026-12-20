@@ -2,6 +2,20 @@
 
 ---
 
+## 12.19.26 — Combat overkill lock, active-combat switch, fighter sea-zone and carrier loading
+
+Stamp `V2.81.57-unified.98`. Schema stays 12. Three playtest bugs.
+
+Combat overkill: 2 fighters and 1 submarine scoring 3 hits against 1 destroyer now require 1 casualty, with 2 overkill. Confirm Casualties enables once that destroyer is assigned, and the battle advances. The same cap applies to the attacker and the defender, with or without submarines, destroyers, and 2-hit battleships. Assignable hits are the hits a legal casualty pick can actually place. Sub hits take sea hulls first. Air hits that cannot touch a submarine spend only non-submarine HP. Those pools are no longer added as if they could spend the same hull twice. The "Aircraft can't hit subs without a destroyer" line shows only when that side still has a submarine.
+
+Active combat: after the first roll, or once AA, bombardment, first strike, or a later round is underway, the battle list cannot open a different fight. Returning from minimize, or a reload, restores the same round and casualty step. A battle that is still waiting on its first roll can still be reordered.
+
+Fighters: America and every other nation, with or without Advanced Naval Range and Expanded Carriers, can fly fighters into a legal sea zone in Combat Move and Non-Combat Move and load them onto a friendly carrier up to that carrier's capacity (2, or 3 with Expanded Carriers). Non-Combat dests list a sea zone only when the selected fighters can land there, wait for a carrier bought this turn, or board in that same zone. A fighter already in the carrier's sea zone can board there in Non-Combat Move. Grouped carriers count every hull. `hasTech` treats a missing tech list as no tech instead of throwing. Nothing new is written on the synced game doc. `activeCombatSession` already existed; this build stores the hit pools on that same object so a reload keeps the casualty rules.
+
+Reports 1583900265881542718, 1583900389768700028, 1583900644685774899 (robfox007); 1583999284326699009, 1584018794047873025 (crusader_bastion). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-98-combat-and-fighters.mjs`.
+
 ## 12.17.26 — Log files each capital under the player who placed it
 
 Stamp `V2.81.57-unified.97`. Schema stays 12. In the Log tab, a capital is listed under the turn of the seat who placed it. Robert's Panama stays on Robert's Turn 1. Medium Bot's East Canada stays on Medium Bot's Turn 1. A second AI who places in the same stretch, Japan at Novosibirsk, is listed too. Human and AI lines both read `🏛️ Capital: <territory>`. A move stays under the seat who moved after that turn passes. A reload, and another view of the same saved lines, keep that grouping. A seat whose capital is already on the game but missing from this device's log is shown from that saved capital, under that seat. An old log line is not moved. A player name with HTML characters is drawn as text.

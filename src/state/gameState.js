@@ -124,6 +124,7 @@ import { captureIfAttackerHolds, finalizeAttackerHoldsOnBoard } from './combatFi
 import {
   canPlaceAirOnCarrierInSeaZone,
   carrierCapacity,
+  carrierOpenSlots,
   countCarrierAir,
   individualizeCarrier,
   isLandingCarrier,
@@ -187,6 +188,7 @@ import {
   airMayUseLandingOption,
   airVersusSubStalemate,
   battleHasNoLegalHit,
+  combatSessionLocked,
   countAirHits,
   countSubHits,
   sideCanFirstStrike,
@@ -897,7 +899,9 @@ export class GameState {
     const airPool = Array.isArray(grouped.aircraft) ? grouped.aircraft : [];
     const cargoPool = Array.isArray(grouped.cargo) ? grouped.cargo : [];
     const lastHull = grouped.quantity <= 0;
-    const takeAir = shipType === 'carrier' ? airPool.splice(0, lastHull ? airPool.length : 2) : [];
+    const takeAir = shipType === 'carrier'
+      ? airPool.splice(0, lastHull ? airPool.length : carrierCapacity(this._unitDefs || this.unitDefs || {}, this, playerId))
+      : [];
     const takesCargo = shipType === 'transport'
       || (shipType === 'cruiser' && isCargoHull({ type: 'cruiser', owner: playerId }, this));
     const cargoRoom = cargoLimitsForHull(this, { type: shipType, owner: playerId }).maxUnits;
@@ -1731,7 +1735,7 @@ export class GameState {
         let capacity = 0;
         for (const carrier of carriers) {
           const aircraft = carrier.aircraft || [];
-          capacity += Math.max(0, carrierCapacity(unitDefs, this, carrier.owner) - aircraft.length);
+          capacity += carrierOpenSlots(carrier, unitDefs, this);
         }
         if (capacity > 0 && carrierDef.canCarry?.includes(unitType)) {
           validLandings.push({ territory: territory, distance: 0, isCarrier: true });
@@ -1758,7 +1762,7 @@ export class GameState {
           let capacity = 0;
           for (const carrier of carriers) {
             const aircraft = carrier.aircraft || [];
-            capacity += Math.max(0, carrierCapacity(unitDefs, this, carrier.owner) - aircraft.length);
+            capacity += carrierOpenSlots(carrier, unitDefs, this);
           }
           if (capacity > 0 && carrierDef.canCarry?.includes(unitType)) {
             validLandings.push({ territory: destName, distance: info.distance, isCarrier: true });
@@ -1813,7 +1817,7 @@ export class GameState {
       const carrierDef = unitDefs.carrier;
       if (carrierDef?.canCarry?.includes(unitType) && carriersHere.some((carrier) => {
         const aboard = carrier.aircraft || [];
-        return aboard.length < carrierCapacity(unitDefs, this, carrier.owner);
+        return carrierOpenSlots(carrier, unitDefs, this) > 0;
       })) {
         return { canLand: true, remainingMovement };
       }
@@ -4476,9 +4480,7 @@ export class GameState {
           // Calculate total capacity available
           let availableCapacity = 0;
           for (const carrier of carriers) {
-            const currentAircraft = carrier.aircraft || [];
-            const capacity = carrierCapacity(unitDefs, this, carrier.owner);
-            availableCapacity += Math.max(0, capacity - currentAircraft.length);
+            availableCapacity += carrierOpenSlots(carrier, unitDefs, this);
           }
           if (availableCapacity >= airUnit.quantity) {
             if (!deferCarrierLanding) landingOnCarrier = true;
@@ -4828,8 +4830,7 @@ export class GameState {
         for (const carrier of individualCarriers) {
           if (remaining <= 0) break;
           carrier.aircraft = carrier.aircraft || [];
-          const capacity = carrierCapacity(unitDefs, this, carrier.owner);
-          const available = capacity - carrier.aircraft.length;
+          const available = carrierOpenSlots(carrier, unitDefs, this);
           const toLoad = Math.min(remaining, available);
 
           for (let i = 0; i < toLoad; i++) {
@@ -4844,8 +4845,7 @@ export class GameState {
           if (!newCarrier) break;
 
           newCarrier.aircraft = newCarrier.aircraft || [];
-          const capacity = carrierCapacity(unitDefs, this, newCarrier.owner || player.id);
-          const available = capacity - newCarrier.aircraft.length;
+          const available = carrierOpenSlots(newCarrier, unitDefs, this);
           const toLoad = Math.min(remaining, available);
 
           for (let i = 0; i < toLoad; i++) {
@@ -6354,6 +6354,10 @@ export class GameState {
     if (idx < 0) return { success: false, reason: 'not queued' };
     const blockingSea = this.amphibiousSeaStillQueued(territory);
     if (blockingSea) return { success: false, reason: `after ${blockingSea}` };
+    const locked = this.activeCombatSession;
+    if (locked && combatSessionLocked(locked) && locked.territory && locked.territory !== territory) {
+      return { success: false, reason: 'battle in progress' };
+    }
     if (idx > 0) {
       queue.splice(idx, 1);
       queue.unshift(territory);
@@ -8636,7 +8640,8 @@ export class GameState {
 
   // Check if player has a tech
   hasTech(playerId, techId) {
-    return this.playerTechs[playerId]?.unlockedTechs.includes(techId) || false;
+    const list = this.playerTechs?.[playerId]?.unlockedTechs;
+    return Array.isArray(list) && list.includes(techId);
   }
 
   _techIsResearchable(techId) {
@@ -9325,7 +9330,7 @@ export class GameState {
 
     // Check capacity
     const currentAircraft = carrier.aircraft || [];
-    if (currentAircraft.length >= carrierCapacity(unitDefs, this, carrier.owner)) {
+    if (carrierOpenSlots(carrier, unitDefs, this) <= 0) {
       return { success: false, error: 'Carrier is full' };
     }
 
@@ -10419,6 +10424,12 @@ export class GameState {
         submarineFirstStrikeFired: !!session.submarineFirstStrikeFired,
         attackerSubmergedSubs: Number(session.attackerSubmergedSubs) || 0,
         defenderSubmergedSubs: Number(session.defenderSubmergedSubs) || 0,
+        attackerSubHits: Number(session.attackerSubHits) || 0,
+        defenderSubHits: Number(session.defenderSubHits) || 0,
+        attackerAirHits: Number(session.attackerAirHits) || 0,
+        defenderAirHits: Number(session.defenderAirHits) || 0,
+        attackerHasDestroyer: !!session.attackerHasDestroyer,
+        defenderHasDestroyer: !!session.defenderHasDestroyer,
       };
       if (session.selectedAttackerCasualties) {
         copy.selectedAttackerCasualties = { ...session.selectedAttackerCasualties };
