@@ -3,6 +3,7 @@
 import { TECHNOLOGIES, shouldShowTechResearch } from '../state/gameState.js';
 import { promptCityState } from './cityStatePrompt.js';
 import { battleSphereEnabled, battleSphereGroupRows } from '../state/battleSphere.js';
+import { groupsWithCarriedTechTokens } from '../state/techDiceTokens.js';
 import { researchableTechIds, resolveTechInfo } from '../state/radioDeception.js';
 import { setShellFlag } from './mobileShell.js';
 import { syncBottomSurfaces } from './bottomSurface.js';
@@ -154,11 +155,19 @@ export class TechUI {
       `;
     } else {
       if (battleSphereEnabled(this.gameState?.gameOptions)) {
+        if (!this.techGroupId) {
+          const held = groupsWithCarriedTechTokens(this.gameState.playerTechs?.[player.id]);
+          if (held.length === 1) this.techGroupId = held[0];
+        }
         const rows = battleSphereGroupRows(this.gameState.getAvailableTechs?.(player.id, null) || []);
+        const keep = this.gameState?.gameOptions?.techAcquisition === 'keep';
         html += `<div class="pp-tech-groups" role="group" aria-label="Technology group">${rows.map((group) => {
           const on = this.techGroupId === group.id;
+          const carried = keep ? (this.gameState.techTokensFor?.(player.id, group.id) || 0) : 0;
           const reason = group.selectable ? '' : ` · ${group.reason}`;
-          return `<button type="button" class="pp-action-btn ${on ? 'primary' : 'secondary'}" data-action="tech-group" data-group="${escapeTechText(group.id)}" aria-pressed="${on ? 'true' : 'false'}" ${group.selectable ? '' : 'disabled'}>${escapeTechText(group.label)}${escapeTechText(reason)}</button>`;
+          const badge = carried > 0 ? ` ${carried}` : '';
+          const carriedClass = carried > 0 ? ' has-carried' : '';
+          return `<button type="button" class="pp-action-btn ${on ? 'primary' : 'secondary'}${carriedClass}" data-action="tech-group" data-group="${escapeTechText(group.id)}" data-carried="${carried}" aria-pressed="${on ? 'true' : 'false'}" ${group.selectable ? '' : 'disabled'}>${escapeTechText(group.label)}${escapeTechText(badge)}${escapeTechText(reason)}</button>`;
         }).join('')}</div>`;
       }
       // Show dice selection
@@ -202,7 +211,11 @@ export class TechUI {
         <button class="tech-btn done" data-action="done">Continue</button>
       `;
     } else {
-      if (this.diceCount > 0) {
+      const carried = this.gameState?.gameOptions?.techAcquisition === 'keep'
+        ? (this.gameState.techTokensFor?.(player.id, this.techGroupId || null) || 0)
+        : 0;
+      const rolled = !!this.gameState?.hasRolledTechThisTurn?.(player.id);
+      if (!rolled && (this.diceCount > 0 || carried > 0)) {
         html += `
           <button class="tech-btn roll" data-action="roll" ${groupBlocked ? 'disabled' : ''}>Roll Research Dice</button>
         `;
@@ -287,13 +300,19 @@ export class TechUI {
   }
 
   async _rollDice() {
-    if (this.diceCount <= 0) return;
+    const carried = this.gameState?.gameOptions?.techAcquisition === 'keep'
+      ? (this.gameState.techTokensFor?.(this.gameState.currentPlayer?.id, this.techGroupId || null) || 0)
+      : 0;
+    if (this.diceCount <= 0 && carried <= 0) return;
     if (battleSphereEnabled(this.gameState?.gameOptions) && !this.techGroupId) return;
+    if (this.gameState.hasRolledTechThisTurn?.(this.gameState.currentPlayer?.id)) return;
 
     const player = this.gameState.currentPlayer;
 
     // Purchase the dice first
-    this.gameState.purchaseTechDice(player.id, this.diceCount);
+    if (this.diceCount > 0) {
+      this.gameState.purchaseTechDice(player.id, this.diceCount, { groupId: this.techGroupId || null });
+    }
 
     // Show rolling animation for 1 second
     this._showRollingAnimation();
@@ -434,13 +453,16 @@ export class TechUI {
     const player = this.gameState.currentPlayer;
     if (!player) return;
 
+    if (this.gameState.hasRolledTechThisTurn?.(player.id)) return;
     const buying = Math.max(0, Number(diceCount) || 0);
-    const carried = Number(this.gameState.playerTechs?.[player.id]?.techTokens) || 0;
+    const groupId = options.groupId || null;
+    const carried = this.gameState.techTokensFor?.(player.id, groupId)
+      ?? (Number(this.gameState.playerTechs?.[player.id]?.techTokens) || 0);
     if (buying <= 0 && carried <= 0) return;
 
     // Purchase the new dice first. Carried tokens (keep-until-success) roll with them.
-    if (buying > 0) this.gameState.purchaseTechDice(player.id, buying);
-    const total = Number(this.gameState.playerTechs?.[player.id]?.techTokens) || buying;
+    if (buying > 0) this.gameState.purchaseTechDice(player.id, buying, { groupId });
+    const total = this.gameState.techTokensFor?.(player.id, groupId) || buying;
 
     // Create centered dice result overlay
     this._showCenteredDiceResult(total, null, true); // Show rolling state

@@ -125,6 +125,9 @@ check('SCHEMA_VERSION stays 11', SCHEMA_VERSION >= 11);
 
   gs.playerTechs.p1 = { techTokens: 2, unlockedTechs: [] };
   gs.gameOptions = { ...gs.gameOptions, multipleTech: true };
+  gs.round = (Number(gs.round) || 1) + 1;
+  gs.techRolledRound = {};
+  gs._techRolledRound = {};
   i = 0;
   const on = gs.rollTechDice('p1');
   check('O6 roll on returns 2 picks', on.picks === 2 && on.rolls.length === 2);

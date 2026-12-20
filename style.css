@@ -4672,6 +4672,20 @@ button.game-log-row:disabled {
   box-shadow: inset 0 0 0 1px rgba(255, 215, 0, 0.7);
 }
 
+.pp-tech-groups .pp-action-btn.has-carried {
+  background: #3b82f6;
+  border-color: #3b82f6;
+  color: #fff;
+}
+
+.phone-peek-row .pp-tech-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 0 0 6px;
+  width: 100%;
+}
+
 .pp-tech-result {
   margin: 0 0 10px;
   font-size: 14px;
