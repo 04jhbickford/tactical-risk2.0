@@ -1,4 +1,4 @@
-// V2.81.57-unified.104 — right-pane Log keeps every phase across save, sync, and reload.
+// V2.81.57-unified.105 — right-pane Log keeps every phase across save, sync, and reload.
 // Run: node tools/test-unified-104-log-phases.mjs
 
 import { readFileSync } from 'node:fs';
@@ -46,7 +46,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(
 const { ActionLog, buildLogDisclosure, lossSectionsForLog, panelLogView } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')).href);
 const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')).href);
 
-const STAMP = 'V2.81.57-unified.104';
+const STAMP = 'V2.81.57-unified.105';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -174,16 +174,16 @@ function observerTree(saved) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.104', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.105', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins .104', [
-    'name="tr-game-version" content="V2.81.57-unified.104"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.104'",
-    "var LOCKED = 'V2.81.57-unified.104'",
-    'style.css?v=V2.81.57-unified.104',
-    'src/main.js?v=V2.81.57-unified.104',
+    'name="tr-game-version" content="V2.81.57-unified.105"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.105'",
+    "var LOCKED = 'V2.81.57-unified.105'",
+    'style.css?v=V2.81.57-unified.105',
+    'src/main.js?v=V2.81.57-unified.105',
   ].every((pin) => html.includes(pin)));
-  check('no .103 pin remains', !html.includes('unified.103'));
+  check('no .104 pin remains', !html.includes('unified.103'));
 }
 
 console.log('=== human turn survives save and an empty observer log ===');
@@ -319,4 +319,4 @@ if (failures) {
   console.error(`\n${failures} failed`);
   process.exit(1);
 }
-console.log('\nAll unified.104 log phase checks passed');
+console.log('\nAll unified.105 log phase checks passed');

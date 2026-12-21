@@ -25,8 +25,10 @@ import {
 } from '../multiplayer/leaderboardStore.js';
 import { AI_LEVELS, normalizeAiDifficulty } from '../ai/difficulty.js';
 import {
+  lobbySpecializationValue,
   normalizeAiSpecialization,
-  specializationChoices,
+  resolveAiSpecialization,
+  specializationSelectChoices,
 } from '../ai/specialization.js';
 export { GAME_VERSION };
 
@@ -81,6 +83,7 @@ export class Lobby {
     this.onStart = onStart;
     this.onPlayOnline = onPlayOnline;
     this.onRulesToggle = null;
+    this.onInGameAiToggle = null;
     this.mode = 'main'; // 'main', 'local-setup', 'my-games'
     this.selectedPlayers = [];
     this.playerNames = {};
@@ -126,6 +129,10 @@ export class Lobby {
 
   setOnRulesToggle(callback) {
     this.onRulesToggle = callback;
+  }
+
+  setOnInGameAiToggle(callback) {
+    this.onInGameAiToggle = callback;
   }
 
   setSetup(setup) {
@@ -246,6 +253,16 @@ export class Lobby {
               <span class="lobby-phone-card-kicker">Multiplayer</span>
               <span class="lobby-phone-card-title">Play Online</span>
               <span class="lobby-phone-card-desc">Create or join a game</span>
+            </span>
+          </button>
+          <button class="lobby-phone-card" data-action="in-game-ai">
+            <span class="lobby-phone-card-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a2 2 0 0 1 2 2v1h3a3 3 0 0 1 3 3v3h1a2 2 0 1 1 0 4h-1v3a3 3 0 0 1-3 3h-3v1a2 2 0 1 1-4 0v-1H7a3 3 0 0 1-3-3v-3H3a2 2 0 1 1 0-4h1V8a3 3 0 0 1 3-3h3V4a2 2 0 0 1 2-2zm-3 8a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>
+            </span>
+            <span class="lobby-phone-card-copy">
+              <span class="lobby-phone-card-kicker">Reference</span>
+              <span class="lobby-phone-card-title">In-Game AI</span>
+              <span class="lobby-phone-card-desc">Difficulty and specialization</span>
             </span>
           </button>
           <button class="lobby-phone-card lobby-phone-card-howto" data-action="how-to-play">
@@ -434,8 +451,8 @@ export class Lobby {
   }
 
   _specSelect(factionId) {
-    const current = normalizeAiSpecialization(this.playerSpec?.[factionId], this.gameOptions);
-    const choices = specializationChoices(this.gameOptions);
+    const current = lobbySpecializationValue(this.playerSpec?.[factionId], this.gameOptions);
+    const choices = specializationSelectChoices(this.gameOptions);
     const row = choices.find((item) => item.id === current) || choices[0];
     return `
       <div class="lobby-phone-spec">
@@ -482,6 +499,17 @@ export class Lobby {
               <p class="menu-card-kicker">Multiplayer</p>
               <h3>Play Online</h3>
               <p>Create or join a game</p>
+            </div>
+          </button>
+
+          <button class="lobby-menu-card" data-action="in-game-ai">
+            <div class="menu-card-icon">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a2 2 0 0 1 2 2v1h3a3 3 0 0 1 3 3v3h1a2 2 0 1 1 0 4h-1v3a3 3 0 0 1-3 3h-3v1a2 2 0 1 1-4 0v-1H7a3 3 0 0 1-3-3v-3H3a2 2 0 1 1 0-4h1V8a3 3 0 0 1 3-3h3V4a2 2 0 0 1 2-2zm-3 8a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg>
+            </div>
+            <div class="menu-card-content">
+              <p class="menu-card-kicker">Reference</p>
+              <h3>In-Game AI</h3>
+              <p>Difficulty and specialization</p>
             </div>
           </button>
 
@@ -709,6 +737,10 @@ export class Lobby {
       if (this.onRulesToggle) this.onRulesToggle();
     });
 
+    this.el.querySelector('[data-action="in-game-ai"]')?.addEventListener('click', () => {
+      if (this.onInGameAiToggle) this.onInGameAiToggle();
+    });
+
     this.el.querySelector('[data-action="leaderboards"]')?.addEventListener('click', () => {
       this._openLeaderboards();
     });
@@ -882,7 +914,7 @@ export class Lobby {
       select.addEventListener('change', (e) => {
         const id = e.target.dataset.player;
         if (e.target.classList.contains('spec-select')) {
-          this.playerSpec[id] = normalizeAiSpecialization(e.target.value, this.gameOptions);
+          this.playerSpec[id] = lobbySpecializationValue(e.target.value, this.gameOptions);
           lockCard();
           return;
         }
@@ -1005,7 +1037,7 @@ export class Lobby {
         lightColor: customColor?.lightColor || factionDef.lightColor,
         isAI,
         aiDifficulty: isAI ? normalizeAiDifficulty(occupant) : null,
-        aiSpecialization: isAI ? normalizeAiSpecialization(this.playerSpec?.[id], this.gameOptions) : null,
+        aiSpecialization: isAI ? resolveAiSpecialization(this.playerSpec?.[id], this.gameOptions) : null,
         teamId: teamId,
       };
     });

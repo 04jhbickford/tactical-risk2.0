@@ -42,12 +42,19 @@ import {
   pickTransportSail,
   planIslandNavyPurchases,
 } from './islandNavy.js';
+import {
+  capitalApproachThreats,
+  capitalIsLost,
+  pickStrafeTarget,
+  strafeIsLegal,
+} from './coreStrategies.js';
 
 export class AIController {
   constructor() {
     this.gameState = null;
     this.aiPlayers = {}; // playerId -> AIPlayer instance
     this.isProcessing = false;
+    this._strafeBattle = null;
     this.onAction = null; // Callback when AI takes action
     this.unitDefs = null;
     this.skipMode = false; // Fast-forward AI moves
@@ -813,7 +820,7 @@ export class AIController {
       }
     }
 
-    // Bombadere still wants one bomber when the island navy skipped the
+    // Bombardier still wants one bomber when the island navy skipped the
     // land list. A threatened capital keeps the defensive buy.
     if (airOn && knobs.raidFactories && !strategy.threatenedCapital && !purchased.includes('bomber')) {
       const bomber = this.unitDefs?.bomber;
@@ -857,7 +864,11 @@ export class AIController {
     const level = normalizeAiDifficulty(difficulty);
     const priorities = [];
 
-    if (strategy.threatenedCapital && strategy.capitalDefenseNeeded > 0) {
+    if (strategy.capitalLost) {
+      priorities.push({ unitType: 'armour', maxCount: 4 });
+      priorities.push({ unitType: 'infantry', maxCount: 4 });
+      priorities.push({ unitType: 'fighter', maxCount: 1 });
+    } else if (strategy.threatenedCapital && strategy.capitalDefenseNeeded > 0) {
       // Capital is threatened - buy defenders
       priorities.push({ unitType: 'infantry', maxCount: 6 }); // Cheap, good defense
       priorities.push({ unitType: 'artillery', maxCount: 2 }); // Support
@@ -950,7 +961,7 @@ export class AIController {
     await this._delay(this._getActionDelay());
 
     // Get strategic analysis. The seat's stored level is the only input.
-    // Specialization adds a priority nudge and, for Bombadere, factory raids.
+    // Specialization adds a priority nudge and, for Bombardier, factory raids.
     const level = this._seatLevel(player, aiPlayer);
     const knobs = this._seatKnobs(player);
     const strategy = this._analyzeStrategicSituation(player.id, level);
@@ -959,6 +970,15 @@ export class AIController {
     await this._raidFactories(player);
     await this._projectIslandNavy(player, 'combat');
 
+    const myCapital = this.gameState.playerState[player.id]?.capitalTerritory;
+    this._strafeBattle = null;
+    let attacksMade = 0;
+    if (strategy.capitalLost && myCapital) {
+      attacksMade += await this._recaptureCapital(player, myCapital);
+    } else {
+      attacksMade += await this._maybeStrafeCapital(player, strategy, myCapital);
+    }
+
     // Adjacent land attacks only. Hardest does not search past this list.
     const attackTargets = this._evaluateAttackTargets(player.id, level, strategy, denial);
 
@@ -966,14 +986,14 @@ export class AIController {
     attackTargets.sort((a, b) => b.priority - a.priority);
 
     // Execute attacks starting with highest priority
-    let attacksMade = 0;
     let parkedDenial = false;
-    const maxAttacks = knobs.attackCap;
-    const myCapital = this.gameState.playerState[player.id]?.capitalTerritory;
+    const maxAttacks = strategy.capitalLost ? Math.max(knobs.attackCap, 8) : knobs.attackCap;
 
     for (const target of attackTargets) {
       if (attacksMade >= maxAttacks) break;
       if (target.priority <= 0) continue;
+      if (strategy.capitalLost && attacksMade > 0 && target.territory !== myCapital) continue;
+      if (this._strafeBattle && target.source === myCapital) continue;
       if (parkedDenial && denial && denial.lands.includes(target.territory) && target.territory !== denial.territory) {
         continue;
       }
@@ -1062,7 +1082,9 @@ export class AIController {
       myCapitals: 0,
       enemyCapitals: [],
       threatenedCapital: false,
+      capitalLost: false,
       capitalDefenseNeeded: 0,
+      strafeTarget: null,
       nearVictory: false,
       enemyNearVictory: null,
     };
@@ -1103,19 +1125,32 @@ export class AIController {
       }
     }
 
-    // Check if our capital is threatened
+    // Check if our capital is threatened. A large force one or two land
+    // steps away also counts, on every difficulty.
     const myCapital = this.gameState.playerState[playerId]?.capitalTerritory;
     if (myCapital) {
+      strategy.capitalLost = capitalIsLost(this.gameState, playerId, myCapital);
       const threats = this._getThreatsToTerritory(myCapital, playerId);
-      strategy.threatenedCapital = threats.totalPower > 0;
+      const approach = capitalApproachThreats(
+        this.gameState,
+        playerId,
+        myCapital,
+        (units, attack) => this._calculatePower(units, attack),
+      );
+      strategy.threatenedCapital = !strategy.capitalLost
+        && (threats.totalPower > 0 || approach.largeNearby);
       strategy.adjacentThreat = threats.totalPower;
+      strategy.strafeTarget = strategy.capitalLost ? null : pickStrafeTarget(approach);
 
       // Match the force next door. Harder uses 1x. Easier and Medium
       // keep a 1.5x cushion. Neither is a fixed pile of units.
       const myDefenders = this._getTerritoryDefenders(myCapital, playerId);
       const myDefense = this._calculatePower(myDefenders, false);
       const multiplier = difficultyKnobs(difficulty).capitalThreatMultiplier;
-      strategy.capitalDefenseNeeded = Math.max(0, threats.totalPower * multiplier - myDefense);
+      const pressure = Math.max(threats.totalPower, approach.largePower);
+      strategy.capitalDefenseNeeded = strategy.capitalLost
+        ? 0
+        : Math.max(0, pressure * multiplier - myDefense);
     }
 
     return strategy;
@@ -1157,8 +1192,14 @@ export class AIController {
 
         // Check if this is an enemy capital
         const isEnemyCapital = strategy.enemyCapitals.some(c => c.territory === targetName);
+        const recapture = strategy.capitalLost && targetName === myCapital;
 
         // Priority bonuses
+        if (recapture) {
+          priority += 200;
+        } else if (strategy.capitalLost) {
+          priority -= 80;
+        }
         if (isEnemyCapital) {
           priority += 50; // High priority to capture capitals
 
@@ -1188,7 +1229,11 @@ export class AIController {
         }
 
         if (finish && finish.gap === targetName) priority += 40;
+        if (!finish && this._continentProgressBonus(playerId, targetName)) priority += 18;
         if (denial && !denial.ownedByUs && denial.territory === targetName) priority += 35;
+        if (strategy.strafeTarget && targetName === strategy.strafeTarget.territory && territory.name === myCapital) {
+          priority += 60;
+        }
 
         // Easier is less aggressive and a bit random. Medium takes the
         // best even fight with no jitter. Harder and Hardest do not roll.
@@ -1309,6 +1354,15 @@ export class AIController {
       while (safety-- > 0) {
         result = this.gameState.resolveCombat(combat, this.unitDefs);
         if (!result || result.resolved) break;
+        if (this._shouldStrafeRetreat(player, combat)) {
+          const dest = this._strafeBattle?.capital;
+          const retreated = this.retreatSeaBattle(player, combat, dest);
+          if (retreated?.success) {
+            result = { resolved: true, winner: 'defender', retreated: true, strafed: true };
+            this._strafeBattle = null;
+            break;
+          }
+        }
         if (this._shouldRetreatSea(player, combat)) {
           const dest = (this.gameState.getRetreatDestinations(combat) || [])[0];
           const retreated = this.retreatSeaBattle(player, combat, dest);
@@ -1352,6 +1406,10 @@ export class AIController {
     const myCapital = this.gameState.playerState[player.id]?.capitalTerritory;
     const denial = knobs.denyContinent ? this._denialTarget(player.id) : null;
     const hold = denial?.ownedByUs ? denial.territory : null;
+
+    if (strategy.capitalLost && myCapital) {
+      await this._walkTowardLostCapital(player.id, myCapital);
+    }
 
     // Priority 1: Reinforce capital if threatened
     if (strategy.threatenedCapital && myCapital) {
@@ -1862,7 +1920,7 @@ export class AIController {
     return best;
   }
 
-  // Bombadere sends bombers on a factory raid before the land attacks.
+  // Bombardier sends bombers on a factory raid before the land attacks.
   // Other specializations, and a tree with no bomber, do nothing.
   async _raidFactories(player) {
     if (!this._seatKnobs(player).raidFactories) return;
@@ -1983,6 +2041,113 @@ export class AIController {
     });
   }
 
+  _commitAttack(player, from, to, unitsToMove) {
+    if (!unitsToMove.length) return false;
+    this._updateStatus(`${player.name} attacking ${to}...`);
+    const moveResult = this.gameState.moveUnits(from, to, unitsToMove, this.unitDefs);
+    if (!(moveResult && moveResult.success !== false)) return false;
+    this._logAction('attack', {
+      message: `${player.name} moved ${this._unitPhrase(unitsToMove)} from ${from} to ${to}`,
+      from,
+      to,
+      units: unitsToMove,
+    }, player);
+    return true;
+  }
+
+  _allAttackOrders(units) {
+    const orders = [];
+    for (const unit of units || []) {
+      const def = this.unitDefs?.[unit.type];
+      if (!def || !(def.attack > 0) || !(unit.quantity > 0)) continue;
+      orders.push({ type: unit.type, quantity: unit.quantity });
+    }
+    return orders;
+  }
+
+  async _recaptureCapital(player, capital) {
+    let attacks = 0;
+    const sources = this._landNeighbors(capital).filter((name) => (
+      this.gameState.getOwner(name) === player.id
+    ));
+    for (const source of sources) {
+      const orders = this._allAttackOrders(this._getAvailableAttackers(source, player.id));
+      if (!orders.length) continue;
+      if (this._commitAttack(player, source, capital, orders)) {
+        attacks += 1;
+        await this._delay(this.skipMode ? 100 : 300);
+      }
+    }
+    return attacks;
+  }
+
+  async _maybeStrafeCapital(player, strategy, capital) {
+    const target = strategy?.strafeTarget;
+    if (!capital || !target?.territory) return 0;
+    if (!this._isAdjacentTo(capital, target.territory)) return 0;
+    const attackers = this._getAvailableAttackers(capital, player.id);
+    const orders = this._allAttackOrders(attackers);
+    const capitalPower = this._calculatePower(attackers, true);
+    const defenders = this.gameState.units[target.territory] || [];
+    const enemyPower = this._calculatePower(defenders, false);
+    if (!strafeIsLegal({
+      capitalPower,
+      enemyPower,
+      canRetreatToCapital: true,
+    })) return 0;
+    if (!this._commitAttack(player, capital, target.territory, orders)) return 0;
+    this._strafeBattle = { territory: target.territory, capital, playerId: player.id };
+    await this._delay(this.skipMode ? 100 : 300);
+    return 1;
+  }
+
+  _shouldStrafeRetreat(player, combat) {
+    const plan = this._strafeBattle;
+    if (!plan || plan.playerId !== player.id || plan.territory !== combat) return false;
+    if (this.gameState.territoryByName?.[combat]?.isWater) return false;
+    const round = this.gameState._combatRoundsTracker?.[combat] || 0;
+    if (round < 1) return false;
+    const legal = this.gameState.getRetreatDestinations?.(combat) || [];
+    return legal.includes(plan.capital);
+  }
+
+  async _walkTowardLostCapital(playerId, capital) {
+    const owned = (this.gameState.territories || [])
+      .filter((row) => !row.isWater && this.gameState.getOwner(row.name) === playerId);
+    for (const territory of owned) {
+      const here = this._landNeighbors(territory.name);
+      if (here.includes(capital)) continue;
+      const toward = here.find((name) => (
+        this.gameState.getOwner(name) === playerId
+        && this._landNeighbors(name).includes(capital)
+      ));
+      if (!toward) continue;
+      const orders = [];
+      for (const unit of this.gameState.units[territory.name] || []) {
+        if (unit.owner !== playerId || unit.moved) continue;
+        const def = this.unitDefs?.[unit.type];
+        if (!def || !(def.attack > 0) || !(unit.quantity > 0)) continue;
+        orders.push({ type: unit.type, quantity: unit.quantity });
+      }
+      if (!orders.length) continue;
+      const moved = this.gameState.moveUnits(territory.name, toward, orders, this.unitDefs);
+      if (moved && moved.success !== false) {
+        const who = this.gameState.getPlayer?.(playerId);
+        if (who) this._logMove(who, 'ncm', territory.name, toward, orders, 'moved');
+      }
+    }
+  }
+
+  _continentProgressBonus(playerId, territoryName) {
+    for (const continent of this.gameState.continents || []) {
+      const lands = this._continentLands(continent);
+      if (!lands.includes(territoryName) || lands.length < 2) continue;
+      const owned = lands.filter((name) => this.gameState.getOwner(name) === playerId).length;
+      if (owned > 0 && owned < lands.length) return true;
+    }
+    return false;
+  }
+
   // One continent we already own except a single enemy territory we can
   // reach by land, and only when the force we have there beats our ratio.
   _finishableContinent(playerId, level) {
@@ -2053,20 +2218,26 @@ export class AIController {
       for (const [owner, held] of byOwner) {
         if (!owner || owner === playerId) continue;
         if (this.gameState.areAllies?.(playerId, owner)) continue;
-        if (held.length !== lands.length - 1) continue;
-        const gap = lands.find((name) => this.gameState.getOwner(name) !== owner);
-        if (!gap) continue;
-        const defense = this._calculatePower(
-          (this.gameState.units[gap] || []).filter((unit) => unit.owner && unit.owner !== playerId),
-          false,
-        );
-        if (defense > 2) continue;
-        const ownedByUs = this.gameState.getOwner(gap) === playerId;
-        const adjacent = this._landNeighbors(gap).some((name) => this.gameState.getOwner(name) === playerId);
-        if (!ownedByUs && !adjacent) continue;
-        const bonus = Number(continent.bonus) || 0;
-        if (!best || bonus > best.bonus) {
-          best = { territory: gap, lands, ownedByUs, bonus, continent: continent.name };
+        const ownsAll = held.length === lands.length;
+        const almost = held.length === lands.length - 1;
+        if (!ownsAll && !almost) continue;
+        const candidates = ownsAll
+          ? lands.filter((name) => this.gameState.getOwner(name) === owner)
+          : [lands.find((name) => this.gameState.getOwner(name) !== owner)].filter(Boolean);
+        for (const gap of candidates) {
+          const defense = this._calculatePower(
+            (this.gameState.units[gap] || []).filter((unit) => unit.owner && unit.owner !== playerId),
+            false,
+          );
+          if (!ownsAll && defense > 2) continue;
+          const ownedByUs = this.gameState.getOwner(gap) === playerId;
+          const adjacent = this._landNeighbors(gap).some((name) => this.gameState.getOwner(name) === playerId);
+          if (!ownedByUs && !adjacent) continue;
+          const bonus = Number(continent.bonus) || 0;
+          const score = bonus + (ownsAll ? 5 : 0) - defense;
+          if (!best || score > best.score) {
+            best = { territory: gap, lands, ownedByUs, bonus, continent: continent.name, score };
+          }
         }
       }
     }

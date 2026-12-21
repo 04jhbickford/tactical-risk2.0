@@ -73,11 +73,14 @@ check('default is general', DEFAULT_AI_SPECIALIZATION === 'general'
   && normalizeAiSpecialization('') === 'general');
 check('unknown becomes general', normalizeAiSpecialization('blittzkrieg') === 'general'
   && normalizeAiSpecialization('egyptians') === 'general');
-check('known ids stay', ['general', 'admiral', 'infantry_man', 'blitzkrieg', 'logistics_officer', 'bombadere']
+check('known ids stay', ['general', 'admiral', 'infantry_man', 'blitzkrieg', 'logistics_officer', 'bombardier']
   .every((id) => normalizeAiSpecialization(id) === id));
+check('legacy Bombadere loads as Bombardier',
+  normalizeAiSpecialization('bombadere') === 'bombardier'
+  && normalizeAiSpecialization('Bombadere') === 'bombardier');
 check('labels are the lobby names',
   AI_SPECIALIZATIONS.map((row) => row.name).join(',')
-  === 'General,Admiral,Infantry Man,Blitzkrieg,Logistics Officer,Bombadere,Rico');
+  === 'General,Admiral,Infantry Man,Blitzkrieg,Logistics Officer,Bombardier,Rico');
 
 console.log('=== rico and nukes ===');
 const off = specializationChoices({ nukes: false }).map((row) => row.id);
@@ -123,9 +126,10 @@ console.log('=== tech and purchase tilt ===');
 check('logistics prefers industrial technology',
   preferredTechId('logistics_officer', ['jets', 'industrialTech']) === 'industrialTech'
   && techBias('logistics_officer', ['jets', 'industrialTech']).eager === true);
-check('bombadere prefers heavy bombers, then other air',
-  preferredTechId('bombadere', ['jets', 'heavyBombers', 'industrialTech']) === 'heavyBombers'
-  && preferredTechId('bombadere', ['jets', 'longRangeAircraft']) === 'longRangeAircraft');
+check('bombardier prefers heavy bombers, then other air',
+  preferredTechId('bombardier', ['jets', 'heavyBombers', 'industrialTech']) === 'heavyBombers'
+  && preferredTechId('bombardier', ['jets', 'longRangeAircraft']) === 'longRangeAircraft'
+  && preferredTechId('bombadere', ['jets', 'heavyBombers', 'industrialTech']) === 'heavyBombers');
 check('a missing named tech is skipped',
   techBias('logistics_officer', ['jets', 'rockets']).pick == null
   && preferredTechId('logistics_officer', ['jets', 'rockets']) === 'jets'
@@ -169,7 +173,7 @@ const score = (bias, name) => capitalBiasScore(bias, facts[name]);
 check('admiral prefers the island', score('island', 'Isle') > score('island', 'Hub'));
 check('infantry man prefers the land center', score('landCenter', 'Hub') > score('landCenter', 'Edge'));
 check('blitzkrieg prefers the land border', score('landBorder', 'Edge') > score('landBorder', 'Hub'));
-check('bombadere prefers the coastal capital in air reach',
+check('bombardier prefers the coastal capital in air reach',
   score('coastalAir', 'Coast') > score('coastalAir', 'Hub')
   && score('coastalAir', 'Hub') === 0);
 check('general adds no capital score', score('none', 'Isle') === 0 && score('none', 'Hub') === 0);
@@ -187,9 +191,10 @@ check('attack nudge is zero for general', attackPriorityBonus('general', { coast
 console.log('=== lobby wiring ===');
 check('local setup has a specialization select',
   lobbySrc.includes('spec-select') && lobbySrc.includes('aria-label="Specialization"')
-  && lobbySrc.includes('aiSpecialization: isAI ? normalizeAiSpecialization'));
+  && lobbySrc.includes('aiSpecialization: isAI ? resolveAiSpecialization')
+  && lobbySrc.includes('specializationSelectChoices'));
 check('online Add AI has the same select',
-  mpSrc.includes('id="ai-specialization"') && mpSrc.includes('specializationChoices'));
+  mpSrc.includes('id="ai-specialization"') && mpSrc.includes('specializationSelectChoices'));
 
 AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
@@ -363,10 +368,12 @@ function raidBoard(specialization) {
 }
 
 const generalMoves = await runAttacks(raidBoard(null));
-const bomberMoves = await runAttacks(raidBoard('bombadere'));
+const bomberMoves = await runAttacks(raidBoard('bombardier'));
+const legacyMoves = await runAttacks(raidBoard('bombadere'));
 const raided = (rows) => rows.some((row) => row.ok && row.options?.raid === true);
 check('general does not raid the factory', !raided(generalMoves), JSON.stringify(generalMoves));
-check('bombadere raids the factory', raided(bomberMoves), JSON.stringify(bomberMoves));
+check('bombardier raids the factory', raided(bomberMoves), JSON.stringify(bomberMoves));
+check('legacy bombadere still raids the factory', raided(legacyMoves), JSON.stringify(legacyMoves));
 
 if (failures) {
   console.error(`\n${failures} failed`);

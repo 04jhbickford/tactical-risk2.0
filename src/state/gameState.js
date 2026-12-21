@@ -82,6 +82,7 @@ import {
 export { RISK_STARTING_UNITS };
 import { rollCombatSide } from './combatRoll.js';
 import { GAME_VERSION } from '../version.js';
+import { normalizeAiSpecialization } from '../ai/specialization.js';
 import {
   CLASSIC_EXTRA_PACIFIC_BRIDGES,
   CLASSIC_LAND_BRIDGES,
@@ -4311,7 +4312,7 @@ export class GameState {
     const hostileSea = !!(toT?.isWater && seaZoneHasEnemyForAirAttack(this, toTerritory, player.id));
 
     // Humans choose. The AI raids only when the caller passes raid: true
-    // (Bombadere factory raids). Every other AI move stays a normal attack
+    // (Bombardier factory raids). Every other AI move stays a normal attack
     // and never sees the prompt.
     const raidChoice = player.isAI ? options.raid === true : options.raid;
     let raid = raidChoice === true && enemyFactoryAt(this, toTerritory, player.id);
@@ -10449,7 +10450,15 @@ export class GameState {
     if (data.isMultiplayer !== undefined && !this.isMultiplayer) {
       this.isMultiplayer = data.isMultiplayer;
     }
-    this.players = data.players;
+    this.players = Array.isArray(data.players)
+      ? data.players.map((player) => {
+        if (!player?.isAI) return player;
+        return {
+          ...player,
+          aiSpecialization: normalizeAiSpecialization(player.aiSpecialization, data.gameOptions),
+        };
+      })
+      : data.players;
     this.currentPlayerIndex = data.currentPlayerIndex;
     this.round = data.round;
     this.phase = data.phase;

@@ -8,7 +8,8 @@ import { AI_LEVELS, DEFAULT_AI_DIFFICULTY, aiLevelLabel } from '../ai/difficulty
 import {
   aiSpecializationLabel,
   normalizeAiSpecialization,
-  specializationChoices,
+  resolveAiSpecialization,
+  specializationSelectChoices,
 } from '../ai/specialization.js';
 import { captureLobbyScroll, restoreLobbyScroll } from './lobbyScroll.js';
 import { possessivePhrase } from '../utils/possessive.js';
@@ -1584,7 +1585,7 @@ export class MultiplayerLobby {
     const specOptions = this.mode === 'create'
       ? this._draftOptions
       : optionsFromSettings(lobby?.settings);
-    const specChoices = specializationChoices(specOptions);
+    const specChoices = specializationSelectChoices(specOptions);
 
     // Create dialog
     const dialog = document.createElement('div');
