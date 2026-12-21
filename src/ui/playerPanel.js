@@ -30,7 +30,7 @@ import { formatUnitName } from '../utils/unitNames.js';
 import { aiLevelLabel } from '../ai/difficulty.js';
 import { aiSpecializationLabel, normalizeAiSpecialization } from '../ai/specialization.js';
 import { possessivePhrase } from '../utils/possessive.js';
-import { buildLogDisclosure, formatCapitalLine, formatMobilizeLine, LOG_UNDO_MARK, logLineUndoRole, lossSectionsForLog, panelLogView, summarizeLogEntry, undoneMoveIds, withCapitalPlacements } from './actionLog.js';
+import { buildLogDisclosure, formatCapitalLine, formatMobilizeLine, LOG_UNDO_MARK, logLineUndoRole, lossSectionsForLog, mergeLogEntries, panelLogView, summarizeLogEntry, undoneMoveIds, withCapitalPlacements } from './actionLog.js';
 import {
   DESKTOP_MIN_WIDTH,
   isMobileShell,
@@ -3296,7 +3296,7 @@ export class PlayerPanel {
 
     if (this.actionLog && this.actionLog.entries) {
       const view = panelLogView(this.actionLog.entries, this.gameState);
-      const collapsedEntries = this._collapseLogEntries(view.local);
+      const collapsedEntries = this._collapseLogEntries(mergeLogEntries(view.local, this.gameState));
       const undoneIds = undoneMoveIds(view.local);
       const rounds = buildLogDisclosure(
         withCapitalPlacements(collapsedEntries, this.gameState),

@@ -2,6 +2,16 @@
 
 ---
 
+## 12.21.26 — Right-pane Log missing non-combat phases after sync
+
+Stamp `V2.81.57-unified.104`. Schema stays 12. The right-pane Log showed only `Conduct Combat` for other seats, AI turns, and a reload.
+
+Each client wrote Purchases, Combat Moves, Non-Combat Moves, and Mobilize only to its own ActionLog. The game doc kept `turnEvents` and `matchLog`, which are combat losses. After a turn handoff or cloud hydrate, `buildLogDisclosure` had nothing but those volley lines, so the Log opened on Conduct Combat. Compact `phaseLog` rows now ride on the save and the Firestore doc. Every seat merges them on load. Combat volleys stay on `turnEvents`. An old save with no `phaseLog` still loads; past purchases and moves that were never stored cannot be rebuilt.
+
+Report 1584323769596379136 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-104-log-phases.mjs`.
+
 ## 12.21.26 — Keep unused tech 6s and per-category tech dice
 
 Stamp `V2.81.57-unified.103`. Schema stays 12. Two Develop Tech wishes.
