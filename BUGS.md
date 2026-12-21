@@ -2,6 +2,16 @@
 
 ---
 
+## 12.21.26 — Login cover art
+
+Stamp `V2.81.57-unified.106`. Schema stays 12.
+
+The sign-in screen and the lobby left half use the owner-supplied painting `assets/Pictures/login-cover-20261221.jpg` (James, 2026-12-21, custom artwork). The file is square. `center top / contain` keeps the full title, the five officers, and the table in the left pane. `cover` at 1280×800 clips the title. Desktop login leaves `.lobby-overlay.modern::after` hidden, so the hero is not scrimmed. New Local Game keeps the same painting as the dimmed setup backdrop.
+
+Checked sign-in and the main menu at 1280×800 and 1440×900, New Local Game at those widths and at 390×844, and the phone home at 390×844. No horizontal overflow. No page errors. The cover request returned 200.
+
+Receipt: `node tools/test-unified-106-login-cover.mjs`.
+
 ## 12.21.26 — Bombardier, Random AI, Main Menu In-Game AI, core AI strategies
 
 Stamp `V2.81.57-unified.105`. Schema stays 12. Five wishes from Rob.

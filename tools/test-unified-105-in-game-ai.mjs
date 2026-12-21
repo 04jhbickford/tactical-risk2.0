@@ -1,4 +1,4 @@
-// V2.81.57-unified.105 — Bombardier rename, Random specialization,
+// V2.81.57-unified.106 — Bombardier rename, Random specialization,
 // Main Menu In-Game AI rules, and Core In-Game AI Gameplay Strategies.
 // Run: node tools/test-unified-105-in-game-ai.mjs
 
@@ -62,7 +62,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } =
   await import(pathToFileURL(join(root, 'src/state/gameState.js')).href);
 const gameOptions = await import(pathToFileURL(join(root, 'src/gameOptions.js')).href);
 
-const STAMP = 'V2.81.57-unified.105';
+const STAMP = 'V2.81.57-unified.106';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -82,14 +82,14 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.105', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.106', GAME_VERSION === STAMP);
 check('schema stays 12', SCHEMA_VERSION === 12);
-check('index.html pins .105', [
-  'name="tr-game-version" content="V2.81.57-unified.105"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.105'",
-  "var LOCKED = 'V2.81.57-unified.105'",
-  'style.css?v=V2.81.57-unified.105',
-  'src/main.js?v=V2.81.57-unified.105',
+check('index.html pins .106', [
+  'name="tr-game-version" content="V2.81.57-unified.106"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.106'",
+  "var LOCKED = 'V2.81.57-unified.106'",
+  'style.css?v=V2.81.57-unified.106',
+  'src/main.js?v=V2.81.57-unified.106',
 ].every((pin) => html.includes(pin)));
 check('no .104 pin remains', !html.includes('unified.104'));
 
@@ -442,4 +442,4 @@ if (failures) {
   console.error(`\n${failures} failed`);
   process.exit(1);
 }
-console.log('\nall unified.105 in-game AI checks passed');
+console.log('\nall unified.106 in-game AI checks passed');
