@@ -9,10 +9,10 @@ export const AI_LEVEL_ORDER = Object.freeze(['easy', 'medium', 'hard', 'hardest'
 export const DEFAULT_AI_DIFFICULTY = 'medium';
 
 export const AI_LEVELS = Object.freeze([
-  { id: 'easy', name: 'Easier', desc: 'Defends its capital. Attacks only when clearly ahead.' },
-  { id: 'medium', name: 'Medium', desc: 'Takes an even fight. Mix of infantry and attack units.' },
-  { id: 'hard', name: 'Harder', desc: 'Holds the capital, finishes a continent, denies one bonus.' },
-  { id: 'hardest', name: 'Hardest', desc: 'Same plan. May take a bad trade only to win the game.' },
+  { id: 'easy', name: 'Easier', desc: 'Follows Core In-Game AI Gameplay Strategies. Attacks only when clearly ahead.' },
+  { id: 'medium', name: 'Medium', desc: 'Follows Core In-Game AI Gameplay Strategies. Takes an even fight.' },
+  { id: 'hard', name: 'Harder', desc: 'Follows Core In-Game AI Gameplay Strategies. Holds the capital and presses harder.' },
+  { id: 'hardest', name: 'Hardest', desc: 'Follows Core In-Game AI Gameplay Strategies. May take a bad trade only to win the game.' },
 ]);
 
 const KNOBS = Object.freeze({
@@ -21,8 +21,8 @@ const KNOBS = Object.freeze({
     attackCap: 2,
     capitalThreatMultiplier: 1.5,
     spreadToFront: false,
-    walkContinent: false,
-    denyContinent: false,
+    walkContinent: true,
+    denyContinent: true,
     boatsNeedNoLandPath: false,
     losingTradeForWin: false,
     keepCapitalGarrison: true,
@@ -32,8 +32,8 @@ const KNOBS = Object.freeze({
     attackCap: 3,
     capitalThreatMultiplier: 1.5,
     spreadToFront: true,
-    walkContinent: false,
-    denyContinent: false,
+    walkContinent: true,
+    denyContinent: true,
     boatsNeedNoLandPath: false,
     losingTradeForWin: false,
     keepCapitalGarrison: false,

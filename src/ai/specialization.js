@@ -1,10 +1,13 @@
 // Second seat axis beside difficulty. One brain, extra knobs.
 // A missing or unknown value is General, which is today's AI.
-// Rico is stored only while the Nukes lobby option is on. Schema stays 11.
+// Rico is stored only while the Nukes lobby option is on. Schema stays 12.
+// Saved 'bombadere' loads as Bombardier. Random is a lobby pick only.
 
 import { difficultyKnobs } from './difficulty.js';
 
 export const DEFAULT_AI_SPECIALIZATION = 'general';
+export const RANDOM_AI_SPECIALIZATION = 'random';
+export const LEGACY_BOMBADERE_ID = 'bombadere';
 
 export const AI_SPECIALIZATIONS = Object.freeze([
   {
@@ -33,8 +36,8 @@ export const AI_SPECIALIZATIONS = Object.freeze([
     desc: 'The same plan as General, and Industrial Technology early. No extra capital preference.',
   },
   {
-    id: 'bombadere',
-    name: 'Bombadere',
+    id: 'bombardier',
+    name: 'Bombardier',
     desc: 'The same plan as General, with Heavy Bombers and other air technology early. Bombers and factory raids. Prefers a coastal capital with few land entrances, in air reach of a lot of land.',
   },
   {
@@ -57,7 +60,7 @@ export const NUKE_TECH_CANDIDATES = Object.freeze([
 
 const TECH_ORDER = Object.freeze({
   logistics_officer: Object.freeze(['industrialTech']),
-  bombadere: Object.freeze(['heavyBombers', 'longRangeAircraft', 'jets']),
+  bombardier: Object.freeze(['heavyBombers', 'longRangeAircraft', 'jets']),
   rico: NUKE_TECH_CANDIDATES,
 });
 
@@ -77,7 +80,7 @@ const PROFILES = Object.freeze({
   logistics_officer: Object.freeze({
     capitalBias: 'none', preferBoats: false, raidFactories: false, attackBias: 'none',
   }),
-  bombadere: Object.freeze({
+  bombardier: Object.freeze({
     capitalBias: 'coastalAir', preferBoats: false, raidFactories: true, attackBias: 'raid',
   }),
   rico: Object.freeze({
@@ -96,12 +99,47 @@ export function specializationChoices(gameOptions) {
   return AI_SPECIALIZATIONS.filter((row) => nukes || row.requiresNukes !== true);
 }
 
-export function normalizeAiSpecialization(raw, gameOptions) {
+export const RANDOM_SPECIALIZATION_CHOICE = Object.freeze({
+  id: RANDOM_AI_SPECIALIZATION,
+  name: 'Random',
+  desc: 'Picks one of the listed specializations when the AI is seated.',
+});
+
+export function specializationSelectChoices(gameOptions) {
+  return [...specializationChoices(gameOptions), RANDOM_SPECIALIZATION_CHOICE];
+}
+
+export function isRandomAiSpecialization(raw) {
+  return String(raw ?? '').trim().toLowerCase() === RANDOM_AI_SPECIALIZATION;
+}
+
+function canonicalSpecializationKey(raw) {
   const key = String(raw ?? '').trim().toLowerCase();
+  if (key === LEGACY_BOMBADERE_ID) return 'bombardier';
+  return key;
+}
+
+export function normalizeAiSpecialization(raw, gameOptions) {
+  const key = canonicalSpecializationKey(raw);
   const row = AI_SPECIALIZATIONS.find((item) => item.id === key);
   if (!row) return DEFAULT_AI_SPECIALIZATION;
   if (row.requiresNukes && !nukesLobbyOn(gameOptions)) return DEFAULT_AI_SPECIALIZATION;
   return row.id;
+}
+
+// Lobby Random never persists. A seated AI always stores a concrete id.
+export function resolveAiSpecialization(raw, gameOptions, rng = Math.random) {
+  if (!isRandomAiSpecialization(raw)) return normalizeAiSpecialization(raw, gameOptions);
+  const pool = specializationChoices(gameOptions);
+  if (!pool.length) return DEFAULT_AI_SPECIALIZATION;
+  const roll = typeof rng === 'function' ? Number(rng()) : Number(rng);
+  const unit = Number.isFinite(roll) ? Math.min(0.999999, Math.max(0, roll)) : 0;
+  return pool[Math.floor(unit * pool.length)].id;
+}
+
+export function lobbySpecializationValue(raw, gameOptions) {
+  if (isRandomAiSpecialization(raw)) return RANDOM_AI_SPECIALIZATION;
+  return normalizeAiSpecialization(raw, gameOptions);
 }
 
 export function aiSpecializationLabel(raw, gameOptions) {
@@ -197,7 +235,7 @@ export function tiltPurchasePriorities(priorities, specialization, {
     if (mechanized) moveTo('mechanizedInfantry', 1);
     return rows;
   }
-  if (id === 'bombadere') {
+  if (id === 'bombardier') {
     raise('bomber', 2);
     moveTo('bomber', Math.min(1, rows.length - 1));
     return rows;
@@ -216,7 +254,7 @@ export function attackPriorityBonus(specialization, facts = {}, gameOptions) {
   }
   if (id === 'infantry_man') return defense > 0 && defense < 4 ? 8 : 2;
   if (id === 'blitzkrieg') return facts.hasArmour ? 16 : 0;
-  if (id === 'bombadere') return facts.factory ? 10 : 0;
+  if (id === 'bombardier') return facts.factory ? 10 : 0;
   if (id === 'rico') return facts.nukeReady && facts.isEnemyCapital ? 20 : 0;
   return 0;
 }

@@ -459,7 +459,8 @@ async function nonCombat(difficulty) {
 
 check('Harder walks toward the continent it can finish', await nonCombat('hard') > 0);
 check('Hardest walks the same way', await nonCombat('hardest') > 0);
-check('Easier leaves that land open', await nonCombat('easy') === 0);
+check('Easier walks toward the continent it can finish', await nonCombat('easy') > 0);
+check('Medium walks toward the continent it can finish', await nonCombat('medium') > 0);
 
 function denialBoard(difficulty) {
   const territories = link([['Camp', 'Gap']]);

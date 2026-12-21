@@ -1,4 +1,4 @@
-// V2.81.57-unified.104 — Conduct Combat End Phase click vs green readiness,
+// V2.81.57-unified.105 — Conduct Combat End Phase click vs green readiness,
 // persisted stale combat heal, single-player resign / Quit Game to menu.
 // Run: node tools/test-unified-102-combat-end-and-resign.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.104';
+const STAMP = 'V2.81.57-unified.105';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -95,7 +95,7 @@ function combatBoard({ queue = [], cards = [], units = null, session = null } = 
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.104', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.105', GAME_VERSION === STAMP);
   check('combat phase gate module exists', typeof phaseAdvanceClickBlocked === 'function'
     && readFileSync(join(root, 'src/ui/playerPanel.js'), 'utf8').includes('phaseAdvanceClickBlocked'));
   check('schema stays 12', SCHEMA_VERSION === 12);

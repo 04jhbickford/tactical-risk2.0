@@ -9,8 +9,9 @@ import {
   DEFAULT_STARTING_IPCS,
 } from '../ui/lobby.js';
 import {
-  normalizeAiSpecialization,
-  specializationChoices,
+  lobbySpecializationValue,
+  resolveAiSpecialization,
+  specializationSelectChoices,
 } from '../ai/specialization.js';
 
 export {
@@ -196,7 +197,7 @@ export function setLobbySpecialization(lobby, seat, specialization) {
   if (!(lobby.factions || []).some((f) => f.id === seat)) return lobby;
   if ((lobby.playerAI?.[seat] || 'human') === 'human') return lobby;
   if (!lobby.playerSpec) lobby.playerSpec = {};
-  lobby.playerSpec[seat] = normalizeAiSpecialization(specialization, lobby.gameOptions);
+  lobby.playerSpec[seat] = lobbySpecializationValue(specialization, lobby.gameOptions);
   return lobby;
 }
 
@@ -205,8 +206,8 @@ export function specializationSelectHtml(faction, lobby) {
   if (!id) return '';
   const on = (lobby?.selectedPlayers || []).includes(id);
   if (!on || (lobby?.playerAI?.[id] || 'human') === 'human') return '';
-  const current = normalizeAiSpecialization(lobby?.playerSpec?.[id], lobby?.gameOptions);
-  const choices = specializationChoices(lobby?.gameOptions);
+  const current = lobbySpecializationValue(lobby?.playerSpec?.[id], lobby?.gameOptions);
+  const choices = specializationSelectChoices(lobby?.gameOptions);
   const name = faction.name || id;
   return `<select class="three-lobby-select" data-lobby-select="spec" data-seat="${id}" aria-label="${name} specialization">
     ${choices.map((row) => `<option value="${row.id}" ${current === row.id ? 'selected' : ''}>${row.name}</option>`).join('')}
@@ -362,7 +363,7 @@ export function lobbyBuildPlayers(lobby) {
       isAI: occupant !== 'human',
       aiDifficulty: occupant,
       aiSpecialization: occupant !== 'human'
-        ? normalizeAiSpecialization(lobby.playerSpec?.[id], lobby.gameOptions)
+        ? resolveAiSpecialization(lobby.playerSpec?.[id], lobby.gameOptions)
         : null,
       teamId: lobby.teamsEnabled ? (lobby.playerTeams?.[id] || null) : null,
     };

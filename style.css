@@ -14463,6 +14463,33 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
   color: #fff;
 }
 
+.in-game-ai-content {
+  overflow-x: hidden;
+}
+
+.in-game-ai-block {
+  margin: 0 0 14px 0;
+}
+
+.in-game-ai-block h4 {
+  margin: 0 0 4px 0;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.in-game-ai-block p {
+  margin: 0;
+  color: #e0e0e0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.rules-close {
+  min-width: 44px;
+  min-height: 44px;
+}
+
 .rules-table {
   width: 100%;
   border-collapse: collapse;

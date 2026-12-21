@@ -2,6 +2,20 @@
 
 ---
 
+## 12.21.26 — Bombardier, Random AI, Main Menu In-Game AI, core AI strategies
+
+Stamp `V2.81.57-unified.105`. Schema stays 12. Five wishes from Rob.
+
+Add AI Player now lists `Bombardier` in place of `Bombadere`. A save or lobby that still stores `bombadere` loads as Bombardier. `Random` is on the Specialization list. It picks one listed specialization when the AI is seated, and the save stores that concrete id.
+
+Main Menu has an `In-Game AI` card. It lists Core In-Game AI Gameplay Strategies, then Easier, Medium, Harder, and Hardest, each following those strategies, then General, Admiral, Infantry Man, Blitzkrieg, Logistics Officer, and Bombardier. Specialization rules that are not written yet say `Rules not written`.
+
+Every difficulty defends the capital when a large enemy force is one or two territories away, may strafe an adjacent large stack and retreat to the capital after one round, recaptures a lost capital before other attacks, claims a continent it can finish, and takes a territory from a player who owns a continent when the fight is legal for that difficulty.
+
+Reports 1584663167953408193, 1584663320063905874, 1584664439733493761, 1584664911244693505, 1584665275855413419 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-105-in-game-ai.mjs`.
+
 ## 12.21.26 — Right-pane Log missing non-combat phases after sync
 
 Stamp `V2.81.57-unified.104`. Schema stays 12. The right-pane Log showed only `Conduct Combat` for other seats, AI turns, and a reload.
