@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.105';
+const STAMP = 'V2.81.57-unified.106';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -56,7 +56,7 @@ function qty(gs, territory, type, owner) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.105', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.106', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins .94', [
     `name="tr-game-version" content="${STAMP}"`,

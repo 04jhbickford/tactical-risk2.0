@@ -1,4 +1,4 @@
-// Home-screen painting. The lobby left half uses this file as supplied.
+// Home-screen painting. The lobby left half uses the owner-supplied cover.
 // Run: node tools/test-home-screen-art.mjs
 
 import { createHash } from 'node:crypto';
@@ -11,9 +11,9 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const { GAME_VERSION, SCHEMA_VERSION, compareGameVersions, compatClientVersion } =
   await import(pathToFileURL(join(root, 'src/version.js')));
 
-const ART = 'assets/Pictures/grok-image-702f41b9-ce2d-4291-a3b2-4f29bd8e8695.png';
-const SHA256 = '8e260cdf7adc1f02b7355f2831470316624e8606cb972638871a00636c5b56ec';
-const BYTES = 748376;
+const ART = 'assets/Pictures/login-cover-20261221.jpg';
+const SHA256 = '597eb6ed473dee9206ec6c81d83b3f4cf0e531201e5f328782c3af218eda9741';
+const BYTES = 834430;
 
 let failures = 0;
 const check = (label, cond) => {

@@ -738,11 +738,14 @@ iframe[title="Vercel Live Feedback"] {
   transition: opacity 0.3s ease;
 }
 
+/* Owner-supplied cover (James, 2026-12-21). The painting is square.
+   contain keeps the full title, the five officers, and the table in the
+   left half; cover at 1280×800 clips the title. */
 .lobby-overlay::before {
   content: '';
   flex: 1;
   min-width: 50%;
-  background: url('assets/Pictures/grok-image-702f41b9-ce2d-4291-a3b2-4f29bd8e8695.png') center top / cover no-repeat;
+  background: url('assets/Pictures/login-cover-20261221.jpg') center top / contain no-repeat;
 }
 
 /* Tablet and below: drop the splash-art half and center the menu card.
@@ -1491,7 +1494,7 @@ iframe[title="Vercel Live Feedback"] {
   content: '';
   flex: 1;
   min-width: 50%;
-  background: url('assets/Pictures/grok-image-702f41b9-ce2d-4291-a3b2-4f29bd8e8695.png') center top / cover no-repeat;
+  background: url('assets/Pictures/login-cover-20261221.jpg') center top / contain no-repeat;
 }
 
 /* No gradient overlay - clean image */
