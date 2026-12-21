@@ -545,7 +545,8 @@ export class AIController {
     const ipcs = this.gameState.getIPCs(player.id);
     const availableTechs = this.gameState.getAvailableTechs?.(player.id, null) || [];
     let groupId = null;
-    if (this.gameState.hasRolledTechThisTurn?.(player.id)) {
+    if (!this.gameState.mustRollTechDice?.(player.id)
+      && this.gameState.hasRolledTechThisTurn?.(player.id)) {
       this._advancePhase(player);
       return;
     }
@@ -553,7 +554,7 @@ export class AIController {
       const held = groupsWithCarriedTechTokens(this.gameState.playerTechs?.[player.id]);
       const preferred = preferredTechId(player?.aiSpecialization, availableTechs, this.gameState?.gameOptions);
       groupId = held[0] || groupIdForTech(preferred) || firstSelectableBattleSphereGroup(availableTechs);
-      if (!groupId) {
+      if (!groupId && !this.gameState.mustRollTechDice?.(player.id)) {
         this._advancePhase(player);
         return;
       }
@@ -579,15 +580,18 @@ export class AIController {
     }
 
     const carried = this.gameState.techTokensFor?.(player.id, groupId) || 0;
-    if (diceCount > 0 || carried > 0) {
+    if (diceCount > 0 || carried > 0 || this.gameState.mustRollTechDice?.(player.id)) {
       this._updateStatus(`${player.name} researching technology (${diceCount + carried} dice)...`);
-      if (diceCount > 0) this.gameState.purchaseTechDice(player.id, diceCount, { groupId });
+      if (diceCount > 0 && groupId !== null) this.gameState.purchaseTechDice(player.id, diceCount, { groupId });
+      else if (diceCount > 0) this.gameState.purchaseTechDice(player.id, diceCount);
       this._logAction('tech', {
         message: `${player.name} rolled ${diceCount + carried} tech dice`,
       }, player);
       await this._delay(500);
 
-      const result = this.gameState.rollTechDice(player.id, { groupId });
+      const result = battleSphereEnabled(this.gameState.gameOptions) && this.gameState.rollAllTechDice
+        ? this.gameState.rollAllTechDice(player.id)
+        : this.gameState.rollTechDice(player.id, { groupId });
       if (Array.isArray(result?.assigned)) {
         const lines = result.lines?.length
           ? result.lines
@@ -611,6 +615,20 @@ export class AIController {
         picks -= 1;
       }
       await this._delay(300);
+      let guard = 0;
+      while (this.gameState.mustRollTechDice?.(player.id) && guard++ < 8) {
+        const more = this.gameState.rollAllTechDice
+          ? this.gameState.rollAllTechDice(player.id)
+          : this.gameState.rollTechDice(player.id, { groupId });
+        let extra = Array.isArray(more?.assigned) ? 0 : (more.picks ?? (more.success ? 1 : 0));
+        while (extra > 0) {
+          const next = this.gameState.getAvailableTechs?.(player.id) || [];
+          if (!next.length) break;
+          const pick = preferredTechId(player?.aiSpecialization, next, this.gameState?.gameOptions) || next[0];
+          this.gameState.unlockTech(player.id, pick);
+          extra -= 1;
+        }
+      }
     }
 
     this._advancePhase(player);

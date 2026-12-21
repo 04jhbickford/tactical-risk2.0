@@ -95,5 +95,6 @@ export function phaseAdvanceClickBlocked(gameState, { heal = true, unitDefs = {}
   }
   if (gameState.turnPhase === 'purchase' && gameState.mustCashRiskCards?.()) return true;
   if (gameState.mustPickTech?.()) return true;
+  if (gameState.turnPhase === 'develop_tech' && gameState.mustRollTechDice?.()) return true;
   return false;
 }

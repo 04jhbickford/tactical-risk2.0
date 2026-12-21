@@ -583,6 +583,7 @@ console.log('=== tech log ===');
   const gs = playState([{ name: 'Home', isWater: false, connections: [], owner: 'usa' }]);
   gs.turnPhase = TURN_PHASES.DEVELOP_TECH;
   gs.playerTechs.usa.techTokens = 1;
+  gs.playerTechs.usa.techTokensByGroup = { air: 0, naval: 1, land: 0, economy: 0 };
   let i = 0;
   const script = [6, 2, 1, 3, 4, 5];
   gs._rollDie = () => script[i++] ?? 1;

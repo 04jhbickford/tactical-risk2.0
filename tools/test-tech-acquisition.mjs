@@ -122,12 +122,12 @@ check('kept tokens are still on the player', keepMiss.playerTechs[kept.id].techT
 
 const keepHit = boot({ techAcquisition: 'keep' }, mulberry32(0x2222));
 const spent = research(keepHit, [6]);
-check('one 6 spends the tokens and unlocks one pick',
-  spent.tokens === 0 && spent.result.success === true && spent.result.picks === 1);
+check('one granted tech spends one die and keeps the unused 6s',
+  spent.tokens === 2 && spent.result.success === true && spent.result.picks === 1);
 
 const multi = boot({ techAcquisition: 'keep', multipleTech: true }, mulberry32(0x3333));
 const many = research(multi, [6, 6, 1]);
-check('keep mode still honors multiple breakthroughs', many.result.picks === 2 && many.tokens === 0);
+check('keep mode still honors multiple breakthroughs', many.result.picks === 2 && many.tokens === 1);
 
 const buyer = boot({ techAcquisition: 'buy', multipleTech: true }, mulberry32(0x4444));
 const seat = buyer.players[0].id;

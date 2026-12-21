@@ -27,3 +27,12 @@ export function groupsWithCarriedTechTokens(techState) {
   const map = normalizeTechTokensByGroup(techState?.techTokensByGroup);
   return BATTLE_SPHERE_GROUP_IDS.filter((id) => map[id] > 0);
 }
+
+// Keep Dice Tokens: one die is spent per granted technology. Misses and
+// unused 6s stay for the next round. Keep off spends every rolled die.
+export function techDiceKeptAfterRoll(dice, granted, keep) {
+  if (!keep) return 0;
+  const n = Math.max(0, Math.floor(Number(dice) || 0));
+  const used = Math.max(0, Math.floor(Number(granted) || 0));
+  return Math.max(0, n - used);
+}

@@ -861,13 +861,23 @@ async function init() {
 
       case 'roll-tech':
         // Inline tech roll - PLAYING + DEVELOP_TECH only.
-        // Keep-tokens may roll dice already carried, with no new purchase.
+        // Dice already on the seat (bought this turn or kept) roll with no new purchase.
         if (gameState.phase === GAME_PHASES.PLAYING &&
             gameState.turnPhase === TURN_PHASES.DEVELOP_TECH &&
             gameState.gameOptions?.techAcquisition !== 'buy' &&
             ((data.diceCount > 0) || ((gameState.techTokensFor?.(gameState.currentPlayer?.id, data.groupId || null)
               ?? gameState.playerTechs?.[gameState.currentPlayer?.id]?.techTokens) > 0))) {
           techUI.performInlineRoll(data.diceCount || 0, { groupId: data.groupId || null });
+          camera.dirty = true;
+        }
+        break;
+
+      case 'roll-all-tech':
+        if (gameState.phase === GAME_PHASES.PLAYING &&
+            gameState.turnPhase === TURN_PHASES.DEVELOP_TECH &&
+            gameState.gameOptions?.techAcquisition !== 'buy' &&
+            gameState.mustRollTechDice?.(gameState.currentPlayer?.id)) {
+          techUI.performInlineRollAll();
           camera.dirty = true;
         }
         break;
