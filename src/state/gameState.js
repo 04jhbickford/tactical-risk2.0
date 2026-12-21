@@ -59,6 +59,8 @@ import { omitUndefinedDeep, persistableUnit } from './persistState.js';
 import { newLocalMatchId, shouldAcceptDesktopAutosave, isFinishedLocalSave } from './localDesktopResume.js';
 import { healConductCombatState } from './combatPhaseGate.js';
 import { forgetActionLog, freeActionLogSpaceForAutosave, isQuotaError } from './actionLogStorage.js';
+import { compactPhaseLogRow, mergePhaseLogRows, trimPhaseLogRows } from './phaseLog.js';
+import { possessivePhrase } from '../utils/possessive.js';
 import { flushDiceBuffer, observeRolledDie } from '../stats/diceTracker.js';
 import {
   DIRECT_TECH_IPC_COST,
@@ -795,6 +797,9 @@ export class GameState {
     this.turnEvents = [];
     // Whole-match log in turn-ping shape, one section per player turn.
     this.matchLog = [];
+    // Additive. Right-pane phase lines for every seat. Old saves omit it.
+    this.phaseLog = [];
+    this._phaseLogSeq = 0;
     // playerId -> round already paid. Stops a mid-turn rules change paying twice.
     this.lastIncomeRound = {};
     // Ownership at the moment income was calculated for the current turn.
@@ -3890,6 +3895,7 @@ export class GameState {
     this.uiGesture = null;
     this.uiGestureActive = false;
     this.beginTurnIncome();
+    this.notePhaseLogTurnStart();
     this._notify();
     this.autoSave(); // Auto-save after each turn
     emitGameEvent('phase', {
@@ -4210,6 +4216,7 @@ export class GameState {
       break;
     }
 
+    this.notePhaseLogPhaseChange();
     this._notify();
     this.autoSave(); // Auto-save after each phase change
     emitGameEvent('phase', {
@@ -8261,6 +8268,72 @@ export class GameState {
     ev.undone = true;
   }
 
+  appendPhaseLog(entry) {
+    const used = (this.phaseLog || []).map((row) => {
+      const match = /^pl(\d+)$/.exec(String(row?.id || ''));
+      return match ? Number(match[1]) : 0;
+    });
+    this._phaseLogSeq = Math.max(Number(this._phaseLogSeq) || 0, 0, ...used) + 1;
+    const row = compactPhaseLogRow({
+      ...entry,
+      logId: entry?.logId || `pl${this._phaseLogSeq}`,
+    });
+    if (!row) return null;
+    this.phaseLog = mergePhaseLogRows(this.phaseLog, [row]);
+    return row;
+  }
+
+  replacePhaseLogRow(match, entry) {
+    const list = Array.isArray(this.phaseLog) ? this.phaseLog : [];
+    const index = list.findIndex((row) => match(row));
+    if (index < 0) return this.appendPhaseLog(entry);
+    const next = compactPhaseLogRow({ ...list[index], ...entry, id: list[index].id, data: entry?.data || list[index].data });
+    if (!next) return list[index];
+    list[index] = next;
+    this.phaseLog = trimPhaseLogRows(list);
+    return next;
+  }
+
+  notePhaseLogTurnStart() {
+    const player = this.currentPlayer;
+    if (!player) return;
+    const round = Math.max(1, Number(this.round) || 1);
+    const message = `Round ${round} - ${possessivePhrase(player.name, 'turn')} begins`;
+    const already = (this.phaseLog || []).some((row) => (
+      row?.type === 'turn'
+      && Number(row.round) === round
+      && String(row.playerId || '') === String(player.id || '')
+    ));
+    if (already) return;
+    this.appendPhaseLog({
+      type: 'turn',
+      round,
+      player,
+      data: { message, round },
+    });
+  }
+
+  notePhaseLogPhaseChange() {
+    const player = this.currentPlayer;
+    if (!player || this.phase !== GAME_PHASES.PLAYING) return;
+    const phase = this.getTurnPhaseName();
+    if (!phase) return;
+    const round = Math.max(1, Number(this.round) || 1);
+    const already = (this.phaseLog || []).some((row) => (
+      row?.type === 'phase'
+      && Number(row.round) === round
+      && String(row.playerId || '') === String(player.id || '')
+      && String(row.data?.phase || '') === String(phase)
+    ));
+    if (already) return;
+    this.appendPhaseLog({
+      type: 'phase',
+      round,
+      player,
+      data: { message: `${player.name}: ${phase}`, phase },
+    });
+  }
+
   // Add a combat result to the log
   logCombat(result) {
     const attackerLosses = result.attackerLosses ?? 0;
@@ -10265,6 +10338,11 @@ export class GameState {
         ...section,
         lines: Array.isArray(section?.lines) ? section.lines.slice() : [],
       })),
+      // Additive (no schema bump). Compact right-pane lines for every phase.
+      // Omitted when empty so an old save stays unchanged.
+      phaseLog: (this.phaseLog || []).length
+        ? trimPhaseLogRows(this.phaseLog)
+        : undefined,
       lastIncomeRound: { ...(this.lastIncomeRound || {}) },
       incomeHoldingsSnapshot: this.incomeHoldingsSnapshot || null,
       activeCombatSession: this.activeCombatSession
@@ -10511,6 +10589,17 @@ export class GameState {
       }))
       : [];
     if (!this.matchLog.length && this.turnEvents.length) this._rebuildMatchLog();
+    // Union: a snapshot that omits phaseLog (old client / old save) must not
+    // wipe lines this seat already holds. Incoming rows fill other seats.
+    this.phaseLog = mergePhaseLogRows(this.phaseLog, data.phaseLog);
+    this._phaseLogSeq = Math.max(
+      Number(this._phaseLogSeq) || 0,
+      ...(this.phaseLog || []).map((row) => {
+        const match = /^pl(\d+)$/.exec(String(row?.id || ''));
+        return match ? Number(match[1]) : 0;
+      }),
+      0,
+    );
     if (data.lastIncomeRound && typeof data.lastIncomeRound === 'object' && !Array.isArray(data.lastIncomeRound)) {
       this.lastIncomeRound = { ...data.lastIncomeRound };
     } else if (this.phase === GAME_PHASES.PLAYING && this.players?.[this.currentPlayerIndex]?.id) {

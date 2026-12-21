@@ -299,7 +299,8 @@ export function chronologicalCasualtyLines(events, players = []) {
     if (!ev || ev.undone === true || ev.type !== 'combat' || !Array.isArray(ev.casualtyOrder)) continue;
     const place = clean(ev.territory);
     const round = Math.max(1, Number(ev.round) || 1);
-    const key = `${round}\n${place}`;
+    const turnOwnerId = clean(ev.turnOwnerId) || clean(ev.attackerId) || clean(ev.playerId);
+    const key = `${round}\n${place}\n${turnOwnerId}`;
     if (!place || seen.has(key)) continue;
     seen.add(key);
     const attackerId = clean(ev.attackerId) || clean(ev.playerId);

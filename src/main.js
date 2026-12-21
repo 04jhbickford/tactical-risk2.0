@@ -1273,7 +1273,19 @@ async function init() {
                 confirmLabel: 'Deploy',
                 cancelLabel: 'Not now',
               });
-              if (yes) applyDeployAllPrompt(gameState, unitDefs, plan);
+              if (yes) {
+                const deployed = applyDeployAllPrompt(gameState, unitDefs, plan);
+                const byPlace = new Map();
+                for (const row of deployed.placed || []) {
+                  const place = row?.territory || plan.land || plan.sea;
+                  if (!place || !row?.type || !(Number(row.quantity) > 0)) continue;
+                  if (!byPlace.has(place)) byPlace.set(place, []);
+                  byPlace.get(place).push({ type: row.type, quantity: Number(row.quantity) || 0 });
+                }
+                for (const [place, units] of byPlace) {
+                  actionLog.logMobilize(gameState.currentPlayer, units, place);
+                }
+              }
             }
           }
           notifyTurnSwap(prevPlayer, gameState.currentPlayer);

@@ -15,6 +15,9 @@ import {
   resumableActionLogMatchIds,
   sweepStaleActionLogs,
 } from '../state/actionLogStorage.js';
+import { compactPhaseLogRow, mergeLogEntries } from '../state/phaseLog.js';
+
+export { mergeLogEntries };
 
 export {
   ACTION_LOG_STORAGE_PREFIX,
@@ -402,7 +405,7 @@ export function undoLinksForActionLog(actionLog) {
 }
 
 export function panelLogView(entries, gameState) {
-  const local = entriesForLogTab(entries);
+  const local = mergeLogEntries(entriesForLogTab(entries), gameState);
   const seen = new Set(local.map((entry) => String(entry?.data?.message || '').replace(/\s+/g, ' ').trim()));
   const synced = syncedActionLines(gameState).filter((line) => line && !seen.has(line));
   return { local, synced };
@@ -550,10 +553,10 @@ export function lossSectionsForLog(entries, gameState) {
   const events = gameState?.turnEvents;
   const flyover = flyoverAaLogLines(events, players);
   const chrono = chronologicalCasualtyLines(events, players);
-  const covered = new Set(chrono.filter((row) => row.phase === 'Conduct Combat').map((row) => `${row.round}\n${row.place}`));
+  const covered = new Set(chrono.filter((row) => row.phase === 'Conduct Combat').map((row) => `${row.round}\n${row.place}\n${row.turnOwnerId || ''}`));
   const flyoverKeys = new Set(flyover.map((row) => `${row.round}\n${row.place}\n${row.phase}`));
   const facts = ownerLossFacts(events, { players }).filter((fact) => {
-    if (fact.phase === 'Conduct Combat' && covered.has(`${fact.round}\n${fact.place}`)) return false;
+    if (fact.phase === 'Conduct Combat' && covered.has(`${fact.round}\n${fact.place}\n${fact.turnOwnerId || ''}`)) return false;
     if (flyoverKeys.has(`${fact.round}\n${fact.place}\n${fact.phase}`)) return false;
     return true;
   });
@@ -1058,7 +1061,14 @@ export class ActionLog {
     }
     this._archived = false;
     sweepStaleActionLogs(storage, resumableActionLogMatchIds(storage, gameState));
-    this.entries = readPersistedActionLog(storage, this.matchId);
+    this.entries = mergeLogEntries(readPersistedActionLog(storage, this.matchId), gameState);
+    if (this._phaseLogUnsub) {
+      this._phaseLogUnsub();
+      this._phaseLogUnsub = null;
+    }
+    if (gameState?.subscribe) {
+      this._phaseLogUnsub = gameState.subscribe(() => this.hydrateCloudPhaseLog());
+    }
     this._bindUnloadFlush();
     if (gameState) {
       gameState.onNcmAirDestroyed = (rows, copy) => this.logAirDestroyed(rows, copy);
@@ -1076,8 +1086,8 @@ export class ActionLog {
     // No-op: display handled by PlayerPanel
   }
 
-  // Log a game action that stays on this device. AI turns use this so the
-  // synced game doc does not grow a second copy of every action.
+  // Log a game action without fanning it out to games/{id}/events.
+  // The compact phaseLog on the game doc still carries the line to other seats.
   logLocal(type, data, actor) {
     this._push(type, data, actor);
   }
@@ -1144,6 +1154,7 @@ export class ActionLog {
         units,
         frozen: existing.data?.frozen === true || data?.frozen === true,
       };
+      this._writeCloudPhaseLog(existing, { replacePurchase: true });
       this._schedulePersist();
       return;
     }
@@ -1237,6 +1248,7 @@ export class ActionLog {
     };
 
     this.entries.push(entry);
+    this._writeCloudPhaseLog(entry);
 
     if (Number.isFinite(this.maxEntries) && this.entries.length > this.maxEntries) {
       this.entries = this.entries.slice(-this.maxEntries);
@@ -1244,6 +1256,46 @@ export class ActionLog {
 
     try { this.onAppend?.(); } catch { /* panel may be unmounted */ }
     this._schedulePersist();
+  }
+
+  hydrateCloudPhaseLog() {
+    const merged = mergeLogEntries(this.entries, this.gameState);
+    const before = this.entries.map((entry) => `${entry?.type}|${entry?.data?.message || ''}`).join('\n');
+    const after = merged.map((entry) => `${entry?.type}|${entry?.data?.message || ''}`).join('\n');
+    if (before === after) return;
+    this.entries = merged;
+    try { this.onAppend?.(); } catch { /* panel may be unmounted */ }
+    this._schedulePersist();
+  }
+
+  _writeCloudPhaseLog(entry, opts = {}) {
+    const gs = this.gameState;
+    if (!gs || !entry) return;
+    if (opts.drop) {
+      const id = String(entry.logId || entry.id || '');
+      if (id && Array.isArray(gs.phaseLog)) {
+        gs.phaseLog = gs.phaseLog.filter((row) => String(row?.id || '') !== id);
+      }
+      return;
+    }
+    if (opts.replacePurchase && typeof gs.replacePhaseLogRow === 'function') {
+      const who = String(entry.player?.id || entry.playerId || '');
+      const round = Math.max(1, Number(entry.round) || 1);
+      const saved = gs.replacePhaseLogRow((item) => (
+        item?.type === 'purchase'
+        && Math.max(1, Number(item.round) || 1) === round
+        && (!who || String(item.playerId || '') === who)
+      ), { ...entry, data: entry.data });
+      if (saved?.id) entry.logId = saved.id;
+      return;
+    }
+    if (typeof gs.appendPhaseLog === 'function') {
+      const saved = gs.appendPhaseLog(entry);
+      if (saved?.id) entry.logId = saved.id;
+      return;
+    }
+    const row = compactPhaseLogRow(entry, (Number(gs._phaseLogSeq) || 0) + 1);
+    if (row && Array.isArray(gs.phaseLog)) gs.phaseLog.push(row);
   }
 
   _schedulePersist() {
@@ -1506,6 +1558,9 @@ export class ActionLog {
           .filter(Boolean)
           .join('; ');
       }
+      this._writeCloudPhaseLog(units.length ? entry : { ...entry, data: { ...(entry.data || {}), message: '' } }, {
+        drop: !units.length,
+      });
       try { this._schedulePersist(); } catch { /* private mode */ }
       return true;
     }

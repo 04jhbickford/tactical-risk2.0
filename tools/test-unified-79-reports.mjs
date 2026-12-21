@@ -214,7 +214,8 @@ console.log('=== 2 AI actions stay in the local log ===');
   actionLog.setGameState(gs);
   actionLog.logLocal('placement', { message: 'Easy Bot placed infantry in Berlin', ai: true });
   const saved = JSON.stringify(gs.toJSON());
-  check('the synced doc does not store the AI action text', !saved.includes('placed infantry'));
+  check('the synced doc stores the AI action text on phaseLog',
+    saved.includes('placed infantry') && Array.isArray(gs.toJSON().phaseLog));
   check('matchLog does not gain an AI action section', (gs.matchLog || []).length === 0);
   check('schema stays 12', SCHEMA_VERSION === 12 && gs.toJSON().version === 12);
 }
