@@ -41,6 +41,8 @@ const {
   TURN_PHASES,
 } = await import(pathToFileURL(join(root, 'src/state/gameState.js')).href);
 const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')).href);
+const { phaseAdvanceClickBlocked } = await import(pathToFileURL(join(root, 'src/state/combatPhaseGate.js')).href);
+const { TechUI } = await import(pathToFileURL(join(root, 'src/ui/techUI.js')).href);
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -279,6 +281,89 @@ console.log('=== per-category tech dice UI ===');
   check('legacy hydration does not paint the same count on every button',
     !(/Air 1/.test(legacyHtml) && /Naval 1/.test(legacyHtml) && /Land 1/.test(legacyHtml) && /Economy 1/.test(legacyHtml)),
     legacyHtml.match(/pp-tech-groups[\s\S]*?<\/div>/)?.[0]);
+}
+
+console.log('=== gate mutants and mobile tray ===');
+{
+  const gs = boardGame({ techSet: 'battleSphere', techAcquisition: 'keep' });
+  gs.playerTechs.Germans = {
+    techTokens: 2,
+    unlockedTechs: [],
+    techTokensByGroup: { air: 1, naval: 0, land: 0, economy: 1 },
+  };
+  check('End Phase click is blocked while Develop Tech dice remain',
+    gs.mustRollTechDice('Germans') === true
+    && phaseAdvanceClickBlocked(gs, { heal: false }) === true);
+
+  scriptRolls(gs, [1, 1]);
+  const both = gs.rollAllTechDice('Germans');
+  check('Roll All Dice rolls both Air and Economy in one call',
+    (both.rolls || []).length === 2
+    && gs.hasRolledTechGroupThisTurn('Germans', 'air') === true
+    && gs.hasRolledTechGroupThisTurn('Germans', 'economy') === true
+    && gs.mustRollTechDice('Germans') === false,
+    both);
+  check('End Phase click is free after every Develop Tech die is rolled',
+    phaseAdvanceClickBlocked(gs, { heal: false }) === false);
+
+  const peekGame = boardGame({ techSet: 'battleSphere', techAcquisition: 'keep' });
+  peekGame.playerTechs.Germans = {
+    techTokens: 1,
+    unlockedTechs: [],
+    techTokensByGroup: { air: 0, naval: 0, land: 0, economy: 1 },
+  };
+  const peek = panelFor(peekGame);
+  peek.trayExpanded = false;
+  const peekHtml = peek._renderPhonePeekRow(peekGame.players[0], 'playing', 'develop_tech');
+  check('mobile peek shows category dice and does not duplicate Roll All Dice',
+    /Economy 1/.test(peekHtml)
+    && !/Roll All Dice/.test(peekHtml),
+    peekHtml);
+  peek.trayExpanded = true;
+  const expandedPeek = peek._renderPhonePeekRow(peekGame.players[0], 'playing', 'develop_tech');
+  check('expanded mobile tray omits the redundant peek chips',
+    expandedPeek === '',
+    expandedPeek);
+  document.documentElement.classList.add('mobile-shell');
+  document.documentElement.classList.contains = (name) => name === 'mobile-shell';
+  const mobileInline = panelFor(peekGame)._renderInlineTech(peekGame.players[0]);
+  document.documentElement.classList.contains = () => false;
+  check('mobile Develop Tech tray does not repeat the bottom Roll All Dice button',
+    /Purchase Additional Dice/.test(mobileInline) && !/Roll All Dice/.test(mobileInline),
+    mobileInline);
+  const panelSrc = readFileSync(join(root, 'src/ui/playerPanel.js'), 'utf8');
+  const css = readFileSync(join(root, 'style.css'), 'utf8');
+  check('mobile Develop Tech toggles player-panel--tech and gives the expanded sheet room',
+    panelSrc.includes("player-panel--tech")
+    && panelSrc.includes("turnPhase === TURN_PHASES.DEVELOP_TECH")
+    && css.includes('player-panel--expanded.player-panel--tech')
+    && css.includes('height: 82dvh'));
+
+  const kept = boardGame({ techSet: 'battleSphere', techAcquisition: 'keep' });
+  kept.playerTechs.Germans = {
+    techTokens: 3,
+    unlockedTechs: [],
+    techTokensByGroup: { air: 1, naval: 0, land: 0, economy: 2 },
+  };
+  scriptRolls(kept, [1]);
+  kept.rollTechDice('Germans', { groupId: 'air' });
+  const techUi = Object.create(TechUI.prototype);
+  techUi.gameState = kept;
+  check('Roll All animation counts only unrolled category dice',
+    techUi._unrolledTechDiceCount(kept.players[0]) === 2,
+    techUi._unrolledTechDiceCount(kept.players[0]));
+
+  const spent = boardGame({ techSet: 'battleSphere', techAcquisition: 'dice' });
+  spent.playerTechs.Germans.unlockedTechs = [
+    'industrialTech', 'warBonds', 'increasedProduction', 'cityState', 'convoyBlockades', 'industrialEspionage',
+  ];
+  const buy = panelFor(spent);
+  buy.techBuyGroupId = 'economy';
+  const buyHtml = buy._techPurchaseHtml(spent.players[0], (value) => String(value ?? ''));
+  check('purchase + and Max stay disabled for a category with no techs left',
+    /data-action="tech-dice-delta" data-delta="1" disabled/.test(buyHtml)
+    && /data-action="tech-dice-max" disabled/.test(buyHtml),
+    buyHtml);
 }
 
 if (failures) {

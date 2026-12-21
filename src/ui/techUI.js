@@ -3,7 +3,7 @@
 import { TECHNOLOGIES, shouldShowTechResearch } from '../state/gameState.js';
 import { promptCityState } from './cityStatePrompt.js';
 import { battleSphereEnabled, battleSphereGroupRows } from '../state/battleSphere.js';
-import { groupsWithCarriedTechTokens } from '../state/techDiceTokens.js';
+import { BATTLE_SPHERE_GROUP_IDS, groupsWithCarriedTechTokens } from '../state/techDiceTokens.js';
 import { researchableTechIds, resolveTechInfo } from '../state/radioDeception.js';
 import { setShellFlag } from './mobileShell.js';
 import { syncBottomSurfaces } from './bottomSurface.js';
@@ -500,12 +500,25 @@ export class TechUI {
     if (this.picksLeft <= 0 && this.onComplete) this.onComplete();
   }
 
+  _unrolledTechDiceCount(player) {
+    if (!player) return 0;
+    if (!battleSphereEnabled(this.gameState?.gameOptions)) {
+      return this.gameState.techTokensFor?.(player.id) || 0;
+    }
+    const legacy = this.gameState._legacyTechTokens?.(player.id) || 0;
+    if (legacy > 0) return legacy;
+    return BATTLE_SPHERE_GROUP_IDS.reduce((sum, groupId) => {
+      if (this.gameState.hasRolledTechGroupThisTurn?.(player.id, groupId)) return sum;
+      return sum + (this.gameState.techTokensFor?.(player.id, groupId) || 0);
+    }, 0);
+  }
+
   async performInlineRollAll() {
     if (!shouldShowTechResearch(this.gameState?.phase, this.gameState?.turnPhase)) return;
     if (this.gameState?.gameOptions?.techAcquisition === 'buy') return;
     const player = this.gameState.currentPlayer;
     if (!player || !this.gameState.mustRollTechDice?.(player.id)) return;
-    const total = this.gameState.techTokensFor?.(player.id) || 0;
+    const total = this._unrolledTechDiceCount(player);
     this._showCenteredDiceResult(total, null, true);
     await new Promise(resolve => setTimeout(resolve, 1200));
     const result = this.gameState.rollAllTechDice

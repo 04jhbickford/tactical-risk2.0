@@ -18140,6 +18140,26 @@ html.mobile-shell .player-panel--expanded.player-panel--mobilize .pp-inline-mobi
   max-height: 132px;
 }
 
+/* Expanded Develop Tech: category buttons, purchase, and Roll All must sit
+   above the pinned phase bar. The 30dvh sheet hid Purchase Additional Dice. */
+html.mobile-shell #sidebar.player-panel--expanded.player-panel--tech,
+html.mobile-shell .player-panel.player-panel--expanded.player-panel--tech {
+  height: 82dvh;
+  max-height: 82dvh;
+}
+
+html.mobile-shell .player-panel--expanded.player-panel--tech .pp-content,
+html.mobile-shell .player-panel--expanded.player-panel--tech .phone-tray-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+html.mobile-shell .player-panel--expanded.player-panel--tech .phone-tray-body {
+  padding-bottom: 8px;
+}
+
 @media (max-width: 640px), (max-height: 640px) and (max-width: 1023px) {
   html,
   body {

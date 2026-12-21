@@ -2074,13 +2074,13 @@ export class PlayerPanel {
   _renderUnsafe() {
     this.syncPlotCourse();
     if (!this.gameState) {
-      this.el.classList.remove('player-panel--peek', 'player-panel--expanded', 'player-panel--place-tray', 'player-panel--mobilize');
+      this.el.classList.remove('player-panel--peek', 'player-panel--expanded', 'player-panel--place-tray', 'player-panel--mobilize', 'player-panel--tech');
       this.contentEl.innerHTML = '<div class="pp-loading">Loading match…</div>';
       return;
     }
     const player = this.gameState.currentPlayer;
     if (!player) {
-      this.el.classList.remove('player-panel--peek', 'player-panel--expanded', 'player-panel--place-tray', 'player-panel--mobilize');
+      this.el.classList.remove('player-panel--peek', 'player-panel--expanded', 'player-panel--place-tray', 'player-panel--mobilize', 'player-panel--tech');
       this.contentEl.innerHTML = '<div class="pp-loading">Loading match…</div>';
       return;
     }
@@ -2162,6 +2162,7 @@ export class PlayerPanel {
     this.el.classList.toggle('player-panel--expanded', mobile && !peek);
     this.el.classList.toggle('player-panel--place-tray', phoneTray && !peek);
     this.el.classList.toggle('player-panel--mobilize', mobile && turnPhase === TURN_PHASES.MOBILIZE);
+    this.el.classList.toggle('player-panel--tech', mobile && phase === GAME_PHASES.PLAYING && turnPhase === TURN_PHASES.DEVELOP_TECH);
 
     if (mobile) {
       html += peek ? '' : this._renderSeatChip(chrome);
@@ -3852,6 +3853,7 @@ export class PlayerPanel {
     const available = this.gameState.getAvailableTechs?.(player.id, null) || [];
     const rows = battleSphereGroupRows(available);
     const selected = this.techBuyGroupId;
+    const selectedRow = rows.find((group) => group.id === selected);
     const bought = selected ? (this.gameState.techDiceBoughtThisTurn?.(player.id, selected) || 0) : 0;
     const rolled = selected ? this._techGroupRolled(player, selected) : false;
     const chips = rows.map((group) => {
@@ -3859,7 +3861,7 @@ export class PlayerPanel {
       const blocked = !group.selectable || this._techGroupRolled(player, group.id);
       return `<button type="button" class="pp-action-btn ${on ? 'primary' : 'secondary'}" data-action="tech-buy-group" data-group="${esc(group.id)}" aria-pressed="${on ? 'true' : 'false'}" ${blocked ? 'disabled' : ''}>${esc(group.label)}</button>`;
     }).join('');
-    const canAdd = !!selected && !rolled && maxDice > 0;
+    const canAdd = !!selected && !!selectedRow?.selectable && !rolled && maxDice > 0;
     const canSub = !!selected && !rolled && bought > 0;
     return `
       <div class="pp-tech-purchase">
@@ -3942,9 +3944,13 @@ export class PlayerPanel {
       html += `<p class="pp-tech-item-desc">Technologies are bought during Purchase for ${DIRECT_TECH_IPC_COST} IPCs each.</p>`;
     } else if (sphere) {
       html += this._techPurchaseHtml(player, esc);
-      const total = this._techDiceAvailable(player, null);
-      const canRollAll = !!this.gameState.mustRollTechDice?.(player.id);
-      html += `<button type="button" class="pp-action-btn primary" data-action="roll-all-tech" ${canRollAll && total > 0 ? '' : 'disabled'}>Roll All Dice</button>`;
+      // Phone confirm bar already owns Roll All Dice. A second copy in the
+      // tray stacked the same CTA above the pinned bar.
+      if (!isMobileShell()) {
+        const total = this._techDiceAvailable(player, null);
+        const canRollAll = !!this.gameState.mustRollTechDice?.(player.id);
+        html += `<button type="button" class="pp-action-btn primary" data-action="roll-all-tech" ${canRollAll && total > 0 ? '' : 'disabled'}>Roll All Dice</button>`;
+      }
     } else if (rolled) {
       html += `<p class="pp-tech-item-desc">Research dice already rolled this turn.</p>`;
     } else {
@@ -4396,15 +4402,15 @@ export class PlayerPanel {
       }
       return picks ? `<div class="pp-tech-list">${picks}</div>` : '';
     } else if (shouldShowTechResearch(phase, turnPhase) && battleSphereEnabled(this.gameState?.gameOptions) && !this.gameState.mustPickTech?.(player.id)) {
+      // Expanded tray already shows the category buttons and purchase row.
+      // Peek keeps the category buttons; Roll All Dice stays on the bottom bar.
+      if (this.trayExpanded) return '';
       const esc = (value) => String(value ?? '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
       chips += this._techGroupHtml(player, esc);
-      if (this.gameState.mustRollTechDice?.(player.id)) {
-        chips += `<button type="button" class="pp-action-btn primary" data-action="roll-all-tech">Roll All Dice</button>`;
-      }
     } else if (shouldShowTechResearch(phase, turnPhase) && this._techRolledThisTurn(player) && !this.gameState.mustPickTech?.(player.id)) {
       return '';
     } else if (shouldShowTechResearch(phase, turnPhase)) {

@@ -12,6 +12,8 @@ Battle Sphere Develop Tech shows each category's own dice: `Air 0`, `Naval 0`, `
 
 Reports 1584109065590542430, 1584269819350483024 (robfox007). Approved under standing rule t7642u.
 
+Phone Develop Tech at 390px keeps one Roll All Dice on the bottom bar. Expanding the tray shows the category buttons and Purchase Additional Dice above that bar, so Economy, +, and Air can be tapped. The expanded sheet is tall enough for those controls, and the tray no longer repeats the peek chips or a second Roll All Dice.
+
 Receipt: `node tools/test-unified-103-tech-dice.mjs`.
 
 ## 12.20.26 — Conduct Combat End Phase click and single-player resign / Quit Game
