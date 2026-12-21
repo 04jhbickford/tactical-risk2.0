@@ -381,14 +381,15 @@ console.log('=== C carried tech dice ===');
   }
   const keep = techState('keep');
   keep.gs.nextPhase();
-  check('keep + 3 carried + End Phase rolls 3 dice once',
-    keep.rolls() === 3
+  check('keep + 3 carried cannot leave Develop Tech before the roll',
+    keep.rolls() === 0
     && keep.gs.playerTechs.British.techTokens === 3
-    && keep.gs.turnPhase === TURN_PHASES.PURCHASE,
+    && keep.gs.turnPhase === TURN_PHASES.DEVELOP_TECH,
     { rolls: keep.rolls(), tokens: keep.gs.playerTechs.British.techTokens, phase: keep.gs.turnPhase });
-  keep.gs.turnPhase = TURN_PHASES.DEVELOP_TECH;
+  keep.gs.rollTechDice('British');
   keep.gs.nextPhase();
-  check('a roll already made this turn is not repeated', keep.rolls() === 3);
+  check('a roll already made this turn is not repeated',
+    keep.rolls() === 3 && keep.gs.turnPhase === TURN_PHASES.PURCHASE);
 
   const bought = techState('keep');
   bought.gs.rollTechDice('British');
@@ -403,12 +404,20 @@ console.log('=== C carried tech dice ===');
 
   const dice = techState('dice');
   dice.gs.nextPhase();
-  check('non-keep dice mode does not auto-roll', dice.rolls() === 0 && dice.gs.playerTechs.British.techTokens === 3);
+  check('non-keep dice mode does not auto-roll and cannot leave with unrolled dice',
+    dice.rolls() === 0
+    && dice.gs.playerTechs.British.techTokens === 3
+    && dice.gs.turnPhase === TURN_PHASES.DEVELOP_TECH);
 
   const ai = techState('keep');
   ai.gs.players[0].isAI = true;
   ai.gs.nextPhase();
-  check('AI leave of Develop Tech rolls carried tokens once', ai.rolls() === 3);
+  check('AI leave of Develop Tech does not auto-roll leftover dice',
+    ai.rolls() === 0 && ai.gs.turnPhase === TURN_PHASES.DEVELOP_TECH);
+  ai.gs.rollTechDice('British');
+  ai.gs.nextPhase();
+  check('AI leave of Develop Tech proceeds after the carried tokens are rolled',
+    ai.rolls() === 3 && ai.gs.turnPhase === TURN_PHASES.PURCHASE);
 }
 
 console.log('=== D resign after victory ===');

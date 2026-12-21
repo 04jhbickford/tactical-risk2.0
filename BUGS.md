@@ -2,6 +2,18 @@
 
 ---
 
+## 12.21.26 — Keep unused tech 6s and per-category tech dice
+
+Stamp `V2.81.57-unified.103`. Schema stays 12. Two Develop Tech wishes.
+
+Keep Dice Tokens with Multiple Successes off used to spend every rolled die as soon as any 6 appeared. Three dice that all hit 6 granted one technology and kept nothing. A granted technology now spends one die. Misses and unused 6s stay for the next round, including Battle Sphere dice on the category they were bought for. Multiple Successes on still awards every 6, capped at the techs left, and keeps the dice that did not grant a technology. Keep Dice Tokens off still carries nothing over.
+
+Battle Sphere Develop Tech shows each category's own dice: `Air 0`, `Naval 0`, `Land 0`, `Economy 1`. Purchase Additional Dice asks which category to buy for, deducts 5 IPCs, and updates that button at once. A category button rolls that category. Roll All Dice rolls every category that still has dice. Rolling one category does not lock the others. Develop Tech cannot end while unrolled dice remain. An old save that stored only a scalar carried count is placed on one category so the same number is not painted on every button. Classic research is unchanged.
+
+Reports 1584109065590542430, 1584269819350483024 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-103-tech-dice.mjs`.
+
 ## 12.20.26 — Conduct Combat End Phase click and single-player resign / Quit Game
 
 Stamp `V2.81.57-unified.102`. Schema stays 12. Two playtest bugs.

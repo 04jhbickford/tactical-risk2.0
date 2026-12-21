@@ -339,6 +339,7 @@ console.log('=== battle sphere ===');
 
   const sphere = techBoard({ chooseTechnology: false, techSet: 'battleSphere' });
   sphere.playerTechs.British.techTokens = 1;
+  sphere.playerTechs.British.techTokensByGroup = { air: 0, naval: 1, land: 0, economy: 0 };
   let i = 0;
   const script = [6, 1, 2, 3, 4, 5];
   sphere._rollDie = () => script[i++] ?? 1;
@@ -403,7 +404,7 @@ console.log('=== battle sphere ===');
   check('AI does not crash when every group is empty',
     !emptyCrash
     && emptyAi.turnPhase === TURN_PHASES.PURCHASE
-    && (emptyAi.playerTechs.British.techTokens || 0) === 1,
+    && (emptyAi.playerTechs.British.techTokens || 0) === 0,
     emptyCrash?.message || emptyAi.turnPhase);
 }
 

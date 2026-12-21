@@ -1,4 +1,4 @@
-// V2.81.57-unified.102 — grey undo and undone lines in the Log.
+// V2.81.57-unified.103 — grey undo and undone lines in the Log.
 // Run: node tools/test-unified-96-undo-log-style.mjs
 
 import { readFileSync } from 'node:fs';
@@ -138,14 +138,14 @@ console.log('=== stamp and contrast ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const css = readFileSync(join(root, 'style.css'), 'utf8');
-  check('display stamp is V2.81.57-unified.102', GAME_VERSION === 'V2.81.57-unified.102');
+  check('display stamp is V2.81.57-unified.103', GAME_VERSION === 'V2.81.57-unified.103');
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins .97', [
-    'name="tr-game-version" content="V2.81.57-unified.102"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.102'",
-    "var LOCKED = 'V2.81.57-unified.102'",
-    'style.css?v=V2.81.57-unified.102',
-    'src/main.js?v=V2.81.57-unified.102',
+    'name="tr-game-version" content="V2.81.57-unified.103"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.103'",
+    "var LOCKED = 'V2.81.57-unified.103'",
+    'style.css?v=V2.81.57-unified.103',
+    'src/main.js?v=V2.81.57-unified.103',
   ].every((pin) => html.includes(pin)));
   check('no .95 pin remains', !html.includes('unified.95') && !readFileSync(join(root, 'src/version.js'), 'utf8').includes("GAME_VERSION = 'V2.81.57-unified.95'"));
   const undoAt = css.indexOf('Undo rows reuse');

@@ -1,4 +1,4 @@
-// V2.81.57-unified.102 — Battle Sphere tech rules, carried dice, one roll, Game Rules.
+// V2.81.57-unified.103 — Battle Sphere tech rules, carried dice, one roll, Game Rules.
 // Run: node tools/test-unified-99-battlesphere-tech.mjs
 
 import { readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.102';
+const STAMP = 'V2.81.57-unified.103';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -119,7 +119,7 @@ function panelFor(gs) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.102', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.103', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins .99', [
     `name="tr-game-version" content="${STAMP}"`,
@@ -187,7 +187,8 @@ console.log('=== (b) Keep Dice Tokens per category ===');
     && /Economy 1/.test(html)
     && html.includes('has-carried'),
     html.match(/pp-tech-groups[\s\S]*?<\/div>/)?.[0]);
-  check('turn 2 Roll is visible at 0 new IPCs', html.includes('data-action="roll-tech"') && html.includes('Roll 1 carried'));
+  check('turn 2 Economy can be rolled at 0 new IPCs',
+    html.includes('data-action="roll-tech-group"') && html.includes('Economy 1') && html.includes('Roll All Dice'));
 
   gs._rollDie = () => 1;
   const air = gs.rollTechDice('Germans', { groupId: 'air' });
@@ -215,8 +216,8 @@ console.log('=== (c) Roll at 0 IPCs with carried dice ===');
     techTokensByGroup: { air: 0, naval: 0, land: 0, economy: 1 },
   };
   const sphereHtml = panelFor(sphere)._renderInlineTech(sphere.players[0]);
-  check('Battle Sphere carried dice show Roll at 0 IPCs',
-    sphereHtml.includes('data-action="roll-tech"') && sphereHtml.includes('Roll 1 carried'),
+  check('Battle Sphere carried dice show Economy 1 at 0 IPCs',
+    sphereHtml.includes('Economy 1') && sphereHtml.includes('Roll All Dice') && /Air 0/.test(sphereHtml),
     sphereHtml.slice(0, 800));
 }
 

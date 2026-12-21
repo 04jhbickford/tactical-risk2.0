@@ -144,19 +144,26 @@ console.log('=== 1 breakthrough must be picked before Develop Tech ends ===');
   const kept = techGame({ mode: 'keep', tokens: 2 });
   kept._rollDie = () => 6;
   kept.nextPhase();
+  check('Develop Tech stays open while carried dice are unrolled',
+    kept.turnPhase === TURN_PHASES.DEVELOP_TECH
+    && (kept.playerTechs.British.techTokens || 0) === 2);
+  kept.rollTechDice('British');
+  kept.nextPhase();
   check('a carried 6 is not left behind when Develop Tech ends',
     kept.turnPhase === TURN_PHASES.DEVELOP_TECH
     && kept.mustPickTech('British') === true
-    && (kept.playerTechs.British.techTokens || 0) === 0);
+    && (kept.playerTechs.British.techTokens || 0) === 1);
 
   const miss = techGame({ mode: 'keep', tokens: 2 });
   miss._rollDie = () => 1;
+  miss.rollTechDice('British');
   miss.nextPhase();
   check('a carried miss still ends the phase and keeps the dice',
     miss.turnPhase === TURN_PHASES.PURCHASE && miss.playerTechs.British.techTokens === 2);
 
   const ai = techGame({ ai: true, mode: 'keep', tokens: 1 });
   ai._rollDie = () => 6;
+  ai.rollTechDice('British');
   ai.nextPhase();
   check('an AI breakthrough is chosen and the phase ends',
     ai.turnPhase === TURN_PHASES.PURCHASE

@@ -5307,6 +5307,27 @@ html:not(.mobile-shell) .pp-inline-placement .pp-unit-list {
   margin-left: auto;
 }
 
+.pp-tech-purchase {
+  margin: 0 0 12px;
+}
+
+.pp-tech-purchase-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e8dcc4;
+  margin: 0 0 8px;
+}
+
+.pp-tech-buy-groups {
+  margin-bottom: 8px;
+}
+
+.pp-inline-tech > .pp-action-btn[data-action="roll-all-tech"] {
+  width: 100%;
+  min-height: 44px;
+  margin: 0 0 12px;
+}
+
 .pp-tech-list {
   margin-top: 12px;
   border-top: 1px solid rgba(255,255,255,0.1);
