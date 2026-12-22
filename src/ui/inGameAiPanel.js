@@ -18,6 +18,7 @@ function rulesBodyHtml(text) {
     if (!lines.length) return '';
     const heading = /^(Primary Priorities|Secondary Priorities:?|Technology [Pp]riorities:?)/.test(lines[0]);
     const items = [];
+    const dashes = [];
     const paras = [];
     let title = '';
     for (const line of lines) {
@@ -25,14 +26,27 @@ function rulesBodyHtml(text) {
         title = line.replace(/:$/, '');
         continue;
       }
+      if (!title && heading && line === lines[0] && /^Technology [Pp]riorities:?$/.test(line)) {
+        title = line.replace(/:$/, '');
+        continue;
+      }
       const numbered = line.match(/^\d+\.\s+(.*)$/);
-      if (numbered) items.push(numbered[1]);
-      else paras.push(line);
+      if (numbered) {
+        items.push(numbered[1]);
+        continue;
+      }
+      const dashed = line.match(/^[-–]\s*(.*)$/);
+      if (dashed) {
+        dashes.push(dashed[1]);
+        continue;
+      }
+      paras.push(line);
     }
     const head = title ? `<h5>${escapeText(title)}</h5>` : '';
     const list = items.length ? `<ol>${items.map((item) => `<li>${escapeText(item)}</li>`).join('')}</ol>` : '';
+    const bullets = dashes.length ? `<ul>${dashes.map((item) => `<li>${escapeText(item)}</li>`).join('')}</ul>` : '';
     const copy = paras.map((line) => `<p>${escapeText(line)}</p>`).join('');
-    return `${head}${list}${copy}`;
+    return `${head}${list}${bullets}${copy}`;
   }).join('')}</div>`;
 }
 

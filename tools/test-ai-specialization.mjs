@@ -78,6 +78,9 @@ check('known ids stay', ['general', 'admiral', 'infantry_man', 'blitzkrieg', 'lo
 check('legacy Bombadere loads as Bombardier',
   normalizeAiSpecialization('bombadere') === 'bombardier'
   && normalizeAiSpecialization('Bombadere') === 'bombardier');
+check('legacy blitzkreig loads as Blitzkrieg',
+  normalizeAiSpecialization('blitzkreig') === 'blitzkrieg'
+  && normalizeAiSpecialization('Blitzkreig') === 'blitzkrieg');
 check('labels are the lobby names',
   AI_SPECIALIZATIONS.map((row) => row.name).join(',')
   === 'General,Admiral,Infantry Man,Blitzkrieg,Logistics Officer,Bombardier,Rico');
@@ -106,11 +109,13 @@ console.log('=== difficulty stays independent ===');
 const easyAdmiral = layeredKnobs('easy', 'admiral', { nukes: true });
 const easyGeneral = layeredKnobs('easy', 'general');
 const hardestBlitz = layeredKnobs('hardest', 'blitzkrieg');
-check('specialization does not change the difficulty ratios',
+check('Admiral keeps the difficulty ratios',
   easyAdmiral.attackRatio === easyGeneral.attackRatio
   && easyAdmiral.attackCap === difficultyKnobs('easy').attackCap
-  && easyAdmiral.losingTradeForWin === false
-  && hardestBlitz.attackRatio === difficultyKnobs('hardest').attackRatio
+  && easyAdmiral.losingTradeForWin === false);
+check('Blitzkrieg accepts an even trade and keeps Hardest losing-trade-for-win',
+  hardestBlitz.attackRatio === 1
+  && layeredKnobs('easy', 'blitzkrieg').attackRatio === 1
   && hardestBlitz.losingTradeForWin === true
   && hardestBlitz.specialization === 'blitzkrieg');
 check('Hardest may still take a bad trade, Easier may not',
@@ -133,6 +138,11 @@ check('bombardier prefers heavy bombers, then long range aircraft',
 check('admiral prefers a naval Battle Sphere technology',
   preferredTechId('admiral', ['jets', 'superSubs', 'industrialTech']) === 'superSubs'
   && preferredTechId('admiral', ['heavyBombers', 'expandedCarriers']) === 'expandedCarriers');
+check('blitzkrieg prefers Mobile Artillery, then Jets, then Increased Production',
+  preferredTechId('blitzkrieg', ['jets', 'mobileArtillery', 'increasedProduction', 'industrialTech']) === 'mobileArtillery'
+  && preferredTechId('blitzkrieg', ['jets', 'increasedProduction']) === 'jets'
+  && preferredTechId('blitzkrieg', ['increasedProduction', 'industrialTech']) === 'increasedProduction'
+  && preferredTechId('blitzkreig', ['jets', 'industrialTech']) === 'jets');
 check('a missing named tech is skipped',
   techBias('logistics_officer', ['jets', 'rockets']).pick == null
   && preferredTechId('logistics_officer', ['jets', 'rockets']) === 'jets'

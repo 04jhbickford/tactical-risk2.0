@@ -1,5 +1,7 @@
-// Admiral and Bombardier combat / non-combat helpers.
+// Admiral, Bombardier, and Blitzkrieg combat / non-combat helpers.
 // Core capital defense still runs first in aiController.
+
+import { unitMoveRange } from '../state/techStats.js';
 
 const CHEAP_NAVAL = Object.freeze(['submarine', 'destroyer']);
 const WARSHIP_TYPES = Object.freeze(['submarine', 'destroyer', 'cruiser', 'battleship', 'carrier']);
@@ -307,4 +309,152 @@ export function bombardierHasInfantryFloor(gameState, playerId, pending = []) {
     .filter((row) => row.owner === playerId && row.type === 'infantry')
     .reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
   return owned + queued > 0;
+}
+
+const BLITZ_MOBILE = Object.freeze(['armour', 'mechanizedInfantry']);
+const BLITZ_AIR = Object.freeze(['fighter', 'bomber', 'tacticalBomber']);
+
+function attackPowerOf(units, unitDefs) {
+  let power = 0;
+  for (const unit of units || []) {
+    const def = unitDefs?.[unit.type];
+    if (!def) continue;
+    power += (Number(def.attack) || 0) * (Number(unit.quantity) || 0);
+  }
+  return power;
+}
+
+export function blitzkriegMobileCount(units) {
+  return (units || [])
+    .filter((unit) => BLITZ_MOBILE.includes(unit.type))
+    .reduce((sum, unit) => sum + qty(unit), 0);
+}
+
+// Leave mobile units behind when the same stack can still take another
+// lightly held territory. One unit is enough for an empty land.
+export function splitBlitzkriegCommitments(unitsToMove, {
+  remainingTargets = 0,
+  defensePower = 0,
+  unitDefs = null,
+} = {}) {
+  const rows = (unitsToMove || []).map((row) => ({ ...row }));
+  if (remainingTargets < 1 || !rows.length) return rows;
+  const mobile = rows.filter((row) => BLITZ_MOBILE.includes(row.type));
+  const mobileQty = mobile.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
+  if (mobileQty < 2) return rows;
+  const need = Math.max(1, Math.ceil((Number(defensePower) || 0) / 3) || 1);
+  let keep = Math.min(mobileQty - 1, Math.max(1, mobileQty - need));
+  if (defensePower <= 0) keep = mobileQty - 1;
+  for (const row of mobile) {
+    if (keep <= 0) break;
+    const drop = Math.min(keep, Math.max(0, (Number(row.quantity) || 0) - (defensePower <= 0 ? 1 : 0)));
+    if (drop <= 0) continue;
+    row.quantity -= drop;
+    keep -= drop;
+  }
+  const kept = rows.filter((row) => (Number(row.quantity) || 0) > 0);
+  if (attackPowerOf(kept, unitDefs) + 0.01 < (Number(defensePower) || 0) && defensePower > 0) {
+    return (unitsToMove || []).map((row) => ({ ...row }));
+  }
+  return kept.length ? kept : (unitsToMove || []).map((row) => ({ ...row }));
+}
+
+function landReach(gameState, from, to, range, playerId) {
+  if (from === to) return true;
+  if ((gameState.getConnections?.(from) || []).includes(to) && range >= 1) return true;
+  return !!gameState.canLandUnitReach?.(from, to, range, playerId, true);
+}
+
+export function blitzkriegTwoMoveTargets(gameState, playerId, unitDefs) {
+  const found = [];
+  const seen = new Set();
+  for (const territory of gameState.territories || []) {
+    if (territory.isWater) continue;
+    if (gameState.getOwner(territory.name) !== playerId) continue;
+    const movers = ownedUnits(gameState, territory.name, playerId).filter((unit) => {
+      const range = unitMoveRange(gameState, playerId, unit.type, unitDefs?.[unit.type], 1);
+      return range >= 2 && (unitDefs?.[unit.type]?.attack || 0) > 0 && !unitDefs?.[unit.type]?.isAir;
+    });
+    if (!movers.length) continue;
+    const maxRange = Math.max(...movers.map((unit) => (
+      unitMoveRange(gameState, playerId, unit.type, unitDefs?.[unit.type], 1)
+    )));
+    for (const dest of gameState.territories || []) {
+      if (dest.isWater || dest.name === territory.name) continue;
+      const owner = gameState.getOwner(dest.name);
+      if (!isEnemy(gameState, playerId, owner)) continue;
+      if ((gameState.getConnections?.(territory.name) || []).includes(dest.name)) continue;
+      if (!movers.some((unit) => landReach(
+        gameState,
+        territory.name,
+        dest.name,
+        unitMoveRange(gameState, playerId, unit.type, unitDefs?.[unit.type], 1),
+        playerId,
+      ))) continue;
+      const key = `${territory.name}>${dest.name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push({
+        source: territory.name,
+        territory: dest.name,
+        range: maxRange,
+      });
+    }
+  }
+  return found;
+}
+
+function battleHasBlitzForce(gameState, playerId, name) {
+  return stacksAt(gameState, name).some((unit) => (
+    unit.owner === playerId && BLITZ_MOBILE.includes(unit.type) && qty(unit) > 0
+  ));
+}
+
+function contestedBlitzBattles(gameState, playerId) {
+  const names = [];
+  for (const territory of gameState.territories || []) {
+    if (territory.isWater) continue;
+    if (!battleHasBlitzForce(gameState, playerId, territory.name)) continue;
+    const hostile = stacksAt(gameState, territory.name).some((unit) => (
+      isEnemy(gameState, playerId, unit.owner) && qty(unit) > 0 && unit.type !== 'factory'
+    ));
+    if (hostile) names.push(territory.name);
+  }
+  return names;
+}
+
+export function planBlitzkriegSupport({
+  gameState,
+  playerId,
+  unitDefs,
+  jets = false,
+  mobileArtillery = false,
+} = {}) {
+  const battles = contestedBlitzBattles(gameState, playerId);
+  const orders = [];
+  if (!battles.length) return orders;
+  const airTypes = jets ? ['fighter', 'bomber', 'tacticalBomber'] : BLITZ_AIR;
+  for (const dest of battles) {
+    for (const [from, stacks] of Object.entries(gameState.units || {})) {
+      if (from === dest) continue;
+      for (const unit of stacks || []) {
+        if (!unit || unit.owner !== playerId || unit.moved || qty(unit) <= 0) continue;
+        const def = unitDefs?.[unit.type];
+        if (!def) continue;
+        if (airTypes.includes(unit.type) && def.isAir) {
+          const range = unitMoveRange(gameState, playerId, unit.type, def, def.movement || 4);
+          if (!gameState.canAirUnitReach?.(from, dest, range)) continue;
+          orders.push({ from, to: dest, type: unit.type, quantity: qty(unit) });
+          continue;
+        }
+        if (mobileArtillery && unit.type === 'artillery') {
+          const range = unitMoveRange(gameState, playerId, unit.type, def, 1);
+          if (range < 2) continue;
+          if (!landReach(gameState, from, dest, range, playerId)) continue;
+          orders.push({ from, to: dest, type: unit.type, quantity: qty(unit) });
+        }
+      }
+    }
+  }
+  return orders;
 }

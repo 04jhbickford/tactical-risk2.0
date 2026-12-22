@@ -1,6 +1,6 @@
 // Player-facing In-Game AI rules. Layout reads this object only.
-// Admiral and Bombardier carry the written specialization rules.
-// General, Infantry Man, Blitzkrieg, and Logistics Officer stay unwritten.
+// Admiral, Blitzkrieg, and Bombardier carry the written specialization rules.
+// General, Infantry Man, and Logistics Officer stay unwritten.
 
 import { AI_LEVELS } from './difficulty.js';
 import { CORE_STRATEGY_FOLLOW_LINE } from './coreStrategies.js';
@@ -30,6 +30,22 @@ export const ADMIRAL_RULES = [
   'Technology Priorities: Any technology on the \'naval\' track of \'Battle sphere\'.',
 ].join('\n');
 
+export const BLITZKRIEG_RULES = [
+  'Primary Priorities',
+  '1. This in-game-AI should prioritize purchasing tank units as its main offensive more expensive unit and mechanized infantry (if available) as its main infantry unit. It should also purchase fighters and bombers secondarily. This in-game AI does not prioritize naval unit purchases.',
+  '',
+  'Secondary Priorities:',
+  '1. Take as many territories as possible.',
+  '2. Be aggressive in decisions to attack vs not attack. Equal trades of units is acceptable.',
+  '3. If the ‘Mobile Artillery’ technology is won, this in-game AI can/should also prioritize artillery (now with two movement) to attack with its tanks and mechanized infantry.',
+  '4. If the ‘Jets’ technology is won, this in-game AI can/should also prioritize additional fighter unit purchases to attack with its tanks and mechanized infantry.',
+  '',
+  'Technology priorities:',
+  '- Mobile Artillery',
+  '- Jets',
+  '- Increased Production',
+].join('\n');
+
 export const BOMBARDIER_RULES = [
   'Primary Priorities',
   '1. This in-game-AI should prioritize purchasing bomber units as its main offensive more expensive unit (vs artillery, tanks, fighters, or naval units), however this in-game-AI should have a balanced force (for example not buying only bombers and having no infantry or defensive units).',
@@ -55,7 +71,7 @@ export const IN_GAME_AI_SPECIALIZATIONS = Object.freeze([
   Object.freeze({ id: 'general', name: 'General', rules: '' }),
   Object.freeze({ id: 'admiral', name: 'Admiral', rules: ADMIRAL_RULES }),
   Object.freeze({ id: 'infantry_man', name: 'Infantry Man', rules: '' }),
-  Object.freeze({ id: 'blitzkrieg', name: 'Blitzkrieg', rules: '' }),
+  Object.freeze({ id: 'blitzkrieg', name: 'Blitzkrieg', rules: BLITZKRIEG_RULES }),
   Object.freeze({ id: 'logistics_officer', name: 'Logistics Officer', rules: '' }),
   Object.freeze({ id: 'bombardier', name: 'Bombardier', rules: BOMBARDIER_RULES }),
 ]);
