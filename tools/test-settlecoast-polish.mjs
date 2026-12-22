@@ -224,9 +224,10 @@ check('home tiles include Local, Online, How to Play, Leaderboards, and Game Log
   && /data-action="leaderboards"/.test(lobbySrc)
   && /data-action="game-logs"/.test(lobbySrc)
   && /Start here/.test(lobbySrc));
-check('Rules guest path has contents jump + no-sign-in kicker',
+check('Rules path has contents jump and How to Play kicker',
   /rules-contents-select/.test(rulesSrc)
-  && /no sign-in/.test(rulesSrc));
+  && /How to Play/.test(rulesSrc)
+  && !/no sign-in/.test(rulesSrc));
 check('phone phase guide sits above the leftover sidebar so Got it is hittable',
   /html\.mobile-shell \.phase-guide \{[\s\S]*?bottom:\s*calc\(var\(--mobile-cta/.test(css)
   && /html\.mobile-shell \.phase-guide \{[\s\S]*?z-index:\s*75/.test(css)

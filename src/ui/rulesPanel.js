@@ -149,7 +149,7 @@ export class RulesPanel {
       <div class="rules-content">
         <div class="rules-header">
           <div class="rules-header-copy">
-            <p class="rules-kicker">How to Play · no sign-in</p>
+            <p class="rules-kicker">How to Play</p>
             <h2>Game Rules</h2>
           </div>
           <button class="rules-close">✕</button>

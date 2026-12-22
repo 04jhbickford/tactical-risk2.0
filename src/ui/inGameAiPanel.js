@@ -9,6 +9,33 @@ function escapeText(value) {
     .replace(/>/g, '&gt;');
 }
 
+function rulesBodyHtml(text) {
+  const raw = String(text || '').trim();
+  if (!raw || raw === 'Rules not written') return `<p>${escapeText(raw || 'Rules not written')}</p>`;
+  const blocks = raw.split(/\n{2,}/);
+  return `<div class="in-game-ai-rules">${blocks.map((block) => {
+    const lines = block.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (!lines.length) return '';
+    const heading = /^(Primary Priorities|Secondary Priorities:?|Technology [Pp]riorities:?)/.test(lines[0]);
+    const items = [];
+    const paras = [];
+    let title = '';
+    for (const line of lines) {
+      if (!title && heading && line === lines[0] && !/^\d+\./.test(line) && !/^Technology /i.test(line)) {
+        title = line.replace(/:$/, '');
+        continue;
+      }
+      const numbered = line.match(/^\d+\.\s+(.*)$/);
+      if (numbered) items.push(numbered[1]);
+      else paras.push(line);
+    }
+    const head = title ? `<h5>${escapeText(title)}</h5>` : '';
+    const list = items.length ? `<ol>${items.map((item) => `<li>${escapeText(item)}</li>`).join('')}</ol>` : '';
+    const copy = paras.map((line) => `<p>${escapeText(line)}</p>`).join('');
+    return `${head}${list}${copy}`;
+  }).join('')}</div>`;
+}
+
 export function inGameAiPanelHtml(model = inGameAiRulesModel()) {
   const core = model.core.map((line, index) => (
     `<li>${escapeText(line)}</li>`
@@ -22,7 +49,7 @@ export function inGameAiPanelHtml(model = inGameAiRulesModel()) {
   const specializations = model.specializations.map((row) => `
     <div class="in-game-ai-block" data-ai-specialization="${escapeText(row.id)}">
       <h4>${escapeText(row.name)}</h4>
-      <p>${escapeText(row.rules)}</p>
+      ${rulesBodyHtml(row.rules)}
     </div>
   `).join('');
   return `

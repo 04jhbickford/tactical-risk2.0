@@ -36,12 +36,26 @@ import {
   countOwned,
   isIslandCapital,
   landMoveTargets,
+  pickAdmiralAssault,
   pickIslandAssault,
   pickSecondaryFactorySite,
   pickTransportLoad,
   pickTransportSail,
+  planAdmiralNavyPurchases,
   planIslandNavyPurchases,
 } from './islandNavy.js';
+import {
+  admiralSeaZone,
+  bombardierHasInfantryFloor,
+  destroyerInSea,
+  filterBomberCommitments,
+  planBomberGuard,
+  planDestroyerEscort,
+  planFleetAttack,
+  planLandBridgeBlock,
+  territoryPutsBombersInFactoryRange,
+  transportsLackDestroyer,
+} from './specializationMoves.js';
 import {
   capitalApproachThreats,
   capitalIsLost,
@@ -756,24 +770,32 @@ export class AIController {
       }
     }
 
-    // Admiral buys a transport and an escort from a coastal capital even
-    // when a land path exists. The island plan above already did that
-    // job, so this runs only when that plan was skipped. Land buys follow.
-    if (navalOn && !buyBoats && knobs.preferBoats && !strategy.threatenedCapital && capitalZone) {
-      const sea = adjacentSeas(this.gameState.territoryByName, capital)[0];
-      if (sea) {
-        const plan = planIslandNavyPurchases({
+    // Admiral buys navy from a sea-adjacent capital even when a land path
+    // exists. A destroyer escorts each transport. Land buys follow unless
+    // the island plan already spent the purse. Threatened capitals skip this.
+    if (navalOn && knobs.preferBoats && !strategy.threatenedCapital && capitalZone) {
+      const sea = admiralSeaZone(this.gameState, player.id)
+        || adjacentSeas(this.gameState.territoryByName, capital)[0];
+      if (sea && (!buyBoats || transportsLackDestroyer(this.gameState, player.id)
+        || countOwned(this.gameState.units, player.id, ['transport']) < 1)) {
+        const plan = planAdmiralNavyPurchases({
           ipcs: remaining,
           unitDefs: this.unitDefs,
-          transportCount: countOwned(this.gameState.units, player.id, ['transport']),
-          escortCount: countOwned(this.gameState.units, player.id, ['submarine', 'destroyer', 'cruiser', 'battleship', 'carrier']),
+          transportCount: countOwned(this.gameState.units, player.id, ['transport'])
+            + purchased.filter((type) => type === 'transport').length,
+          destroyerCount: countOwned(this.gameState.units, player.id, ['destroyer'])
+            + purchased.filter((type) => type === 'destroyer').length,
+          cruiserCount: countOwned(this.gameState.units, player.id, ['cruiser']),
+          battleshipCount: countOwned(this.gameState.units, player.id, ['battleship']),
           threatened: false,
           reserve: 0,
         });
         for (const buy of plan.buys) {
-          if (buy.placement !== 'sea') continue;
+          const where = buy.placement === 'sea' ? sea : capital;
+          if (!where) continue;
+          if (buyBoats && buy.placement !== 'sea') continue;
           for (let i = 0; i < buy.count; i++) {
-            if (!this._queuePurchase(buy.unitType, sea)) break;
+            if (!this._queuePurchase(buy.unitType, where)) break;
             remaining -= this.unitDefs[buy.unitType]?.cost || 0;
             purchased.push(buy.unitType);
           }
@@ -800,6 +822,7 @@ export class AIController {
       const def = this.unitDefs[unitType];
       if (!def || def.cost > remaining) continue;
       if (!unitFamilyEnabled(this.gameState?.gameOptions, unitType, def)) continue;
+      if (def.isSea) continue;
       // Off never lists this unit. On buys one only when a fighter or tank
       // is already on the board or was just purchased this phase.
       if (unitType === 'tacticalBomber') {
@@ -820,12 +843,27 @@ export class AIController {
       }
     }
 
-    // Bombardier still wants one bomber when the island navy skipped the
-    // land list. A threatened capital keeps the defensive buy.
-    if (airOn && knobs.raidFactories && !strategy.threatenedCapital && !purchased.includes('bomber')) {
+    // Bombardier still wants bombers when the island navy skipped the
+    // land list. Infantry stay on the buy so the force is never bombers only.
+    if (knobs.specialization === 'bombardier' && !strategy.threatenedCapital) {
+      if (!bombardierHasInfantryFloor(this.gameState, player.id, this.gameState.pendingPurchases)) {
+        const infantry = this.unitDefs?.infantry;
+        while (infantry && remaining >= infantry.cost
+          && purchased.filter((type) => type === 'infantry').length < 3) {
+          if (!this._queuePurchase('infantry', capital)) break;
+          remaining -= infantry.cost;
+          purchased.push('infantry');
+        }
+      }
+    }
+    if (airOn && knobs.raidFactories && !strategy.threatenedCapital) {
       const bomber = this.unitDefs?.bomber;
-      if (bomber && remaining >= bomber.cost) {
-        if (this._queuePurchase('bomber', capital)) {
+      const infantryFloor = bombardierHasInfantryFloor(
+        this.gameState, player.id, this.gameState.pendingPurchases,
+      );
+      if (infantryFloor && bomber) {
+        while (remaining >= bomber.cost && purchased.filter((type) => type === 'bomber').length < 3) {
+          if (!this._queuePurchase('bomber', capital)) break;
           remaining -= bomber.cost;
           purchased.push('bomber');
         }
@@ -968,6 +1006,7 @@ export class AIController {
     const denial = knobs.denyContinent ? this._denialTarget(player.id) : null;
 
     await this._raidFactories(player);
+    await this._specializationCombatMoves(player);
     await this._projectIslandNavy(player, 'combat');
 
     const myCapital = this.gameState.playerState[player.id]?.capitalTerritory;
@@ -1016,7 +1055,7 @@ export class AIController {
 
       if (takeFight) {
         // Collect units to attack
-        const unitsToMove = [];
+        let unitsToMove = [];
         let unitsCommitted = 0;
 
         for (const unit of currentUnits) {
@@ -1035,6 +1074,13 @@ export class AIController {
               unitsCommitted += qtyToMove;
             }
           }
+        }
+
+        if (knobs.specialization === 'bombardier') {
+          unitsToMove = filterBomberCommitments(
+            this.gameState, player.id, target.source, unitsToMove,
+          );
+          unitsCommitted = unitsToMove.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
         }
 
         // Only attack if we're actually committing troops
@@ -1250,6 +1296,13 @@ export class AIController {
           defensePower,
           hasArmour: attackers.some((unit) => unit.type === 'armour' && (unit.quantity || 0) > 0),
           factory: (this.gameState.units[targetName] || []).some((unit) => unit.type === 'factory'),
+          factoryRange: territoryPutsBombersInFactoryRange(
+            this.gameState,
+            playerId,
+            targetName,
+            unitMoveRange(this.gameState, playerId, 'bomber', this.unitDefs?.bomber, 6)
+              + (this.gameState.hasTech?.(playerId, 'longRangeAircraft') ? 2 : 0),
+          ),
           isEnemyCapital,
           nukeReady: this._nukeReady(playerId),
         }, this.gameState?.gameOptions);
@@ -1398,6 +1451,7 @@ export class AIController {
     // Classic aircraft are still airborne after combat. Land them now,
     // inside non-combat, using the movement they have left.
     this.gameState.landAirDuringNonCombat?.(this.unitDefs);
+    await this._specializationNonCombatMoves(player);
 
     // Get strategic analysis
     const level = this._seatLevel(player, aiPlayer);
@@ -1635,8 +1689,10 @@ export class AIController {
     const capital = this.gameState.playerState[player.id]?.capitalTerritory;
     const island = isIslandCapital(this.gameState.territoryByName, capital, this.gameState.activeLandBridges?.());
     // Admiral sails and lands even when the capital is not an island.
-    const admiral = this._seatKnobs(player).preferBoats;
-    if (!island && !admiral) return;
+    const knobs = this._seatKnobs(player);
+    const preferBoats = knobs.preferBoats;
+    const admiral = knobs.specialization === 'admiral';
+    if (!island && !preferBoats) return;
 
     const enemyLand = (name) => {
       const owner = this.gameState.getOwner(name);
@@ -1660,13 +1716,22 @@ export class AIController {
     ));
 
     if (mode === 'combat') {
-      const assault = pickIslandAssault({
-        territoryByName: this.gameState.territoryByName,
-        units: this.gameState.units,
-        playerId: player.id,
-        enemyLand,
-        emptyLand,
-      });
+      const assault = admiral
+        ? pickAdmiralAssault({
+          territoryByName: this.gameState.territoryByName,
+          units: this.gameState.units,
+          playerId: player.id,
+          enemyLand,
+          unitDefs: this.unitDefs,
+          allies: (owner) => this.gameState.areAllies?.(player.id, owner),
+        })
+        : pickIslandAssault({
+          territoryByName: this.gameState.territoryByName,
+          units: this.gameState.units,
+          playerId: player.id,
+          enemyLand,
+          emptyLand,
+        });
       if (assault) {
         const hulls = (this.gameState.units[assault.sea] || []).filter((unit) => (
           unit.type === 'transport' && unit.owner === player.id
@@ -1725,9 +1790,121 @@ export class AIController {
       seaHostile,
     });
     if (sail && (mode === 'combat' || mode === 'noncombat')) {
-      const sailed = this.gameState.moveUnits(sail.from, sail.to, [{ type: 'transport', quantity: 1 }], this.unitDefs);
-      if (sailed && sailed.success !== false) {
-        this._logMove(player, mode === 'combat' ? 'attack' : 'ncm', sail.from, sail.to, [{ type: 'transport', quantity: 1 }], 'sailed');
+      if (admiral && !destroyerInSea(this.gameState, player.id, sail.from)) {
+        // Admiral does not sail a transport without a destroyer escort.
+      } else {
+        const sailed = this.gameState.moveUnits(sail.from, sail.to, [{ type: 'transport', quantity: 1 }], this.unitDefs);
+        if (sailed && sailed.success !== false) {
+          this._logMove(player, mode === 'combat' ? 'attack' : 'ncm', sail.from, sail.to, [{ type: 'transport', quantity: 1 }], 'sailed');
+          if (admiral && destroyerInSea(this.gameState, player.id, sail.from)) {
+            const escort = this.gameState.moveUnits(
+              sail.from, sail.to, [{ type: 'destroyer', quantity: 1 }], this.unitDefs,
+            );
+            if (escort && escort.success !== false) {
+              this._logMove(player, mode === 'combat' ? 'attack' : 'ncm', sail.from, sail.to, [{ type: 'destroyer', quantity: 1 }], 'escorted');
+            }
+          }
+        }
+      }
+    }
+  }
+
+  _applyNavyMoves(player, moves, kind) {
+    let moved = 0;
+    for (const row of moves || []) {
+      const result = this.gameState.moveUnits(
+        row.from,
+        row.to || row.sea,
+        [{ type: row.type, quantity: row.quantity || 1 }],
+        this.unitDefs,
+      );
+      if (result && result.success !== false) {
+        moved += 1;
+        this._logMove(player, kind, row.from, row.to || row.sea, [{ type: row.type, quantity: row.quantity || 1 }], 'moved');
+      }
+    }
+    return moved;
+  }
+
+  async _specializationCombatMoves(player) {
+    const knobs = this._seatKnobs(player);
+    const strategy = this._analyzeStrategicSituation(player.id, this._seatLevel(player));
+    if (strategy.capitalLost) return;
+    if (knobs.specialization === 'admiral' || knobs.specialization === 'bombardier') {
+      const airTypes = knobs.specialization === 'bombardier'
+        ? ['bomber']
+        : ['fighter', 'bomber', 'tacticalBomber'];
+      const fleet = planFleetAttack({
+        gameState: this.gameState,
+        playerId: player.id,
+        unitDefs: this.unitDefs,
+        airTypes,
+      });
+      if (fleet) {
+        this._applyNavyMoves(player, fleet.cheap.map((row) => ({ ...row, to: fleet.sea })), 'attack');
+        this._applyNavyMoves(player, fleet.air.map((row) => ({ ...row, to: fleet.sea })), 'attack');
+      }
+    }
+    if (knobs.specialization === 'admiral') {
+      const escort = planDestroyerEscort({
+        gameState: this.gameState,
+        playerId: player.id,
+        unitDefs: this.unitDefs,
+        combat: true,
+      });
+      if (escort) {
+        this._applyNavyMoves(player, escort.movers.map((row) => ({ ...row, to: escort.sea })), 'attack');
+      }
+      const block = planLandBridgeBlock({
+        gameState: this.gameState,
+        playerId: player.id,
+        unitDefs: this.unitDefs,
+        combat: true,
+      });
+      if (block) {
+        this._applyNavyMoves(player, block.movers.slice(0, 1).map((row) => ({ ...row, to: block.zone })), 'attack');
+      }
+    }
+  }
+
+  async _specializationNonCombatMoves(player) {
+    const knobs = this._seatKnobs(player);
+    if (knobs.specialization === 'admiral') {
+      const escort = planDestroyerEscort({
+        gameState: this.gameState,
+        playerId: player.id,
+        unitDefs: this.unitDefs,
+        combat: false,
+      });
+      if (escort) {
+        this._applyNavyMoves(player, escort.movers.map((row) => ({ ...row, to: escort.sea })), 'ncm');
+      }
+      const block = planLandBridgeBlock({
+        gameState: this.gameState,
+        playerId: player.id,
+        unitDefs: this.unitDefs,
+        combat: false,
+      });
+      if (block) {
+        this._applyNavyMoves(player, block.movers.slice(0, 1).map((row) => ({ ...row, to: block.zone })), 'ncm');
+      }
+    }
+    if (knobs.specialization === 'bombardier') {
+      const guard = planBomberGuard({ gameState: this.gameState, playerId: player.id });
+      if (guard?.from && guard?.to) {
+        const moved = this.gameState.moveUnits(
+          guard.from, guard.to, [{ type: 'infantry', quantity: guard.quantity || 1 }], this.unitDefs,
+        );
+        if (moved && moved.success !== false) {
+          this._logMove(player, 'ncm', guard.from, guard.to, [{ type: 'infantry', quantity: guard.quantity || 1 }], 'moved');
+        }
+      } else if (guard?.flyFrom && guard?.flyTo) {
+        const flown = this.gameState.moveUnits(
+          guard.flyFrom, guard.flyTo, [{ type: 'bomber', quantity: guard.quantity || 1 }], this.unitDefs,
+        );
+        if (flown && flown.success !== false) {
+          this._logMove(player, 'ncm', guard.flyFrom, guard.flyTo, [{ type: 'bomber', quantity: guard.quantity || 1 }], 'moved');
+        }
       }
     }
   }

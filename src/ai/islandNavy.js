@@ -139,6 +139,74 @@ export function planIslandNavyPurchases({
   return { buys, remaining: left };
 }
 
+const ADMIRAL_NAVAL_CYCLE = ['destroyer', 'transport', 'submarine', 'cruiser', 'battleship'];
+
+/**
+ * Admiral navy buys from a sea-adjacent capital. A destroyer escorts each
+ * transport. Cruisers and battleships follow once the escort exists.
+ * Infantry stay on the list so the capital is not left empty.
+ */
+export function planAdmiralNavyPurchases({
+  ipcs = 0,
+  unitDefs = {},
+  transportCount = 0,
+  destroyerCount = 0,
+  cruiserCount = 0,
+  battleshipCount = 0,
+  threatened = false,
+  reserve = 0,
+} = {}) {
+  const buys = [];
+  let left = Math.max(0, Number(ipcs) || 0);
+  if (threatened) return { buys, remaining: left };
+
+  const take = (unitType, placement) => {
+    const cost = unitCost(unitDefs, unitType);
+    if (cost > left) return false;
+    buys.push({ unitType, count: 1, placement });
+    left -= cost;
+    return true;
+  };
+
+  let transports = transportCount;
+  let destroyers = destroyerCount;
+  if (transports < 1) {
+    if (take('transport', 'sea')) transports += 1;
+  }
+  while (destroyers < Math.max(1, transports)) {
+    if (!take('destroyer', 'sea')) break;
+    destroyers += 1;
+  }
+  if (transports < 2 && destroyers >= transports) {
+    if (take('transport', 'sea')) transports += 1;
+    if (destroyers < transports) {
+      if (take('destroyer', 'sea')) destroyers += 1;
+    }
+  }
+  if ((cruiserCount + battleshipCount) < 1) {
+    if (!take('cruiser', 'sea')) take('battleship', 'sea');
+  }
+
+  const infantryCost = unitCost(unitDefs, 'infantry');
+  const infantryHold = Number.isFinite(infantryCost) ? infantryCost * 3 : 0;
+  const hold = Math.max(0, Number(reserve) || 0) + infantryHold;
+  for (const unitType of ADMIRAL_NAVAL_CYCLE) {
+    if (left - hold < unitCost(unitDefs, unitType)) continue;
+    if (unitType === 'transport' && transports >= 3) continue;
+    if (take(unitType, 'sea') && unitType === 'transport') transports += 1;
+  }
+
+  if (Number.isFinite(infantryCost)) {
+    const infantryBudget = left >= (Number(reserve) || 0) ? left - (Number(reserve) || 0) : left;
+    const room = Math.min(4, Math.floor(infantryBudget / infantryCost));
+    if (room > 0) {
+      buys.push({ unitType: 'infantry', count: room, placement: 'capital' });
+      left -= room * infantryCost;
+    }
+  }
+  return { buys, remaining: left };
+}
+
 /** Owned land on a different landmass, friendly since turn start, no factory. */
 export function pickSecondaryFactorySite({
   territoryByName,
@@ -185,6 +253,109 @@ export function pickIslandAssault({
     }
   }
   candidates.sort((a, b) => Number(b.empty) - Number(a.empty) || a.coast.localeCompare(b.coast));
+  return candidates[0] || null;
+}
+
+const BOMBARD_TYPES = new Set(['cruiser', 'battleship']);
+
+function stackQty(stacks, playerId, types, { enemy = false, allies = null } = {}) {
+  const wanted = types ? new Set(types) : null;
+  let total = 0;
+  for (const unit of stacks || []) {
+    if (!unit || (Number(unit.quantity) || 0) <= 0) continue;
+    const mine = unit.owner === playerId;
+    if (enemy) {
+      if (mine) continue;
+      if (allies?.(unit.owner)) continue;
+    } else if (!mine) continue;
+    if (wanted && !wanted.has(unit.type)) continue;
+    total += Number(unit.quantity) || 0;
+  }
+  return total;
+}
+
+function defensePowerAt(stacks, unitDefs, playerId, allies) {
+  let power = 0;
+  for (const unit of stacks || []) {
+    if (!unit || unit.owner === playerId || allies?.(unit.owner)) continue;
+    if (unit.type === 'factory') continue;
+    const def = unitDefs?.[unit.type];
+    power += (Number(def?.defense) || 0) * (Number(unit.quantity) || 0);
+  }
+  return power;
+}
+
+function nearbyEnemyNavalPower({
+  territoryByName,
+  units,
+  sea,
+  playerId,
+  unitDefs,
+  allies,
+}) {
+  let power = 0;
+  const seas = new Set([sea, ...(territoryByName?.[sea]?.connections || []).filter((name) => territoryByName?.[name]?.isWater)]);
+  for (const zone of seas) {
+    for (const unit of units?.[zone] || []) {
+      if (!unit || unit.owner === playerId || allies?.(unit.owner)) continue;
+      const def = unitDefs?.[unit.type];
+      if (!def?.isSea && !def?.isAir) continue;
+      power += (Number(def.attack) || 0) * (Number(unit.quantity) || 0);
+    }
+  }
+  return power;
+}
+
+function ownSeaPower(stacks, playerId, unitDefs) {
+  let power = 0;
+  for (const unit of stacks || []) {
+    if (!unit || unit.owner !== playerId) continue;
+    const def = unitDefs?.[unit.type];
+    if (!def?.isSea && !def?.isAir) continue;
+    power += (Number(def.defense) || Number(def.attack) || 0) * (Number(unit.quantity) || 0);
+  }
+  return power;
+}
+
+/**
+ * Admiral amphibious assault: lightly defended coast, cruiser or battleship
+ * in the sea, and the task force is not likely to be wiped on the counter.
+ */
+export function pickAdmiralAssault({
+  territoryByName,
+  units,
+  playerId,
+  enemyLand,
+  unitDefs = {},
+  allies = () => false,
+  lightDefense = 4,
+} = {}) {
+  const candidates = [];
+  for (const [sea, stacks] of Object.entries(units || {})) {
+    if (!territoryByName?.[sea]?.isWater) continue;
+    const mine = (stacks || []).filter((unit) => unit?.type === 'transport' && unit.owner === playerId);
+    const loadedIndex = mine.findIndex((unit) => (unit.cargo || []).length > 0 && !unit.moved);
+    if (loadedIndex < 0) continue;
+    if (stackQty(stacks, playerId, [...BOMBARD_TYPES]) < 1) continue;
+    const ownPower = ownSeaPower(stacks, playerId, unitDefs);
+    const threat = nearbyEnemyNavalPower({
+      territoryByName, units, sea, playerId, unitDefs, allies,
+    });
+    if (threat > 0 && threat >= ownPower) continue;
+    for (const coast of territoryByName[sea].connections || []) {
+      if (territoryByName[coast]?.isWater || !enemyLand?.(coast)) continue;
+      const defense = defensePowerAt(units?.[coast], unitDefs, playerId, allies);
+      if (defense >= lightDefense) continue;
+      candidates.push({
+        sea,
+        coast,
+        transportIndex: loadedIndex,
+        empty: defense <= 0,
+        defense,
+      });
+    }
+  }
+  candidates.sort((a, b) => a.defense - b.defense || a.coast.localeCompare(b.coast));
   return candidates[0] || null;
 }
 

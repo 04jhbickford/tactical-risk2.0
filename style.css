@@ -14488,6 +14488,29 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
   line-height: 1.6;
 }
 
+.in-game-ai-rules h5 {
+  margin: 10px 0 4px 0;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.in-game-ai-rules h5:first-child {
+  margin-top: 0;
+}
+
+.in-game-ai-rules ol {
+  margin: 0 0 8px 1.2em;
+  padding: 0;
+  color: #e0e0e0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.in-game-ai-rules p {
+  margin: 0 0 8px 0;
+}
+
 .rules-close {
   min-width: 44px;
   min-height: 44px;
@@ -20952,9 +20975,6 @@ html.mobile-shell.combat-active .mob-max-btn {
   color: #93c5fd;
 }
 
-.lobby-menu-card-rules .menu-card-kicker {
-  color: #c9a44a;
-}
 
 .lobby-board {
   width: 100%;

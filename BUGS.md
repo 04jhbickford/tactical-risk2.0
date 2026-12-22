@@ -2,6 +2,22 @@
 
 ---
 
+## 12.22.26 — Admiral and Bombardier AI rules, How to Play REFERENCE
+
+Stamp `V2.81.57-unified.107`. Schema stays 12. Three wishes from Rob.
+
+Main Menu In-Game AI now prints Admiral and Bombardier Primary Priorities, Secondary Priorities, and Technology Priorities. General, Infantry Man, Blitzkrieg, and Logistics Officer still say `Rules not written`.
+
+Admiral picks a capital next to a sea zone, buys navy with a destroyer escort for each transport, blocks land bridges with warships when that option is on, attacks fleets with air plus cheap ships, escorts transports, and makes cruiser or battleship amphibious assaults only against lightly defended coasts that are not likely to lose the fleet on the counter. Battle Sphere research prefers the naval track. Capital defense and recapture still come first.
+
+Bombardier buys bombers as the expensive offense and keeps infantry. Bombers raid factories in range, captures prefer land that puts bombers in factory range, bombers are not left without infantry, and fleet attacks pair bombers with cheap ships. Heavy Bombers and Long Range Aircraft stay the tech priority.
+
+Main Menu How to Play now says `REFERENCE` in the same kicker color as In-Game AI, and the Rules line no longer says `no sign-in`. Game Rules opens with `How to Play` and no `NO SIGN-IN`.
+
+Reports 1584665880674173050, 1584667852886249605, 1584700647511691398 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-107-ai-specializations-and-menu.mjs`.
+
 ## 12.21.26 — Login cover art
 
 Stamp `V2.81.57-unified.106`. Schema stays 12.

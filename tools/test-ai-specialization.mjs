@@ -126,10 +126,13 @@ console.log('=== tech and purchase tilt ===');
 check('logistics prefers industrial technology',
   preferredTechId('logistics_officer', ['jets', 'industrialTech']) === 'industrialTech'
   && techBias('logistics_officer', ['jets', 'industrialTech']).eager === true);
-check('bombardier prefers heavy bombers, then other air',
+check('bombardier prefers heavy bombers, then long range aircraft',
   preferredTechId('bombardier', ['jets', 'heavyBombers', 'industrialTech']) === 'heavyBombers'
   && preferredTechId('bombardier', ['jets', 'longRangeAircraft']) === 'longRangeAircraft'
   && preferredTechId('bombadere', ['jets', 'heavyBombers', 'industrialTech']) === 'heavyBombers');
+check('admiral prefers a naval Battle Sphere technology',
+  preferredTechId('admiral', ['jets', 'superSubs', 'industrialTech']) === 'superSubs'
+  && preferredTechId('admiral', ['heavyBombers', 'expandedCarriers']) === 'expandedCarriers');
 check('a missing named tech is skipped',
   techBias('logistics_officer', ['jets', 'rockets']).pick == null
   && preferredTechId('logistics_officer', ['jets', 'rockets']) === 'jets'
@@ -171,6 +174,9 @@ const facts = {
 };
 const score = (bias, name) => capitalBiasScore(bias, facts[name]);
 check('admiral prefers the island', score('island', 'Isle') > score('island', 'Hub'));
+check('admiral sea-adjacent bias prefers coast over inland',
+  score('seaAdjacent', 'Coast') > score('seaAdjacent', 'Hub')
+  && score('seaAdjacent', 'Hub') === 0);
 check('infantry man prefers the land center', score('landCenter', 'Hub') > score('landCenter', 'Edge'));
 check('blitzkrieg prefers the land border', score('landBorder', 'Edge') > score('landBorder', 'Hub'));
 check('bombardier prefers the coastal capital in air reach',
