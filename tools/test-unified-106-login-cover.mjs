@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, 'src/version.js')).href);
 
-const STAMP = 'V2.81.57-unified.106';
+const STAMP = 'V2.81.57-unified.107';
 const ART = 'assets/Pictures/login-cover-20261221.jpg';
 const OLD = 'grok-image-702f41b9-ce2d-4291-a3b2-4f29bd8e8695.png';
 const SHA256 = '597eb6ed473dee9206ec6c81d83b3f4cf0e531201e5f328782c3af218eda9741';
@@ -91,16 +91,16 @@ check('style.css has no old grok cover', !css.includes(OLD));
 check('desktop hero stays unobscured', /display:\s*none/.test(modernAfter));
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.106', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.107', GAME_VERSION === STAMP);
 check('schema stays 12', SCHEMA_VERSION === 12);
-check('index.html pins .106', [
+check('index.html pins .107', [
   `name="tr-game-version" content="${STAMP}"`,
   `window.__TR_GAME_VERSION = '${STAMP}'`,
   `var LOCKED = '${STAMP}'`,
   `style.css?v=${STAMP}`,
   `src/main.js?v=${STAMP}`,
 ].every((pin) => html.includes(pin)));
-check('no .105 pin remains', !html.includes('unified.105') && !readFileSync(join(root, 'src/version.js'), 'utf8').includes("GAME_VERSION = 'V2.81.57-unified.105'"));
+check('no .106 pin remains', !html.includes('unified.106') && !readFileSync(join(root, 'src/version.js'), 'utf8').includes("GAME_VERSION = 'V2.81.57-unified.106'"));
 
 if (failures) {
   console.error(`${failures} failed`);

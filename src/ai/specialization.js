@@ -18,7 +18,7 @@ export const AI_SPECIALIZATIONS = Object.freeze([
   {
     id: 'admiral',
     name: 'Admiral',
-    desc: 'Islands for income, sea lanes, and attacks from the sea at weak coasts. Prefers an island capital.',
+    desc: 'Sea-adjacent capital, naval purchases, escorted transports, and attacks from the sea.',
   },
   {
     id: 'infantry_man',
@@ -38,7 +38,7 @@ export const AI_SPECIALIZATIONS = Object.freeze([
   {
     id: 'bombardier',
     name: 'Bombardier',
-    desc: 'The same plan as General, with Heavy Bombers and other air technology early. Bombers and factory raids. Prefers a coastal capital with few land entrances, in air reach of a lot of land.',
+    desc: 'Bombers as the main expensive offense, with infantry kept for defense. Factory raids, factory-range captures, and Heavy Bombers plus Long Range Aircraft.',
   },
   {
     id: 'rico',
@@ -58,9 +58,18 @@ export const NUKE_TECH_CANDIDATES = Object.freeze([
   'nuclearWeapons',
 ]);
 
+export const ADMIRAL_NAVAL_TECHS = Object.freeze([
+  'superSubs',
+  'advancedNavalRange',
+  'cruiserTransports',
+  'expandedCarriers',
+  'largeTransports',
+]);
+
 const TECH_ORDER = Object.freeze({
   logistics_officer: Object.freeze(['industrialTech']),
-  bombardier: Object.freeze(['heavyBombers', 'longRangeAircraft', 'jets']),
+  admiral: ADMIRAL_NAVAL_TECHS,
+  bombardier: Object.freeze(['heavyBombers', 'longRangeAircraft']),
   rico: NUKE_TECH_CANDIDATES,
 });
 
@@ -69,7 +78,7 @@ const PROFILES = Object.freeze({
     capitalBias: 'none', preferBoats: false, raidFactories: false, attackBias: 'none',
   }),
   admiral: Object.freeze({
-    capitalBias: 'island', preferBoats: true, raidFactories: false, attackBias: 'sea',
+    capitalBias: 'seaAdjacent', preferBoats: true, raidFactories: false, attackBias: 'sea',
   }),
   infantry_man: Object.freeze({
     capitalBias: 'landCenter', preferBoats: false, raidFactories: false, attackBias: 'land',
@@ -236,8 +245,11 @@ export function tiltPurchasePriorities(priorities, specialization, {
     return rows;
   }
   if (id === 'bombardier') {
-    raise('bomber', 2);
-    moveTo('bomber', Math.min(1, rows.length - 1));
+    raise('infantry', 5);
+    raise('bomber', 3);
+    shrink(new Set(['infantry', 'bomber']));
+    moveTo('infantry', 0);
+    moveTo('bomber', 1);
     return rows;
   }
   return source;
@@ -254,7 +266,11 @@ export function attackPriorityBonus(specialization, facts = {}, gameOptions) {
   }
   if (id === 'infantry_man') return defense > 0 && defense < 4 ? 8 : 2;
   if (id === 'blitzkrieg') return facts.hasArmour ? 16 : 0;
-  if (id === 'bombardier') return facts.factory ? 10 : 0;
+  if (id === 'bombardier') {
+    let bonus = facts.factory ? 10 : 0;
+    if (facts.factoryRange) bonus += 18;
+    return bonus;
+  }
   if (id === 'rico') return facts.nukeReady && facts.isEnemyCapital ? 20 : 0;
   return 0;
 }
@@ -267,6 +283,7 @@ export function capitalBiasScore(bias, facts = {}) {
   const island = facts.isIsland === true || (landN === 0 && seaN > 0);
   if (!bias || bias === 'none') return 0;
   if (bias === 'island') return island ? 1000 + seaN : 0;
+  if (bias === 'seaAdjacent') return seaN > 0 ? 1000 + seaN : 0;
   if (bias === 'landCenter') {
     if (island || landN === 0) return 0;
     const coastal = seaN > 0 ? 40 : 0;

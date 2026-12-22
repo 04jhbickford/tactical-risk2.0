@@ -1,5 +1,6 @@
 // Player-facing In-Game AI rules. Layout reads this object only.
-// Next batch fills Admiral and Bombardier `rules` strings.
+// Admiral and Bombardier carry the written specialization rules.
+// General, Infantry Man, Blitzkrieg, and Logistics Officer stay unwritten.
 
 import { AI_LEVELS } from './difficulty.js';
 import { CORE_STRATEGY_FOLLOW_LINE } from './coreStrategies.js';
@@ -15,6 +16,33 @@ export const CORE_IN_GAME_AI_STRATEGIES = Object.freeze([
 
 export const RULES_NOT_WRITTEN = 'Rules not written';
 
+export const ADMIRAL_RULES = [
+  'Primary Priorities',
+  '1. This in-game-AI should prioritize picking a capital adjacent to a sea zone.',
+  '2. This in-game-AI should prioritize purchasing naval units.',
+  '',
+  'Secondary Priorities:',
+  '1. Use naval combat units to block land bridges to inhibit your opponent’s movements.',
+  '2. Destroy enemy naval units, while minimizing casualties on your more expensive units. For example, using air units with an inexpensive naval units (submarines or destroyers) to attack enemy fleets. The casualties are taken on the inexpensive naval units, and your air units survive to attack again.',
+  '3. Do not leave transports unescorted. Always have at least a destroyer with transport to protect it.',
+  '4. Use transports to make amphibious assaults when possible. Pair transports with Cruisers and/or Battleships to add shore bombardments and protect the transports. Generally, do amphibious assaults when territories are lightly defended, and when it is unlikely that an opponent will destroy your naval units in a counter-attack.',
+  '',
+  'Technology Priorities: Any technology on the \'naval\' track of \'Battle sphere\'.',
+].join('\n');
+
+export const BOMBARDIER_RULES = [
+  'Primary Priorities',
+  '1. This in-game-AI should prioritize purchasing bomber units as its main offensive more expensive unit (vs artillery, tanks, fighters, or naval units), however this in-game-AI should have a balanced force (for example not buying only bombers and having no infantry or defensive units).',
+  '',
+  'Secondary Priorities:',
+  '1. Use bombers to do strategic bombing raids on opponents’ factories when in range.',
+  '2. Endeavor to take territories that places bombers within striking distance of opponents’ factories.',
+  '3. Never leave bombers lightly defended (i.e. alone in a territory without infantry to protect them).',
+  '4. Use bombers combined with inexpensive naval units (submarines or destroyers) to attack enemy fleets. The casualties are taken on the inexpensive naval units, and your bombers survive to attack again.',
+  '',
+  'Technology priorities: Heavy Bombers and Long Range Aircraft',
+].join('\n');
+
 export const IN_GAME_AI_DIFFICULTIES = Object.freeze(
   AI_LEVELS.map((row) => Object.freeze({
     id: row.id,
@@ -25,11 +53,11 @@ export const IN_GAME_AI_DIFFICULTIES = Object.freeze(
 
 export const IN_GAME_AI_SPECIALIZATIONS = Object.freeze([
   Object.freeze({ id: 'general', name: 'General', rules: '' }),
-  Object.freeze({ id: 'admiral', name: 'Admiral', rules: '' }),
+  Object.freeze({ id: 'admiral', name: 'Admiral', rules: ADMIRAL_RULES }),
   Object.freeze({ id: 'infantry_man', name: 'Infantry Man', rules: '' }),
   Object.freeze({ id: 'blitzkrieg', name: 'Blitzkrieg', rules: '' }),
   Object.freeze({ id: 'logistics_officer', name: 'Logistics Officer', rules: '' }),
-  Object.freeze({ id: 'bombardier', name: 'Bombardier', rules: '' }),
+  Object.freeze({ id: 'bombardier', name: 'Bombardier', rules: BOMBARDIER_RULES }),
 ]);
 
 export function specializationRulesText(row) {

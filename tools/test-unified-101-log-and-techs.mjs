@@ -1,4 +1,4 @@
-// V2.81.57-unified.106 — right-pane Log phase order (no Moves bucket) and
+// V2.81.57-unified.107 — right-pane Log phase order (no Moves bucket) and
 // Players-tab own technologies under the own player name.
 // Run: node tools/test-unified-101-log-and-techs.mjs
 
@@ -47,7 +47,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(
 const { ActionLog, buildLogDisclosure } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')).href);
 const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')).href);
 
-const STAMP = 'V2.81.57-unified.106';
+const STAMP = 'V2.81.57-unified.107';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -81,14 +81,14 @@ function namedFive(titles) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.106', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.107', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins .101', [
-    'name="tr-game-version" content="V2.81.57-unified.106"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.106'",
-    "var LOCKED = 'V2.81.57-unified.106'",
-    'style.css?v=V2.81.57-unified.106',
-    'src/main.js?v=V2.81.57-unified.106',
+    'name="tr-game-version" content="V2.81.57-unified.107"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.107'",
+    "var LOCKED = 'V2.81.57-unified.107'",
+    'style.css?v=V2.81.57-unified.107',
+    'src/main.js?v=V2.81.57-unified.107',
   ].every((pin) => html.includes(pin)));
   check('no .100 pin remains', !html.includes('unified.100'));
 }
