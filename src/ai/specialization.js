@@ -1,13 +1,16 @@
 // Second seat axis beside difficulty. One brain, extra knobs.
 // A missing or unknown value is General, which is today's AI.
 // Rico is stored only while the Nukes lobby option is on. Schema stays 12.
-// Saved 'bombadere' loads as Bombardier. Random is a lobby pick only.
+// Saved 'bombadere' loads as Bombardier. The legacy misspelled Blitzkrieg id
+// loads as Blitzkrieg.
+// Random is a lobby pick only.
 
 import { difficultyKnobs } from './difficulty.js';
 
 export const DEFAULT_AI_SPECIALIZATION = 'general';
 export const RANDOM_AI_SPECIALIZATION = 'random';
 export const LEGACY_BOMBADERE_ID = 'bombadere';
+export const LEGACY_BLITZKREIG_ID = 'blitzkreig';
 
 export const AI_SPECIALIZATIONS = Object.freeze([
   {
@@ -28,7 +31,7 @@ export const AI_SPECIALIZATIONS = Object.freeze([
   {
     id: 'blitzkrieg',
     name: 'Blitzkrieg',
-    desc: 'Tanks, and mechanized infantry when that unit is on, in bulk. Prefers a capital on the border of a lot of land.',
+    desc: 'Tanks, and mechanized infantry when that unit is on, as the main army. Fighters and bombers second. No naval priority. Aggressive land attacks, including equal trades, and as many territories as it can take. Mobile Artillery, Jets, then Increased Production.',
   },
   {
     id: 'logistics_officer',
@@ -66,9 +69,16 @@ export const ADMIRAL_NAVAL_TECHS = Object.freeze([
   'largeTransports',
 ]);
 
+export const BLITZKRIEG_TECHS = Object.freeze([
+  'mobileArtillery',
+  'jets',
+  'increasedProduction',
+]);
+
 const TECH_ORDER = Object.freeze({
   logistics_officer: Object.freeze(['industrialTech']),
   admiral: ADMIRAL_NAVAL_TECHS,
+  blitzkrieg: BLITZKRIEG_TECHS,
   bombardier: Object.freeze(['heavyBombers', 'longRangeAircraft']),
   rico: NUKE_TECH_CANDIDATES,
 });
@@ -125,6 +135,7 @@ export function isRandomAiSpecialization(raw) {
 function canonicalSpecializationKey(raw) {
   const key = String(raw ?? '').trim().toLowerCase();
   if (key === LEGACY_BOMBADERE_ID) return 'bombardier';
+  if (key === LEGACY_BLITZKREIG_ID) return 'blitzkrieg';
   return key;
 }
 
@@ -156,13 +167,18 @@ export function aiSpecializationLabel(raw, gameOptions) {
   return AI_SPECIALIZATIONS.find((row) => row.id === id)?.name || 'General';
 }
 
-// Difficulty knobs stay the attack and garrison plan. Specialization
-// only adds capital, purchase, tech, and sea flags.
+// Difficulty knobs stay the garrison plan. Blitzkrieg lowers the attack
+// ratio to an even trade and raises the attack cap so it can take more
+// territories. Other specializations leave the difficulty ratios alone.
 export function layeredKnobs(difficulty, specialization, gameOptions) {
   const id = normalizeAiSpecialization(specialization, gameOptions);
   const profile = PROFILES[id] || PROFILES.general;
+  const knobs = difficultyKnobs(difficulty);
+  const blitz = id === 'blitzkrieg';
   return {
-    ...difficultyKnobs(difficulty),
+    ...knobs,
+    attackRatio: blitz ? Math.min(knobs.attackRatio, 1) : knobs.attackRatio,
+    attackCap: blitz ? Math.max(knobs.attackCap, 6) : knobs.attackCap,
     specialization: id,
     capitalBias: profile.capitalBias,
     preferBoats: profile.preferBoats,
@@ -202,6 +218,9 @@ export function tiltPurchasePriorities(priorities, specialization, {
   mechanized = false,
   nukeUnit = null,
   gameOptions = null,
+  mobileArtillery = false,
+  jets = false,
+  threatened = false,
 } = {}) {
   const source = Array.isArray(priorities) ? priorities : [];
   const id = normalizeAiSpecialization(specialization, gameOptions);
@@ -237,11 +256,32 @@ export function tiltPurchasePriorities(priorities, specialization, {
     return rows;
   }
   if (id === 'blitzkrieg') {
+    // Capital defense stays on the difficulty list. An offensive tilt
+    // would spend the threatened purse on tanks.
+    if (threatened) return rows;
+    const infantryType = mechanized ? 'mechanizedInfantry' : 'infantry';
     raise('armour', 6);
-    if (mechanized) raise('mechanizedInfantry', 4);
-    shrink(new Set(['armour', 'mechanizedInfantry']));
+    raise(infantryType, mechanized ? 5 : 6);
+    raise('fighter', jets ? 3 : 2);
+    raise('bomber', 2);
+    if (mobileArtillery) raise('artillery', 4);
+    const keep = new Set(['armour', infantryType, 'fighter', 'bomber']);
+    if (mobileArtillery) keep.add('artillery');
+    shrink(keep);
+    for (const row of rows) {
+      if (row.unitType === 'infantry' && mechanized) {
+        row.maxCount = Math.max(1, Math.min(row.maxCount || 1, 2));
+      }
+    }
     moveTo('armour', 0);
-    if (mechanized) moveTo('mechanizedInfantry', 1);
+    moveTo(infantryType, 1);
+    let next = 2;
+    if (mobileArtillery) {
+      moveTo('artillery', next);
+      next += 1;
+    }
+    moveTo('fighter', next);
+    moveTo('bomber', next + 1);
     return rows;
   }
   if (id === 'bombardier') {
@@ -265,7 +305,13 @@ export function attackPriorityBonus(specialization, facts = {}, gameOptions) {
     return bonus;
   }
   if (id === 'infantry_man') return defense > 0 && defense < 4 ? 8 : 2;
-  if (id === 'blitzkrieg') return facts.hasArmour ? 16 : 0;
+  if (id === 'blitzkrieg') {
+    let bonus = facts.hasArmour ? 16 : 4;
+    if (defense > 0 && defense < 4) bonus += 10;
+    if (defense <= 0) bonus += 14;
+    if (facts.pairedSupport) bonus += 8;
+    return bonus;
+  }
   if (id === 'bombardier') {
     let bonus = facts.factory ? 10 : 0;
     if (facts.factoryRange) bonus += 18;

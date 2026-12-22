@@ -25,6 +25,7 @@ import {
   capitalBiasScore,
   capitalPlacementFacts,
   layeredKnobs,
+  normalizeAiSpecialization,
   nukeUnitType,
   NUKE_TECH_CANDIDATES,
   preferredTechId,
@@ -53,6 +54,9 @@ import {
   planDestroyerEscort,
   planFleetAttack,
   planLandBridgeBlock,
+  planBlitzkriegSupport,
+  splitBlitzkriegCommitments,
+  blitzkriegTwoMoveTargets,
   territoryPutsBombersInFactoryRange,
   transportsLackDestroyer,
 } from './specializationMoves.js';
@@ -815,6 +819,9 @@ export class AIController {
           mechanized: mechanizedInfantryEnabled(this.gameState?.gameOptions),
           nukeUnit: knobs.specialization === 'rico' ? nukeUnitType(this.unitDefs) : null,
           gameOptions: this.gameState?.gameOptions,
+          mobileArtillery: !!this.gameState.hasTech?.(player.id, 'mobileArtillery'),
+          jets: !!this.gameState.hasTech?.(player.id, 'jets'),
+          threatened: !!strategy.threatenedCapital,
         },
       );
 
@@ -1083,6 +1090,20 @@ export class AIController {
           unitsCommitted = unitsToMove.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
         }
 
+        if (knobs.specialization === 'blitzkrieg' && !target.isEnemyCapital) {
+          const remaining = attackTargets.filter((row) => (
+            row.source === target.source
+            && row.territory !== target.territory
+            && row.priority > 0
+          )).length;
+          unitsToMove = splitBlitzkriegCommitments(unitsToMove, {
+            remainingTargets: remaining,
+            defensePower,
+            unitDefs: this.unitDefs,
+          });
+          unitsCommitted = unitsToMove.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
+        }
+
         // Only attack if we're actually committing troops
         if (unitsToMove.length > 0 && unitsCommitted > 0) {
           this._updateStatus(`${player.name} attacking ${target.territory}...`);
@@ -1109,6 +1130,10 @@ export class AIController {
           }
         }
       }
+    }
+
+    if (knobs.specialization === 'blitzkrieg' && !strategy.capitalLost) {
+      attacksMade += this._pairBlitzkriegSupport(player);
     }
 
     if (attacksMade === 0) {
@@ -1295,6 +1320,10 @@ export class AIController {
           coastal: adjacentSeas(this.gameState.territoryByName, targetName).length > 0,
           defensePower,
           hasArmour: attackers.some((unit) => unit.type === 'armour' && (unit.quantity || 0) > 0),
+          pairedSupport: attackers.some((unit) => (
+            (unit.type === 'fighter' || unit.type === 'bomber' || unit.type === 'artillery')
+            && (unit.quantity || 0) > 0
+          )),
           factory: (this.gameState.units[targetName] || []).some((unit) => unit.type === 'factory'),
           factoryRange: territoryPutsBombersInFactoryRange(
             this.gameState,
@@ -1314,6 +1343,35 @@ export class AIController {
           priority,
           isEnemyCapital,
           leavesCapitalWeak,
+        });
+      }
+    }
+
+    const seat = this.gameState.getPlayer?.(playerId);
+    if (normalizeAiSpecialization(seat?.aiSpecialization, this.gameState?.gameOptions) === 'blitzkrieg') {
+      const seen = new Set(targets.map((row) => `${row.source}>${row.territory}`));
+      for (const hop of blitzkriegTwoMoveTargets(this.gameState, playerId, this.unitDefs)) {
+        const key = `${hop.source}>${hop.territory}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const attackers = this._getAvailableAttackers(hop.source, playerId);
+        const defenders = this.gameState.units[hop.territory] || [];
+        const defensePower = this._calculatePower(defenders, false);
+        const myPower = this._calculatePower(attackers, true);
+        let priority = (myPower / (defensePower || 0.5)) * 10;
+        if (defensePower < 3) priority += 15;
+        priority += attackPriorityBonus(seat?.aiSpecialization, {
+          defensePower,
+          hasArmour: attackers.some((unit) => unit.type === 'armour' && (unit.quantity || 0) > 0),
+          pairedSupport: true,
+        }, this.gameState?.gameOptions);
+        targets.push({
+          territory: hop.territory,
+          source: hop.source,
+          defenders,
+          priority,
+          isEnemyCapital: strategy.enemyCapitals.some((row) => row.territory === hop.territory),
+          leavesCapitalWeak: false,
         });
       }
     }
@@ -1824,6 +1882,35 @@ export class AIController {
       }
     }
     return moved;
+  }
+
+  _pairBlitzkriegSupport(player) {
+    const orders = planBlitzkriegSupport({
+      gameState: this.gameState,
+      playerId: player.id,
+      unitDefs: this.unitDefs,
+      jets: !!this.gameState.hasTech?.(player.id, 'jets'),
+      mobileArtillery: !!this.gameState.hasTech?.(player.id, 'mobileArtillery'),
+    });
+    let joined = 0;
+    for (const row of orders) {
+      const moved = this.gameState.moveUnits(
+        row.from,
+        row.to,
+        [{ type: row.type, quantity: row.quantity || 1 }],
+        this.unitDefs,
+      );
+      if (moved && moved.success !== false) {
+        joined += 1;
+        this._logAction('attack', {
+          message: `${player.name} moved ${this._unitPhrase([{ type: row.type, quantity: row.quantity || 1 }])} from ${row.from} to ${row.to}`,
+          from: row.from,
+          to: row.to,
+          units: [{ type: row.type, quantity: row.quantity || 1 }],
+        }, player);
+      }
+    }
+    return joined;
   }
 
   async _specializationCombatMoves(player) {

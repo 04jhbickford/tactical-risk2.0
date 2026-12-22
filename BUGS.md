@@ -2,6 +2,20 @@
 
 ---
 
+## 12.22.26 — Blitzkrieg spelling, In-Game AI rules, and Blitzkrieg AI
+
+Stamp `V2.81.57-unified.108`. Schema stays 12. Two wishes from Rob.
+
+The live specialization name was already `Blitzkrieg`. A save or lobby that still stores the old misspelled id loads as Blitzkrieg. No player-facing string uses the misspelling.
+
+Main Menu In-Game AI now prints Blitzkrieg Primary Priorities, Secondary Priorities, and Technology priorities. General, Infantry Man, and Logistics Officer still say `Rules not written`. Admiral and Bombardier stay written.
+
+Blitzkrieg buys tanks as the expensive offense and mechanized infantry when that unit is on, otherwise regular infantry. Fighters and bombers are secondary. Naval buys stay off the land-capital list. Capital defense still spends first when the capital is threatened. Attacks accept an even trade, take as many territories as the mobile force can reach, and after Mobile Artillery or Jets the extra artillery or fighters join those tank attacks. Research prefers Mobile Artillery, then Jets, then Increased Production. Classic and Expanded skip a missing id and still take Jets when it is on the list.
+
+Reports 1584995480805572911, 1584997183424430092 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-108-blitzkrieg-ai.mjs`.
+
 ## 12.22.26 — Admiral and Bombardier AI rules, How to Play REFERENCE
 
 Stamp `V2.81.57-unified.107`. Schema stays 12. Three wishes from Rob.
