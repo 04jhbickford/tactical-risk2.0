@@ -352,7 +352,7 @@ export function syncedActionLines(gameState) {
     for (const line of section?.lines || []) {
       const text = String(line || '').replace(/\s+/g, ' ').trim();
       if (!text || text === '-No units lost' || text === '-No territories lost') continue;
-      if (/queued against/i.test(text)) continue;
+      if (/queued against/i.test(text) || /^IPC Sabotage from /i.test(text)) continue;
       lines.push(text);
     }
   }
@@ -1030,7 +1030,8 @@ export function buildLogDisclosure(entries, lossSections = []) {
 
   for (const entry of Array.isArray(entries) ? entries : []) {
     if (!entry || typeof entry !== 'object') continue;
-    if (/queued against/i.test(String(entry?.data?.message || ''))) continue;
+    if (/queued against/i.test(String(entry?.data?.message || ''))
+      || /^IPC Sabotage from /i.test(String(entry?.data?.message || ''))) continue;
     if (isArchivedLine(entry)) {
       const began = turnBegan(entry?.data?.message);
       if (began) {

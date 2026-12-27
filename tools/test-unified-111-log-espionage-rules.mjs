@@ -373,6 +373,22 @@ console.log('=== Industrial Espionage deferred roll ===');
   reloaded._rollDie = () => { replay += 1; return 6; };
   check('save/resume after the roll does not roll again',
     replay === 0 && reloaded.playerState.british.ipcs === loaded.playerState.british.ipcs);
+  check('espionageHits survive save and load',
+    again.espionageHits?.british?.lost === 6
+    && reloaded.espionageHits?.british?.lost === 6
+    && reloaded.espionageHits?.british?.actorId === 'germans',
+    { saved: again.espionageHits, loaded: reloaded.espionageHits });
+  reloaded.phaseLog = (reloaded.phaseLog || []).filter((row) => (
+    !/^(Starting IPCs:|Industrial Espionage:|Final available IPCs:)/.test(String(row?.data?.message || ''))
+  ));
+  reloaded.turnPhase = TURN_PHASES.PURCHASE;
+  reloaded.notePurchasePhaseLog();
+  const reloadedNotes = (reloaded.phaseLog || []).map((row) => row?.data?.message);
+  check('a reload still writes the espionage purchase lines from the saved hit',
+    reloadedNotes.includes('Starting IPCs: 18')
+    && reloadedNotes.includes('Industrial Espionage: 6 IPCs taken')
+    && reloadedNotes.includes('Final available IPCs: 12'),
+    reloadedNotes);
 
   const online = board();
   online.isMultiplayer = true;
@@ -454,9 +470,44 @@ console.log('=== espionage picker copy ===');
     button?.textContent === 'Britain · 22 IPCs', button?.textContent);
   check('the footer says the roll waits for the opponent\'s next turn',
     note?.textContent === "Industrial Espionage will take place at the beginning of this opponent's next turn.");
+  const panel = made.find((node) => String(node.className).includes('tr-confirm-panel'));
+  check('the bottom notice is appended to the modal',
+    !!panel && panel.children.includes(note),
+    panel?.children?.map((child) => child.className || child.textContent));
   button.listeners.click();
   check('picking an opponent resolves that id', await pending === 'british');
+
+  const moved = board();
+  moved.currentPlayerIndex = 2;
+  moved.playerTechs.british = { techTokens: 0, unlockedTechs: ['industrialEspionage'] };
+  moved.playerState.germans.ipcs = 4;
+  made.length = 0;
+  const movedPrompt = promptEspionage(moved);
+  const movedButton = made.find((node) => node.attrs?.['data-espionage-target'] === 'germans');
+  check('an opponent who already moved shows Anticipated IPCs on the button',
+    movedButton?.textContent === 'Germany · 4 IPCs · Anticipated IPCs 14',
+    movedButton?.textContent);
+  movedButton?.listeners?.click?.();
+  await movedPrompt;
   globalThis.document = previous;
+}
+
+console.log('=== phone log item re-centre binding ===');
+{
+  const panelSrc = readFileSync(join(root, 'src/ui/playerPanel.js'), 'utf8');
+  const bindStart = panelSrc.indexOf('_bindLogDisclosureEvents()');
+  const bindEnd = panelSrc.indexOf('_readPointerLock', bindStart);
+  const disclosure = panelSrc.slice(bindStart, bindEnd > bindStart ? bindEnd : bindStart + 2500);
+  const bindEvents = panelSrc.slice(panelSrc.indexOf('_bindEvents()'), panelSrc.indexOf('_plotSignature'));
+  check('phone and HUD-menu log items re-centre through a document listener',
+    /document\.addEventListener\(\s*'click'/.test(disclosure)
+    && /pp-log-entry-btn/.test(disclosure)
+    && /data-log-origin/.test(disclosure)
+    && /onCenterTerritory/.test(disclosure),
+    disclosure.slice(0, 500));
+  check('the re-centre click is not bound only inside contentEl',
+    !/contentEl\.querySelectorAll\('\.pp-log-entry'\)[\s\S]*onCenterTerritory/.test(bindEvents),
+    bindEvents.slice(0, 200));
 }
 
 if (failures) {

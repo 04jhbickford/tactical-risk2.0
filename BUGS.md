@@ -16,6 +16,8 @@ Reports 1586542313989996567, 1586543345935581304, 1586543923638304860, 158654711
 
 Receipt: `node tools/test-unified-111-log-espionage-rules.mjs`.
 
+FIX-1: at 390px the Log is in the HUD menu, outside the side panel, so a tap on a log item did not re-centre the map. The re-centre click is now delegated on the document, the same path as the phone Log disclosures. The duplicate `IPC Sabotage` line is no longer copied into the side-pane Log.
+
 ## 12.27.26 — Defensive and Balanced AI, factory repair, Classic - Beta
 
 Stamp `V2.81.57-unified.110`. Schema stays 12. Five wishes from Rob.

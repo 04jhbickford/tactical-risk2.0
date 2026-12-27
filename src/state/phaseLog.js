@@ -200,7 +200,9 @@ export function entriesFromTurnEvents(gameState) {
         playerName,
         data: { message: text(ev.message), tech: ev.techId || '' },
       });
-    } else if (ev.type === 'economy' && text(ev.message) && !/queued against/i.test(text(ev.message))) {
+    } else if (ev.type === 'economy' && text(ev.message)
+      && !/queued against/i.test(text(ev.message))
+      && !/^IPC Sabotage from /i.test(text(ev.message))) {
       entries.push({
         type: 'income',
         round,

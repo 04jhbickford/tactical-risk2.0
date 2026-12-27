@@ -790,15 +790,30 @@ export class PlayerPanel {
     if (this._logDisclosureBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
     this._logDisclosureBound = true;
     document.addEventListener('pointerdown', (e) => {
-      if (!e.target?.closest?.('.pp-log-disclosure')) return;
+      if (e.target?.closest?.('.pp-log-disclosure')) {
+        e.stopPropagation();
+        return;
+      }
+      if (!e.target?.closest?.('.pp-log-entry-btn, .pp-log-entry[data-log-origin]')) return;
       e.stopPropagation();
     }, true);
     document.addEventListener('click', (e) => {
       const disclosure = e.target?.closest?.('.pp-log-disclosure');
-      if (!disclosure) return;
+      if (disclosure) {
+        e.preventDefault();
+        e.stopPropagation();
+        this._toggleLogDisclosure(disclosure);
+        return;
+      }
+      const entry = e.target?.closest?.('.pp-log-entry-btn, .pp-log-entry[data-log-origin]');
+      if (!entry) return;
+      const origin = entry.getAttribute?.('data-log-origin')
+        || entry.dataset?.logOrigin
+        || '';
+      if (!origin) return;
       e.preventDefault();
       e.stopPropagation();
-      this._toggleLogDisclosure(disclosure);
+      this.actionLog?.onCenterTerritory?.(origin);
     }, true);
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -6696,11 +6711,6 @@ export class PlayerPanel {
           if (this.actionLog?.onHighlightMovement) {
             this.actionLog.onHighlightMovement(null, null, false, false);
           }
-        });
-      }
-      if (origin) {
-        entry.addEventListener('click', () => {
-          this.actionLog?.onCenterTerritory?.(origin);
         });
       }
     });
