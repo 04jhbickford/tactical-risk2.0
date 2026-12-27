@@ -14547,6 +14547,27 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
   background: rgba(255,255,255,0.03);
 }
 
+/* Phone rules stay inside the modal. Header labels wrap on spaces
+   instead of forcing the unit table wider than the sheet. */
+@media (max-width: 640px) {
+  .rules-content {
+    overflow-x: hidden;
+  }
+  .rules-table {
+    width: 100%;
+    max-width: 100%;
+  }
+  .rules-table th,
+  .rules-table td {
+    padding: 6px 3px;
+    white-space: normal;
+  }
+  .rules-table th {
+    font-size: 9px;
+    letter-spacing: 0;
+  }
+}
+
 /* Rules button in HUD */
 .hud-rules-btn {
   position: fixed;

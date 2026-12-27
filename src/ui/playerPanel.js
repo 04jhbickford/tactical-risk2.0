@@ -12,6 +12,7 @@ import {
   expandedTechEnabled,
   researchableTechIds,
   resolveTechInfo,
+  formatTechLogText,
 } from '../state/radioDeception.js';
 import { renderCombatBattleList } from './battleOrder.js';
 import { adjacentMobilizeSeas, selectAllPendingPurchases } from './mobilizeDeployAll.js';
@@ -3237,7 +3238,7 @@ export class PlayerPanel {
   }
 
   _logEntryHtml(entry, role = '') {
-    const summary = this._escapeLog(this._getLogSummary(entry));
+    const summary = this._escapeLog(formatTechLogText(this._getLogSummary(entry), this.gameState?.gameOptions));
     const when = entry?.timestamp instanceof Date && !Number.isNaN(entry.timestamp.getTime())
       ? entry.timestamp.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
       : '';
@@ -3525,7 +3526,7 @@ export class PlayerPanel {
       return formatCapitalLine(entry?.data?.territory) || String(entry?.data?.message || '');
     }
     const detailed = summarizeLogEntry(entry);
-    if (detailed) return detailed;
+    if (detailed) return formatTechLogText(detailed, this.gameState?.gameOptions);
     const data = entry.data || {};
     switch (entry.type) {
       case 'move': return `Moved to ${data.to}`;
@@ -3535,7 +3536,7 @@ export class PlayerPanel {
       case 'purchase': return data.message || 'Purchased units';
       case 'capital': return formatCapitalLine(data.territory) || String(data.message || '');
       case 'income': return `💰 +${data.amount} IPCs`;
-      case 'tech': return data.message || (data.tech ? data.tech : 'Research failed');
+      case 'tech': return formatTechLogText(data.message || (data.tech ? data.tech : 'Research failed'), this.gameState?.gameOptions);
       case 'turn': return `📍 ${data.message}`;
       case 'phase': return data.message;
       case 'cards': return `🃏 +${data.value} IPCs`;
@@ -3543,7 +3544,7 @@ export class PlayerPanel {
       case 'placement-summary': return data.message;
       case 'ncm': return `Moved to ${data.to}`;
       case 'mobilize': return data.message || `Deployed to ${data.territory}`;
-      default: return data.message || entry.type;
+      default: return formatTechLogText(data.message || entry.type, this.gameState?.gameOptions);
     }
   }
 
@@ -3910,7 +3911,12 @@ export class PlayerPanel {
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
-    const notice = Array.isArray(this.gameState.lastTechNotice) ? this.gameState.lastTechNotice : [];
+    const notice = (Array.isArray(this.gameState.lastTechNotice) ? this.gameState.lastTechNotice : [])
+      .filter((line) => {
+        const text = String(line || '');
+        if (!text.includes(' starts with ')) return true;
+        return text.startsWith(`${player?.name || player?.id || ''} starts with `);
+      });
     let html = `
       <div class="pp-inline-tech">
         <div class="pp-tech-budget">

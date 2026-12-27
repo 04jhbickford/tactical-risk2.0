@@ -1,4 +1,4 @@
-// V2.81.57-unified.108 — Blitzkrieg spelling, In-Game AI rules, and
+// V2.81.57-unified.109 — Blitzkrieg spelling, In-Game AI rules, and
 // Blitzkrieg specialization behavior.
 // Run: node tools/test-unified-108-blitzkrieg-ai.mjs
 
@@ -64,7 +64,7 @@ const gameOptions = await import(pathToFileURL(join(root, 'src/gameOptions.js'))
 const { researchableTechIds } = await import(pathToFileURL(join(root, 'src/state/radioDeception.js')).href);
 const { TECHNOLOGIES } = await import(pathToFileURL(join(root, 'src/state/gameState.js')).href);
 
-const STAMP = 'V2.81.57-unified.108';
+const STAMP = 'V2.81.57-unified.109';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -82,14 +82,14 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.108', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.109', GAME_VERSION === STAMP);
 check('schema stays 12', SCHEMA_VERSION === 12);
 check('index.html pins .108', [
-  'name="tr-game-version" content="V2.81.57-unified.108"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.108'",
-  "var LOCKED = 'V2.81.57-unified.108'",
-  'style.css?v=V2.81.57-unified.108',
-  'src/main.js?v=V2.81.57-unified.108',
+  'name="tr-game-version" content="V2.81.57-unified.109"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.109'",
+  "var LOCKED = 'V2.81.57-unified.109'",
+  'style.css?v=V2.81.57-unified.109',
+  'src/main.js?v=V2.81.57-unified.109',
 ].every((pin) => html.includes(pin)));
 check('no .107 pin remains', !html.includes('unified.107'));
 

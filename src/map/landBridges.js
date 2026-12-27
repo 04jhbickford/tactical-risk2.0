@@ -48,6 +48,110 @@ export function landBridgeDrawnPath(t1Name, t2Name) {
   return path ? path.map((point) => point.slice()) : null;
 }
 
+function pointInRing(px, py, ring) {
+  let inside = false;
+  const n = ring?.length || 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function territoryContains(territory, x, y) {
+  return (territory?.polygons || []).some((ring) => pointInRing(x, y, ring));
+}
+
+const waterIndexCache = new WeakMap();
+
+function waterIndex(territoryByName) {
+  const cached = waterIndexCache.get(territoryByName);
+  if (cached) return cached;
+  const rows = [];
+  for (const [name, territory] of Object.entries(territoryByName || {})) {
+    if (!territory?.isWater) continue;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const ring of territory.polygons || []) {
+      for (const point of ring || []) {
+        if (!point) continue;
+        if (point[0] < minX) minX = point[0];
+        if (point[1] < minY) minY = point[1];
+        if (point[0] > maxX) maxX = point[0];
+        if (point[1] > maxY) maxY = point[1];
+      }
+    }
+    if (!Number.isFinite(minX)) continue;
+    rows.push({ name, territory, minX, minY, maxX, maxY });
+  }
+  waterIndexCache.set(territoryByName, rows);
+  return rows;
+}
+
+// Same closest-edge stroke the map draws when a pair has no authored path.
+function closestEdgeStroke(t1, t2) {
+  const edgePoints = (territory) => {
+    const points = [];
+    for (const poly of territory?.polygons || []) {
+      if (!poly || poly.length < 3) continue;
+      const step = Math.max(1, Math.floor(poly.length / 20));
+      for (let i = 0; i < poly.length; i += step) points.push(poly[i]);
+    }
+    return points;
+  };
+  const points1 = edgePoints(t1);
+  const points2 = edgePoints(t2);
+  if (!points1.length || !points2.length) return null;
+  let minDist = Infinity;
+  let closest = null;
+  for (const p1 of points1) {
+    for (const p2 of points2) {
+      const dist = (p2[0] - p1[0]) ** 2 + (p2[1] - p1[1]) ** 2;
+      if (dist < minDist) {
+        minDist = dist;
+        closest = [p1.slice(), p2.slice()];
+      }
+    }
+  }
+  return closest;
+}
+
+// Sea zones the drawn land-bridge stroke actually crosses, in stroke order.
+// Empty when the board has no polygons, so callers can keep the graph list.
+export function landBridgeStrokeSeaZones(t1Name, t2Name, territoryByName) {
+  const byName = territoryByName || {};
+  const path = landBridgeDrawnPath(t1Name, t2Name)
+    || closestEdgeStroke(byName[t1Name], byName[t2Name]);
+  if (!path || path.length < 2) return [];
+  const hits = [];
+  const seen = new Set();
+  for (let s = 0; s < path.length - 1; s++) {
+    const [x1, y1] = path[s];
+    const [x2, y2] = path[s + 1];
+    const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1)));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = x1 + (x2 - x1) * t;
+      const y = y1 + (y2 - y1) * t;
+      for (const row of waterIndex(byName)) {
+        if (seen.has(row.name)) continue;
+        if (x < row.minX || x > row.maxX || y < row.minY || y > row.maxY) continue;
+        if (!territoryContains(row.territory, x, y)) continue;
+        seen.add(row.name);
+        hits.push(row.name);
+      }
+    }
+  }
+  return hits;
+}
+
 // Every active land bridge whose sea-zone list contains this zone.
 export function landBridgesCrossingSeaZone(gameState, zoneName) {
   if (!gameState || !zoneName) return [];
