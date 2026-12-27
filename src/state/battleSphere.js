@@ -98,3 +98,8 @@ export function firstSelectableBattleSphereGroup(availableIds) {
   const row = battleSphereGroupRows(availableIds).find((group) => group.selectable);
   return row?.id || null;
 }
+
+export function rollBankedLabel(label, count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  return `Roll Banked ${label} ${n}`;
+}

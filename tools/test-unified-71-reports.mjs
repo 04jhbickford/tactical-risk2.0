@@ -236,14 +236,19 @@ console.log('=== undo transport + amphibious ===');
   check('fleet enters Caroline Islands sea zone', moved.success === true, moved.error);
   const unloaded = gs.unloadTransport('Caroline Islands Sea Zone', 0, 'Caroline Islands');
   check('amphibious unload lands the cargo', unloaded.success === true, unloaded.error);
-  const undone = gs.undoLastMove();
-  check('one undo clears the combined move', undone.success === true, undone);
+  const undoneUnload = gs.undoLastMove();
+  check('one undo puts the cargo back aboard', undoneUnload.success === true && undoneUnload.undone === 1, undoneUnload);
+  check('the fleet is still in Caroline Islands sea zone after the unload undo',
+    (gs.units['Caroline Islands Sea Zone'] || []).some((u) => u.id === 'tr1')
+    && ((gs.units['Caroline Islands Sea Zone'] || []).find((u) => u.id === 'tr1')?.cargo || []).length === 1);
+  check('Caroline Islands land was not left holding the cargo',
+    !(gs.units['Caroline Islands'] || []).some((u) => u.owner === 'japanese'));
+  const undoneSail = gs.undoLastMove();
+  check('the next undo returns the fleet', undoneSail.success === true && undoneSail.undone === 1, undoneSail);
   const same = JSON.stringify(flagsOf(gs.units)) === JSON.stringify(before);
   check('flags equal the pre-move snapshot', same, { units: flagsOf(gs.units), before });
   check('no leftover stacks in Caroline Islands sea zone',
     !(gs.units['Caroline Islands Sea Zone'] || []).length);
-  check('Caroline Islands land was not left holding the cargo',
-    !(gs.units['Caroline Islands'] || []).some((u) => u.owner === 'japanese'));
 }
 
 console.log('=== turn ping naval losses, both fleets ===');

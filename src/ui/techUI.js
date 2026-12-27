@@ -2,7 +2,7 @@
 
 import { TECHNOLOGIES, shouldShowTechResearch } from '../state/gameState.js';
 import { promptCityState } from './cityStatePrompt.js';
-import { battleSphereEnabled, battleSphereGroupRows } from '../state/battleSphere.js';
+import { battleSphereEnabled, battleSphereGroupRows, rollBankedLabel } from '../state/battleSphere.js';
 import { BATTLE_SPHERE_GROUP_IDS, groupsWithCarriedTechTokens } from '../state/techDiceTokens.js';
 import { researchableTechIds, resolveTechInfo } from '../state/radioDeception.js';
 import { setShellFlag } from './mobileShell.js';
@@ -166,7 +166,7 @@ export class TechUI {
           const rolled = !!this.gameState.hasRolledTechGroupThisTurn?.(player.id, group.id);
           const canRoll = count > 0 && !rolled;
           const carriedClass = canRoll ? ' has-carried' : '';
-          return `<button type="button" class="pp-action-btn ${canRoll ? 'primary' : 'secondary'}${carriedClass}" data-action="tech-group" data-group="${escapeTechText(group.id)}" data-carried="${count}" ${canRoll || group.selectable ? '' : 'disabled'}>${escapeTechText(group.label)} ${count}</button>`;
+          return `<button type="button" class="pp-action-btn ${canRoll ? 'primary' : 'secondary'}${carriedClass}" data-action="tech-group" data-group="${escapeTechText(group.id)}" data-carried="${count}" ${canRoll || group.selectable ? '' : 'disabled'}>${escapeTechText(rollBankedLabel(group.label, count))}</button>`;
         }).join('')}</div>`;
         html += `<div class="tech-dice-label">Purchase Additional Dice</div>`;
       }

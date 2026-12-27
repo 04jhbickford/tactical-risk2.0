@@ -2,6 +2,18 @@
 
 ---
 
+## 12.27.26 — Transport undo is one step, Develop Tech says Roll Banked
+
+Stamp `V2.81.57-unified.113`. Schema stays 13.
+
+Combat Move and Non-Combat Move Undo now reverts one history row. A transport chain of sail, load, sail, and unload comes back in reverse order: unload, then the delivering sail, then the load, then the earlier sail. Undoing an amphibious unload puts the cargo back on the transport in that sea zone and leaves the hull where it is. The next Undo moves the hull. A grouped transport that a later load individualized can still be undone after the load is undone, including the original hop. Movement points, cargo, and moved flags restore. After any undo, eligible units stay selectable and a new combat move works. Save and resume mid-phase keeps the same one-step undo.
+
+Develop Tech category buttons read `Roll Banked Air N`, `Roll Banked Naval N`, `Roll Banked Land N`, and `Roll Banked Economy N`, including a 0 count. Rolling one category, Roll All Dice, and the exit guard are unchanged.
+
+Reports 1586826728485945417 (crusader_bastion), 1586821100493479938 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-113-transport-undo.mjs`.
+
 ## 12.27.26 — Develop Tech rolls only the selected category
 
 Stamp `V2.81.57-unified.112`. Schema stays 13.

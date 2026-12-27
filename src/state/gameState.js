@@ -123,6 +123,9 @@ function cloneMoveHistory(rows) {
     if (Array.isArray(row.priorCargo)) {
       copy.priorCargo = row.priorCargo.map((item) => clonePlain(item));
     }
+    if (Array.isArray(row.seaPrior)) {
+      copy.seaPrior = row.seaPrior.map((item) => ({ ...item }));
+    }
     return copy;
   });
 }
@@ -4800,6 +4803,7 @@ export class GameState {
     const launchedFromCarrier = {};
     const landPrior = [];
     const airPrior = [];
+    const seaPrior = [];
     const loadedSourceFlags = [];
     const destHadEnemyUnits = !toT?.isWater && (this.units[toTerritory] || []).some((unit) => (
       unit
@@ -4949,6 +4953,22 @@ export class GameState {
 
         // Track for sea unit multi-hop
         takenByMovementUsed[srcMovementUsed] = (takenByMovementUsed[srcMovementUsed] || 0) + toTake;
+        if (unitDef.isSea && toTake > 0) {
+          const maxSea = (unitDef.movement || 1) + statTechMoveBonus(this, player.id, moveUnit.type, unitDef);
+          const stopForBattle = isCombatMove && hostileSea;
+          const nextUsed = stopForBattle ? maxSea : srcMovementUsed + 1;
+          const row = {
+            type: moveUnit.type,
+            quantity: toTake,
+            nextMovementUsed: nextUsed,
+            nextMoved: stopForBattle || nextUsed >= maxSea,
+          };
+          if (Object.prototype.hasOwnProperty.call(sourceUnit, 'moved')) row.moved = !!sourceUnit.moved;
+          if (Object.prototype.hasOwnProperty.call(sourceUnit, 'movementUsed')) {
+            row.movementUsed = Number(sourceUnit.movementUsed) || 0;
+          }
+          seaPrior.push(row);
+        }
         if (unitDef.isAir && toTake > 0) {
           const row = {
             type: moveUnit.type,
@@ -5372,6 +5392,7 @@ export class GameState {
       blitzedCaptures: blitzedCaptures.length > 0 ? blitzedCaptures : undefined, // Track blitzed territories for undo
       ...(landPrior.length ? { landPrior } : {}),
       ...(airPrior.length ? { airPrior } : {}),
+      ...(seaPrior.length ? { seaPrior } : {}),
       ...(Object.keys(priorAirOrigins).length ? { priorAirOrigins } : {}),
       ...(loadedSourceFlags.length ? { loadedSourceFlags } : {}),
       ...(Number.isInteger(captureEventIdx) ? { captureEventIdx } : {}),
@@ -5643,47 +5664,19 @@ export class GameState {
     for (const unit of units) {
       const need = Number(unit.quantity) || 1;
       const have = toUnits
-        .filter((stack) => stack.type === unit.type && stack.owner === move.player && !stack.id)
+        .filter((stack) => stack.type === unit.type && stack.owner === move.player)
         .reduce((sum, stack) => sum + (Number(stack.quantity) || 0), 0);
       if (have < need) return false;
     }
     return true;
   }
 
-  // Amphibious unload plus the naval move that delivered those ships.
-  // Newest first so cargo is back aboard before the hulls return home.
+  // One Undo reverts one history row. Later hops stay until their own Undo.
   _indexesForUndo(index) {
-    const history = this.moveHistory || [];
-    const move = history[index];
-    const lock = this.undoLockMoveCount || 0;
-    const picked = new Set([index]);
-    if (move?.isAmphibious) {
-      let expectTo = move.from;
-      let shipIds = new Set(move.transportId ? [move.transportId] : []);
-      for (let i = index - 1; i >= lock; i--) {
-        const earlier = history[i];
-        if (!earlier || earlier.player !== move.player || earlier.to !== expectTo) continue;
-        const earlierShips = earlier.shipIds || [];
-        const overlaps = shipIds.size
-          ? earlierShips.some((id) => shipIds.has(id))
-          : earlierShips.length > 0 || (earlier.units || []).some((unit) => (
-            unit.type === 'transport' || unit.type === 'carrier'
-            || (unit.type === 'cruiser' && String(move.transportId || '').startsWith('cruiser'))
-          ));
-        if (!overlaps) continue;
-        picked.add(i);
-        if (earlierShips.length) shipIds = new Set([...shipIds, ...earlierShips]);
-        expectTo = earlier.from;
-      }
-    }
-    for (const i of cascadeUndoIndexes(history, index)) {
-      if (i === index || history[i]?.isAmphibious) picked.add(i);
-    }
-    return [...picked].sort((a, b) => b - a);
+    return [index];
   }
 
-  // Undo one listed row. An amphibious unload also undoes the fleet that
-  // carried it. Other later moves stay until their own Undo is clicked.
+  // Undo one listed row. A later hop of the same units is a different row.
   undoMoveAt(index) {
     const blocked = this._movementUndoPhaseError();
     if (blocked) return blocked;
@@ -5692,10 +5685,9 @@ export class GameState {
     if (!Number.isInteger(index) || index < lock || index >= this.moveHistory.length) {
       return { success: false, error: 'Cannot undo a committed combat move' };
     }
-    // 9.22.26.04: the clicked row is the only undo. A later hop of the same
-    // units is a different row. If those units have already left this
-    // destination, refuse instead of reverting the rest of the stack.
-    if (this._moveHasLaterContinuation(index) && !this._moveUnitsStillAtDestination(this.moveHistory[index])) {
+    // The clicked row is the only undo. A later hop, load, or unload of
+    // these units is a different row and must be undone first.
+    if (this._moveHasLaterContinuation(index)) {
       return { success: false, error: 'Undo the later move of these units first' };
     }
     const order = this._indexesForUndo(index);
@@ -5723,6 +5715,117 @@ export class GameState {
     try { this.onMovementUndone?.(undoneMoves); } catch { /* the log must not block the undo */ }
     this._notify();
     return { success: true, undone: moves.length, id: moves[moves.length - 1]?.id || null };
+  }
+
+  _isGroupedSeaMove(move) {
+    if (!move || move.shipIds?.length || move.loadedOntoTransport || move.loadedOntoCarrier || move.isAmphibious) {
+      return false;
+    }
+    const fromWater = !!this.territoryByName?.[move.from]?.isWater;
+    const toWater = !!this.territoryByName?.[move.to]?.isWater;
+    if (!fromWater || !toWater) return false;
+    const units = Array.isArray(move.units) ? move.units : [];
+    if (!units.length) return false;
+    const defs = this._aaUnitDefs || this._unitDefs || this.unitDefs || {};
+    return units.every((unit) => unit?.type && (defs[unit.type]?.isSea || isSeaUnitType(unit.type, defs)));
+  }
+
+  _restoreSeaPriorFlags(hull, row) {
+    if (!hull) return;
+    if (row) {
+      if (Object.prototype.hasOwnProperty.call(row, 'moved')) hull.moved = !!row.moved;
+      else delete hull.moved;
+      if (Object.prototype.hasOwnProperty.call(row, 'movementUsed')) {
+        hull.movementUsed = Number(row.movementUsed) || 0;
+        if (!hull.movementUsed) delete hull.movementUsed;
+      } else {
+        delete hull.movementUsed;
+      }
+      return;
+    }
+    if (hull.movementUsed) {
+      hull.movementUsed = Math.max(0, (Number(hull.movementUsed) || 0) - 1);
+      if (!hull.movementUsed) delete hull.movementUsed;
+    }
+    if (!hull.movementUsed) delete hull.moved;
+  }
+
+  _putSeaHullBack(fromUnits, hull, playerId) {
+    if (!hull) return;
+    if (hull.id) {
+      fromUnits.push(hull);
+      return;
+    }
+    const match = fromUnits.find((unit) => (
+      unit.type === hull.type
+      && unit.owner === playerId
+      && !unit.id
+      && !!unit.moved === !!hull.moved
+      && (Number(unit.movementUsed) || 0) === (Number(hull.movementUsed) || 0)
+    ));
+    if (match) match.quantity = (Number(match.quantity) || 0) + (Number(hull.quantity) || 0);
+    else fromUnits.push(hull);
+  }
+
+  // Grouped sea hops stay undoable after a later load individualizes the hull.
+  // Only hulls still at the destination go back. A sunk or removed ship is
+  // not created again at the origin.
+  _undoGroupedSeaMove(lastMove, fromUnits, toUnits, player) {
+    const priorRows = Array.isArray(lastMove.seaPrior) ? lastMove.seaPrior.map((row) => ({ ...row })) : [];
+    for (const moveUnit of lastMove.units || []) {
+      let remaining = Math.max(0, Number(moveUnit.quantity) || 0);
+      while (remaining > 0) {
+        const rowIndex = priorRows.findIndex((row) => row?.type === moveUnit.type && (Number(row.quantity) || 0) > 0);
+        const row = rowIndex >= 0 ? priorRows[rowIndex] : null;
+        const nextUsed = row && Number.isFinite(Number(row.nextMovementUsed))
+          ? Number(row.nextMovementUsed)
+          : null;
+        const candidates = toUnits.filter((unit) => (
+          unit
+          && unit.type === moveUnit.type
+          && unit.owner === player.id
+          && (Number(unit.quantity) || 0) > 0
+        ));
+        if (!candidates.length) break;
+        candidates.sort((a, b) => {
+          const score = (unit) => {
+            let n = 0;
+            if (nextUsed != null && (Number(unit.movementUsed) || 0) === nextUsed) n += 4;
+            if (row && !!unit.moved === !!row.nextMoved) n += 2;
+            if (unit.id) n += 1;
+            return n;
+          };
+          return score(b) - score(a);
+        });
+        const hull = candidates[0];
+        const have = Number(hull.quantity) || 0;
+        const want = row ? Math.min(remaining, Number(row.quantity) || remaining) : remaining;
+        const take = Math.min(have, want, remaining);
+        if (take <= 0) break;
+        let movedHull;
+        if (hull.id || take >= have) {
+          const idx = toUnits.indexOf(hull);
+          if (idx >= 0) toUnits.splice(idx, 1);
+          movedHull = hull;
+          if (!hull.id) movedHull.quantity = take;
+        } else {
+          hull.quantity = have - take;
+          movedHull = { ...hull, quantity: take };
+        }
+        this._restoreSeaPriorFlags(movedHull, row);
+        // This hop started as a grouped stack. An empty hull can rejoin that
+        // stack so a later grouped move still finds it.
+        if (movedHull.id && !(movedHull.cargo || []).length && !(movedHull.aircraft || []).length) {
+          delete movedHull.id;
+        }
+        this._putSeaHullBack(fromUnits, movedHull, player.id);
+        remaining -= hull.id ? 1 : take;
+        if (row) {
+          row.quantity = (Number(row.quantity) || 0) - (hull.id ? 1 : take);
+          if (row.quantity <= 0) priorRows.splice(rowIndex, 1);
+        }
+      }
+    }
   }
 
   _applyMoveUndo(lastMove) {
@@ -5896,6 +5999,8 @@ export class GameState {
           }
         }
       }
+    } else if (this._isGroupedSeaMove(lastMove)) {
+      this._undoGroupedSeaMove(lastMove, fromUnits, toUnits, player);
     } else {
       // Handle regular units (aggregated by type). Only units still at the
       // destination go back. A stack already removed (sunk, captured, or

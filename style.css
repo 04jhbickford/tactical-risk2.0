@@ -4661,6 +4661,9 @@ button.game-log-row:disabled {
 .pp-tech-groups .pp-action-btn {
   min-height: 44px;
   margin-bottom: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
   transition: background 180ms ease-out, filter 180ms ease-out, opacity 180ms ease-out;
 }
 
