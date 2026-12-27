@@ -348,8 +348,8 @@ console.log('=== 4. stamp at least V2.81.57-unified.79, schema 12 ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('display stamp is this release or later than .79', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.79'));
-  check('schema stays 12', SCHEMA_VERSION === 12);
-  check('a started game saves schema 12', boot(null).toJSON().version === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
+  check('a started game saves schema 13', boot(null).toJSON().version === 13);
   check('index.html pins the same stamp',
     html.includes(`name="tr-game-version" content="${GAME_VERSION}"`)
       && html.includes(`window.__TR_GAME_VERSION = '${GAME_VERSION}'`)

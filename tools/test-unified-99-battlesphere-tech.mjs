@@ -1,4 +1,4 @@
-// V2.81.57-unified.110 — Battle Sphere tech rules, carried dice, one roll, Game Rules.
+// V2.81.57-unified.111 — Battle Sphere tech rules, carried dice, one roll, Game Rules.
 // Run: node tools/test-unified-99-battlesphere-tech.mjs
 
 import { readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.110';
+const STAMP = 'V2.81.57-unified.111';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -119,8 +119,8 @@ function panelFor(gs) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.110', GAME_VERSION === STAMP);
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('display stamp is V2.81.57-unified.111', GAME_VERSION === STAMP);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .99', [
     `name="tr-game-version" content="${STAMP}"`,
     `window.__TR_GAME_VERSION = '${STAMP}'`,

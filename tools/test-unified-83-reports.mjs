@@ -112,7 +112,7 @@ console.log('=== stamp ===');
   const version = readFileSync(join(root, 'src/version.js'), 'utf8');
   const stamp = GAME_VERSION;
   check('display stamp matches index.html', GAME_VERSION === stamp);
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins the stamp five times', [
     `name="tr-game-version" content="${stamp}"`,
     `window.__TR_GAME_VERSION = '${stamp}'`,
@@ -430,9 +430,9 @@ console.log('=== F. collapsible log ===');
   const lossTitles = withLoss[0]?.turns?.[0]?.phases.map((phase) => phase.title);
   check('combat losses sit in Conduct Combat, named for their owner',
     combatPhase
-    && combatPhase.entries.some((entry) => entry.data.message === 'Germany lost 1 Infantry - Alaska')
+    && combatPhase.entries.some((entry) => /Alaska BATTLE - 1x Infantry - none/.test(String(entry.data.message || '')))
     && !lossTitles.includes('Losses'),
-    lossTitles);
+    combatPhase?.entries?.map((entry) => entry.data?.message) || lossTitles);
 
   const closed = panel._renderLogTab();
   const panelCount = closed.split('pp-log-disclosure-panel').length - 1;

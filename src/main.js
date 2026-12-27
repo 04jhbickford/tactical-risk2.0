@@ -1514,6 +1514,9 @@ async function init() {
       gameState.onEconomyLog = (message, actor) => {
         actionLog.log('tech', { message }, actor);
       };
+      gameState.onPurchaseLog = (message, actor, extra) => {
+        actionLog.log('purchase-note', { message, ...(extra || {}) }, actor);
+      };
 
     // Create sync manager
     syncManager = createSyncManager(gameId, gameState);
@@ -2610,6 +2613,11 @@ async function init() {
       }
       camera.dirty = true;
     });
+    actionLog.setCenterCallback((territoryName) => {
+      const t = territoryRenderer.territoryByName?.[territoryName];
+      if (t && t.center) camera.panTo(t.center[0], t.center[1]);
+      camera.dirty = true;
+    });
     actionLog.show();
     actionLog.logTurnStart(gameState.currentPlayer, gameState.round);
     matchLogPanel.setGameState(gameState);
@@ -2917,6 +2925,9 @@ async function init() {
     gameState.isMultiplayer = false;
     gameState.onEconomyLog = (message, actor) => {
       actionLog.log('tech', { message }, actor);
+    };
+    gameState.onPurchaseLog = (message, actor, extra) => {
+      actionLog.log('purchase-note', { message, ...(extra || {}) }, actor);
     };
 
     // Check if loading from save

@@ -1,4 +1,4 @@
-// V2.81.57-unified.110 — right-pane Log keeps every phase across save, sync, and reload.
+// V2.81.57-unified.111 — right-pane Log keeps every phase across save, sync, and reload.
 // Run: node tools/test-unified-104-log-phases.mjs
 
 import { readFileSync } from 'node:fs';
@@ -46,7 +46,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(
 const { ActionLog, buildLogDisclosure, lossSectionsForLog, panelLogView } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')).href);
 const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')).href);
 
-const STAMP = 'V2.81.57-unified.110';
+const STAMP = 'V2.81.57-unified.111';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -174,14 +174,14 @@ function observerTree(saved) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.110', GAME_VERSION === STAMP);
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('display stamp is V2.81.57-unified.111', GAME_VERSION === STAMP);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .104', [
-    'name="tr-game-version" content="V2.81.57-unified.110"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.110'",
-    "var LOCKED = 'V2.81.57-unified.110'",
-    'style.css?v=V2.81.57-unified.110',
-    'src/main.js?v=V2.81.57-unified.110',
+    'name="tr-game-version" content="V2.81.57-unified.111"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.111'",
+    "var LOCKED = 'V2.81.57-unified.111'",
+    'style.css?v=V2.81.57-unified.111',
+    'src/main.js?v=V2.81.57-unified.111',
   ].every((pin) => html.includes(pin)));
   check('no .104 pin remains', !html.includes('unified.103'));
 }
@@ -195,7 +195,7 @@ console.log('=== human turn survives save and an empty observer log ===');
   logFullTurn(log, player);
   addCombatEvent(gs, player);
   const saved = gs.toJSON();
-  check('save keeps schema 12', saved.version === 12);
+  check('save keeps schema 13', saved.version === 13);
   check('save carries compact phaseLog rows', Array.isArray(saved.phaseLog) && saved.phaseLog.length >= 5, saved.phaseLog);
   check('phaseLog does not copy combat volley lines',
     !(saved.phaseLog || []).some((row) => /lost Poland/i.test(String(row?.data?.message || ''))),
@@ -254,7 +254,7 @@ console.log('=== old save without phaseLog still hydrates ===');
   }];
   const loaded = board();
   loaded.loadFromJSON(saved);
-  check('old save loads without throwing and keeps schema 12', loaded.toJSON().version === 12);
+  check('old save loads without throwing and keeps schema 13', loaded.toJSON().version === 13);
   const log = new ActionLog();
   log.setGameState(loaded);
   const view = panelLogView(log.entries, loaded);

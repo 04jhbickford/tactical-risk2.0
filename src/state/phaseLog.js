@@ -8,7 +8,8 @@ export const PHASE_LOG_BYTE_BUDGET = 96 * 1024;
 const KEEP_DATA_KEYS = [
   'message', 'phase', 'from', 'to', 'units', 'territory', 'moveId', 'undoOf',
   'ai', 'tech', 'amount', 'cardType', 'unitType', 'round', 'frozen', 'detail',
-  'winner', 'conquered', 'attacker', 'defender',
+  'winner', 'conquered', 'attacker', 'defender', 'origin',
+  'attackerLosses', 'defenderLosses',
 ];
 
 function text(value) {
@@ -31,6 +32,17 @@ export function compactPhaseLogData(data) {
     if (key === 'units') {
       const units = compactUnits(src.units);
       if (units) out.units = units;
+      continue;
+    }
+    if (key === 'attackerLosses' || key === 'defenderLosses') {
+      if (src[key] && typeof src[key] === 'object' && !Array.isArray(src[key])) {
+        const counts = {};
+        for (const [type, qty] of Object.entries(src[key])) {
+          const n = Number(qty) || 0;
+          if (type && n > 0) counts[type] = n;
+        }
+        if (Object.keys(counts).length) out[key] = counts;
+      }
       continue;
     }
     if (key === 'undoOf') {
@@ -188,7 +200,9 @@ export function entriesFromTurnEvents(gameState) {
         playerName,
         data: { message: text(ev.message), tech: ev.techId || '' },
       });
-    } else if (ev.type === 'economy' && text(ev.message)) {
+    } else if (ev.type === 'economy' && text(ev.message)
+      && !/queued against/i.test(text(ev.message))
+      && !/^IPC Sabotage from /i.test(text(ev.message))) {
       entries.push({
         type: 'income',
         round,

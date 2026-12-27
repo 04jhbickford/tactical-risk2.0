@@ -99,7 +99,7 @@ console.log('=== stamp ===');
     `style.css?v=${GAME_VERSION}`,
     `src/main.js?v=${GAME_VERSION}`,
   ].every((pin) => html.includes(pin)));
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('no .84 pin remains', !html.includes('unified.84'));
 }
 
@@ -460,9 +460,12 @@ console.log('=== E. own losses on the ping and owner lines in Conduct Combat ===
   log.logPhaseChange('Conduct Combat', players[0]);
   const tree = buildLogDisclosure(log.entries, lossSectionsForLog(log.entries, gs));
   const text = JSON.stringify(tree);
-  check('the log names the bomber\'s owner under Conduct Combat', text.includes('DNE lost 1 Bomber - West Mediterranean Sea Zone'), text);
+  check('the log names the bomber\'s owner under Conduct Combat',
+    text.includes('West Mediterranean Sea Zone BATTLE - 1x Fighter - 1x Bomber'), text);
   check('there is no Losses section', !text.includes('"Losses"'));
-  check('Bastion\'s fighter is also under Conduct Combat', text.includes('Bastion lost 1 Fighter - West Mediterranean Sea Zone'));
+  check('Bastion\'s fighter is also under Conduct Combat',
+    text.includes('West Mediterranean Sea Zone BATTLE - 1x Fighter - 1x Bomber')
+    && text.includes('DNE Holds West Mediterranean Sea Zone'));
 }
 
 console.log('=== F. gesture source, refusal text, reachability, mutants ===');

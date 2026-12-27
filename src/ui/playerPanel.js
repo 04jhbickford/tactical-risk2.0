@@ -31,7 +31,7 @@ import { formatUnitName } from '../utils/unitNames.js';
 import { aiLevelLabel } from '../ai/difficulty.js';
 import { aiSpecializationLabel, normalizeAiSpecialization } from '../ai/specialization.js';
 import { possessivePhrase } from '../utils/possessive.js';
-import { buildLogDisclosure, formatCapitalLine, formatMobilizeLine, LOG_UNDO_MARK, logLineUndoRole, lossSectionsForLog, mergeLogEntries, panelLogView, summarizeLogEntry, undoneMoveIds, withCapitalPlacements } from './actionLog.js';
+import { buildLogDisclosure, formatCapitalLine, formatMobilizeLine, LOG_UNDO_MARK, logLineUndoRole, logOriginTerritory, lossSectionsForLog, mergeLogEntries, panelLogView, summarizeLogEntry, undoneMoveIds, withCapitalPlacements } from './actionLog.js';
 import {
   DESKTOP_MIN_WIDTH,
   isMobileShell,
@@ -790,15 +790,30 @@ export class PlayerPanel {
     if (this._logDisclosureBound || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
     this._logDisclosureBound = true;
     document.addEventListener('pointerdown', (e) => {
-      if (!e.target?.closest?.('.pp-log-disclosure')) return;
+      if (e.target?.closest?.('.pp-log-disclosure')) {
+        e.stopPropagation();
+        return;
+      }
+      if (!e.target?.closest?.('.pp-log-entry-btn, .pp-log-entry[data-log-origin]')) return;
       e.stopPropagation();
     }, true);
     document.addEventListener('click', (e) => {
       const disclosure = e.target?.closest?.('.pp-log-disclosure');
-      if (!disclosure) return;
+      if (disclosure) {
+        e.preventDefault();
+        e.stopPropagation();
+        this._toggleLogDisclosure(disclosure);
+        return;
+      }
+      const entry = e.target?.closest?.('.pp-log-entry-btn, .pp-log-entry[data-log-origin]');
+      if (!entry) return;
+      const origin = entry.getAttribute?.('data-log-origin')
+        || entry.dataset?.logOrigin
+        || '';
+      if (!origin) return;
       e.preventDefault();
       e.stopPropagation();
-      this._toggleLogDisclosure(disclosure);
+      this.actionLog?.onCenterTerritory?.(origin);
     }, true);
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -3245,6 +3260,8 @@ export class PlayerPanel {
     const color = /^#[0-9a-fA-F]{3,8}$/.test(entry?.data?.color || '') ? entry.data.color : '';
     const colorStyle = color ? `border-left-color: ${color}` : '';
     const territoryData = this._getLogTerritoryData(entry);
+    const origin = logOriginTerritory(entry) || territoryData.from || territoryData.territories[0] || '';
+    if (origin && !territoryData.territories.includes(origin)) territoryData.territories.unshift(origin);
     const dataAttrs = this._buildLogDataAttrs(territoryData);
     const time = when ? `<span class="pp-log-time">${this._escapeLog(when)}</span>` : '';
     const roleClass = role === 'undone' ? ' pp-log-undone' : role === 'undo' ? ' pp-log-undo' : '';
@@ -3254,6 +3271,13 @@ export class PlayerPanel {
     const msg = role === 'undo'
       ? `<span class="pp-log-undo-text">${summary}</span>`
       : summary;
+    if (origin) {
+      return `
+            <button type="button" class="pp-log-entry pp-log-entry-btn${roleClass}" style="${colorStyle}" ${dataAttrs} data-log-origin="${this._escapeLog(origin)}">
+              ${mark}${time}
+              <span class="pp-log-msg">${msg}</span>
+            </button>`;
+    }
     return `
             <div class="pp-log-entry${roleClass}" style="${colorStyle}" ${dataAttrs}>
               ${mark}${time}
@@ -3488,19 +3512,26 @@ export class PlayerPanel {
         break;
       case 'combat-summary':
       case 'combat':
+      case 'combat-battle':
+      case 'combat-outcome':
       case 'aa-fire':
       case 'capture':
-        result.territories = [data.territory].filter(Boolean);
+        result.territories = [data.territory || data.origin].filter(Boolean);
         result.isCombat = true;
         break;
       case 'placement':
       case 'placement-summary':
       case 'mobilize':
       case 'capital':
-        result.territories = [data.territory].filter(Boolean);
+      case 'repair':
+      case 'purchase-note':
+        result.territories = [data.territory || data.origin].filter(Boolean);
         break;
-      default:
+      default: {
+        const origin = logOriginTerritory(entry);
+        if (origin) result.territories = [origin];
         break;
+      }
     }
 
     return result;
@@ -3531,11 +3562,14 @@ export class PlayerPanel {
     switch (entry.type) {
       case 'move': return `Moved to ${data.to}`;
       case 'attack': return `Attacking ${data.to}`;
-      case 'combat-summary': return `⚔️ ${data.territory}: ${data.winner} wins`;
-      case 'capture': return `🏴 Captured ${data.territory}`;
+      case 'combat-summary':
+      case 'combat-battle':
+      case 'combat-outcome':
+        return data.message || `${data.territory} BATTLE`;
+      case 'capture': return data.message || `${entry?.player?.name || 'Attacker'} Takes ${data.territory}`;
       case 'purchase': return data.message || 'Purchased units';
       case 'capital': return formatCapitalLine(data.territory) || String(data.message || '');
-      case 'income': return `💰 +${data.amount} IPCs`;
+      case 'income': return data.message || (data.amount != null ? `+${data.amount} IPCs` : 'Income');
       case 'tech': return formatTechLogText(data.message || (data.tech ? data.tech : 'Research failed'), this.gameState?.gameOptions);
       case 'turn': return `📍 ${data.message}`;
       case 'phase': return data.message;
@@ -6653,8 +6687,9 @@ export class PlayerPanel {
       const from = entry.dataset.from;
       const to = entry.dataset.to;
       const isCombat = entry.dataset.combat === 'true';
+      const origin = entry.dataset.logOrigin || from || territories[0] || '';
 
-      if (territories.length > 0 || (from && to)) {
+      if (territories.length > 0 || (from && to) || origin) {
         entry.classList.add('hoverable');
 
         entry.addEventListener('mouseenter', () => {
