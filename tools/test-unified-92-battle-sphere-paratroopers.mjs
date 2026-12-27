@@ -55,7 +55,7 @@ const { hasLegalAirLandingFrom } = await import(pathToFileURL(join(root, 'src/st
 const { CombatUI } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')));
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
-const STAMP = 'V2.81.57-unified.108';
+const STAMP = 'V2.81.57-unified.109';
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -164,7 +164,7 @@ console.log('=== stamp and group ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.108', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.109', GAME_VERSION === STAMP);
   check('schema stays 12', SCHEMA_VERSION === 12);
   check('index.html pins .97', [
     `name="tr-game-version" content="${STAMP}"`,
@@ -196,7 +196,7 @@ console.log('=== stamp and group ===');
     && !info.description.includes('\n') && !/[<>]/.test(info.description));
   check('Classic does not resolve the row', resolveTechInfo('paratroopers', TECHNOLOGIES, { techSet: 'classic' }) == null);
   const rules = readFileSync(join(root, 'src/ui/rulesPanel.js'), 'utf8');
-  check('rules panel names the drop', rules.includes('data-rules-paratroopers') && rules.includes('first hostile territory'));
+  check('rules panel names the drop', rules.includes('Paratroopers') && rules.includes('first hostile territory') && !rules.includes('data-rules-paratroopers'));
   const gs = board({ techs: [] });
   check('unlock writes the id', gs.unlockTech('usa', 'paratroopers') === true && gs.hasTech('usa', 'paratroopers'));
   const lines = gs._noteTechResearch('usa', ['paratroopers']);

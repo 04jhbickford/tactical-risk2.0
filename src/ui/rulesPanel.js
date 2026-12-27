@@ -69,7 +69,7 @@ export const BATTLE_SPHERE_TECH_GROUPS = Object.freeze([
       { id: 'industrialTech', name: 'Industrial Technology', text: 'Units cost 1 IPC less, and never less than 1.' },
       { id: 'warBonds', name: 'War Bonds', text: 'At Collect Income, roll 2d6 and gain that many IPCs.' },
       { id: 'increasedProduction', name: 'Increased Production', text: 'Each factory you hold places 5 more units. Damage still subtracts from that number.' },
-      { id: 'cityState', name: 'City State', text: 'Choose one land territory you hold that is not a capital. It gains a factory if it has none, and one AA gun. Its IPC value and factory capacity become half the capital values, rounded down.' },
+      { id: 'cityState', name: 'City State', text: 'Choose one land territory you hold that is not a capital. It gains a factory if it has none, and one AA gun. Its IPC value and factory capacity become half the capital values, rounded down. You cannot place units in the City State factory on the first turn it becomes a City State.' },
       { id: 'convoyBlockades', name: 'Convoy Blockades', text: 'At Collect Income, gain 2 IPCs for each land bridge where you have a warship, including a submarine, and no enemy warship sits in a sea zone that bridge crosses.' },
       { id: 'industrialEspionage', name: 'Industrial Espionage', text: 'After Mobilize, choose one living opponent who is not an ally. That opponent loses 2d6 IPCs, and the loss stops at 0.' },
     ]),
@@ -244,7 +244,7 @@ export class RulesPanel {
             <h3>Territory Control</h3>
             <ul>
               <li><strong>Capturing:</strong> Only LAND units can capture territory. Air units alone cannot hold ground.</li>
-              <li><strong>Capital Bonus:</strong> Capitals provide 10 IPCs per turn.</li>
+              <li><strong>Capital Bonus:</strong> Capitals make the territories they are in provide additional IPCs, and give the factory in this territory a higher production value.</li>
               <li><strong>Continent Bonus:</strong> Control all territories in a continent for bonus IPCs.</li>
               <li><strong>Risk Cards:</strong> Earn a card when conquering at least one territory per turn. Trade sets for IPCs.</li>
             </ul>
@@ -257,8 +257,6 @@ export class RulesPanel {
               <li><strong>Tanks:</strong> Can "blitz" through empty enemy territories during combat movement.</li>
               <li data-rules-mechanized hidden><strong>Mechanized infantry:</strong> Must stop when it enters an enemy territory. With a tank, during combat movement, it can enter an empty enemy territory, capture it, and continue. The next territory can be friendly, hostile, or the one it left. An antiaircraft gun or factory in the first territory stops the move.</li>
               <li><strong>Air Movement:</strong> Air units can fly over any terrain within their movement range.</li>
-              <li data-rules-paratroopers hidden><strong>Paratroopers:</strong> Each bomber drops one infantry in the first hostile territory it enters and cannot strategic-bomb that turn. In non-combat the same bomber can carry one infantry to a friendly land territory if neither moved in combat. The infantry may retreat to any adjacent friendly land territory.</li>
-              <li data-rules-partisans hidden><strong>Partisans:</strong> At the end of your turn, each land territory you hold with only 0, 1, or 2 infantry gains 1 infantry, up to 3.</li>
               <li><strong>Land Bridges:</strong> Some territories are connected across water (e.g., straits).</li>
             </ul>
           </section>
@@ -320,9 +318,6 @@ export class RulesPanel {
     });
     const choose = choosesTechnology(this.gameState?.gameOptions);
     const sphere = battleSphereEnabled(this.gameState?.gameOptions);
-    this.el?.querySelectorAll('[data-rules-paratroopers], [data-rules-partisans]').forEach((el) => {
-      el.hidden = !sphere;
-    });
     const techExtra = [
       choose ? 'A breakthrough lets you choose the technology.' : 'A breakthrough grants a random technology.',
       sphere ? 'Choose Air, Naval, Land, or Economy before the roll.' : '',

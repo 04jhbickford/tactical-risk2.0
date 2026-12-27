@@ -1500,8 +1500,8 @@ async function init() {
       // Initialize game state
       gameState = new GameState(setup, territories, continents);
       gameState.isMultiplayer = true;
-      gameState.onEconomyLog = (message) => {
-        actionLog.log('tech', { message });
+      gameState.onEconomyLog = (message, actor) => {
+        actionLog.log('tech', { message }, actor);
       };
 
     // Create sync manager
@@ -2904,8 +2904,8 @@ async function init() {
     // Initialize game state for local game
     gameState = new GameState(setup, territories, continents);
     gameState.isMultiplayer = false;
-    gameState.onEconomyLog = (message) => {
-      actionLog.log('tech', { message });
+    gameState.onEconomyLog = (message, actor) => {
+      actionLog.log('tech', { message }, actor);
     };
 
     // Check if loading from save

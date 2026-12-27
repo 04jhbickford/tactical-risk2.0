@@ -2,6 +2,22 @@
 
 ---
 
+## 12.27.26 — Wake Island–Midway bridge, starting-tech log, Game Rules copy
+
+Stamp `V2.81.57-unified.109`. Schema stays 12.
+
+Wake Island–Midway was missing from Combat Move and Non-Combat Move when a German submarine sat in Hawaii Sea Zone, even though Wake Island Sea Zone, North Pacific Sea Zone, and Midway Sea Zone were clear. The drawn crossing uses North Pacific. The blocker had unioned Hawaii Sea Zone because that alternate sea route is the same length, so a warship on the Wake–Hawaii route also closed Midway. When two shortest routes tie, the bridge now keeps only the sea zones its drawn stroke crosses. A submarine in Hawaii Sea Zone still blocks Wake Island–Hawaiian Islands. A submarine in North Pacific Sea Zone still blocks Wake Island–Midway.
+
+Start with Random Technology wrote every player's starting tech onto the first seat's Develop Tech log, because the opening log call had no actor. Each starting line now files under that player, and each Turn 1 Develop Tech section shows only that player's starting tech.
+
+The side-pane Log printed raw ids such as `heavyBombers`. Unlock, research, and buy lines now use the catalog display name, and the Log rewrites any leftover raw id before it is shown.
+
+Game Rules: City State copy now says units cannot be placed in the City State factory on the first turn it becomes a City State. Movement Rules no longer repeat Paratroopers and Partisans; those stay in Battle Sphere technologies. Capital Bonus copy now says capitals make their territories provide additional IPCs and give that factory a higher production value. On a 390px phone the unit table wraps inside the rules sheet instead of scrolling sideways.
+
+Reports 1586541509950443521 (crusader_bastion), 1586541078549364899, 1586541324537045062, 1586553096505655317, 1586556992762290357, 1586557901571358834 (robfox007).
+
+Receipt: `node tools/test-unified-109-bridge-log-rules.mjs`.
+
 ## 12.22.26 — Blitzkrieg spelling, In-Game AI rules, and Blitzkrieg AI
 
 Stamp `V2.81.57-unified.108`. Schema stays 12. Two wishes from Rob.

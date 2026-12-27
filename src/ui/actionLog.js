@@ -16,6 +16,7 @@ import {
   sweepStaleActionLogs,
 } from '../state/actionLogStorage.js';
 import { compactPhaseLogRow, mergeLogEntries } from '../state/phaseLog.js';
+import { formatTechLogText } from '../state/radioDeception.js';
 
 export { mergeLogEntries };
 
@@ -1229,6 +1230,12 @@ export class ActionLog {
     delete stored.actor;
     delete stored.actorId;
     delete stored.actorName;
+    if (type === 'tech' && stored.message) {
+      stored.message = formatTechLogText(stored.message, this.gameState?.gameOptions);
+    }
+    if (type === 'tech' && stored.tech) {
+      stored.tech = formatTechLogText(stored.tech, this.gameState?.gameOptions);
+    }
     if (MOVE_LOG_TYPES.has(type) && !stored.moveId) {
       const moveId = claimMoveId(this.entries, this.gameState?.moveHistory, stored, {
         round: this.gameState?.round,
@@ -1438,9 +1445,10 @@ export class ActionLog {
 
   logTechResearch(player, techName, success) {
     if (success) {
+      const label = formatTechLogText(techName, this.gameState?.gameOptions);
       this.log('tech', {
-        message: `${player.name} unlocked ${techName}!`,
-        tech: techName,
+        message: `${player.name} unlocked ${label}!`,
+        tech: label,
         color: player.color
       }, player);
     } else {

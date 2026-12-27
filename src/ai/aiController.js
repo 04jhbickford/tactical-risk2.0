@@ -3,6 +3,7 @@
 
 import { AIPlayer } from './aiPlayer.js';
 import { GAME_PHASES, TURN_PHASES } from '../state/gameState.js';
+import { techDisplayName } from '../state/radioDeception.js';
 import { DIRECT_TECH_IPC_COST, airUnitsEnabled, navalUnitsEnabled, unitFamilyEnabled } from '../gameOptions.js';
 import {
   battleSphereEnabled,
@@ -620,7 +621,7 @@ export class AIController {
       if (Array.isArray(result?.assigned)) {
         const lines = result.lines?.length
           ? result.lines
-          : result.assigned.map((pick) => `${player.name} researched ${pick}`);
+          : result.assigned.map((pick) => `${player.name} researched ${techDisplayName(pick, this.gameState?.gameOptions)}`);
         for (const message of lines) {
           this._logAction('tech', { message, tech: message }, player);
           this._updateStatus(message);
@@ -632,11 +633,12 @@ export class AIController {
         if (next.length === 0) break;
         const pick = preferredTechId(player?.aiSpecialization, next, this.gameState?.gameOptions) || next[0];
         this.gameState.unlockTech(player.id, pick);
+        const techName = techDisplayName(pick, this.gameState?.gameOptions);
         this._logAction('tech', {
-          message: `${player.name} unlocked ${pick}`,
-          tech: pick,
+          message: `${player.name} unlocked ${techName}`,
+          tech: techName,
         }, player);
-        this._updateStatus(`${player.name} unlocked ${pick}!`);
+        this._updateStatus(`${player.name} unlocked ${techName}!`);
         picks -= 1;
       }
       await this._delay(300);
@@ -674,9 +676,10 @@ export class AIController {
     if (ipcs < DIRECT_TECH_IPC_COST + reserve) return;
     const pick = bias.pick || available[0];
     this.gameState.buyTech(player.id, pick);
+    const techName = techDisplayName(pick, this.gameState?.gameOptions);
     this._logAction('tech', {
-      message: `${player.name} bought ${pick}`,
-      tech: pick,
+      message: `${player.name} bought ${techName}`,
+      tech: techName,
     }, player);
   }
 

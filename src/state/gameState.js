@@ -92,7 +92,7 @@ import {
   resolveMapId,
   UNKNOWN_MAP_MESSAGE,
 } from '../map/mapRegistry.js';
-import { landBridgeSeaZoneOverride } from '../map/landBridges.js';
+import { landBridgeSeaZoneOverride, landBridgeStrokeSeaZones } from '../map/landBridges.js';
 import { getBoard } from '../map/boardCatalog.js';
 import { applyPacificRoundVictory } from '../map/pacificVictory.js';
 import {
@@ -179,7 +179,7 @@ import {
   expandedTechEnabled,
   normalizeRadioBook,
   researchableTechIds,
-  resolveTechInfo,
+  techDisplayName,
   sweepRadioDeception,
   validateRadioPlacement,
 } from './radioDeception.js';
@@ -2120,6 +2120,9 @@ export class GameState {
   // is East Indies, North Australia, and West Australia.
   // Brazil–French West Africa is South Brazil and West Africa only.
   // Hawaiian Islands–West US is Hawaii and West US only.
+  // When two shortest routes have the same length, the drawn stroke
+  // decides. Wake Island–Midway crosses North Pacific, not Hawaii, so a
+  // warship in Hawaii Sea Zone blocks Wake–Hawaii and leaves Midway open.
   landBridgeSeaZones(t1Name, t2Name) {
     const key = t1Name < t2Name ? `${t1Name}|${t2Name}` : `${t2Name}|${t1Name}`;
     if (!this._bridgeZoneCache || this._bridgeZoneCacheFor !== this.territoryByName) {
@@ -2135,28 +2138,71 @@ export class GameState {
     }
     const byName = this.territoryByName || {};
     const seaOf = (name) => (byName[name]?.connections || []).filter((c) => byName[c]?.isWater);
-    const distances = (starts) => {
-      const dist = new Map(starts.map((zone) => [zone, 0]));
-      const queue = [...starts];
-      while (queue.length) {
-        const zone = queue.shift();
-        for (const next of byName[zone]?.connections || []) {
-          if (!byName[next]?.isWater || dist.has(next)) continue;
+    const starts = seaOf(t1Name);
+    const dist = new Map(starts.map((zone) => [zone, 0]));
+    const parents = new Map();
+    const queue = [...starts];
+    while (queue.length) {
+      const zone = queue.shift();
+      for (const next of byName[zone]?.connections || []) {
+        if (!byName[next]?.isWater) continue;
+        if (!dist.has(next)) {
           dist.set(next, dist.get(zone) + 1);
+          parents.set(next, [zone]);
           queue.push(next);
+        } else if (dist.get(next) === dist.get(zone) + 1) {
+          parents.get(next).push(zone);
         }
       }
-      return dist;
+    }
+    const distances = (from) => {
+      const out = new Map(from.map((zone) => [zone, 0]));
+      const walk = [...from];
+      while (walk.length) {
+        const zone = walk.shift();
+        for (const next of byName[zone]?.connections || []) {
+          if (!byName[next]?.isWater || out.has(next)) continue;
+          out.set(next, out.get(zone) + 1);
+          walk.push(next);
+        }
+      }
+      return out;
     };
-    const fromLeft = distances(seaOf(t1Name));
+    const fromLeft = dist;
     const fromRight = distances(seaOf(t2Name));
     let best = Infinity;
     for (const zone of seaOf(t2Name)) {
       if (fromLeft.has(zone)) best = Math.min(best, fromLeft.get(zone));
     }
-    const zones = [];
+    let zones = [];
     for (const [zone, d] of fromLeft) {
       if (fromRight.has(zone) && d + fromRight.get(zone) === best) zones.push(zone);
+    }
+    // Equal-length alternate routes must not share a blockade. Keep a
+    // union zone only when the drawn crossing actually traverses it.
+    // Shared-shore pairs (best 0) stay on the graph list: the Suez stroke
+    // crosses the Red Sea, which does not block that land pair.
+    if (best >= 1 && Number.isFinite(best)) {
+      const ways = new Map(starts.map((zone) => [zone, 1]));
+      const ordered = [...fromLeft.entries()].sort((a, b) => a[1] - b[1]);
+      for (const [zone, d] of ordered) {
+        if (d === 0) continue;
+        let sum = 0;
+        for (const prev of parents.get(zone) || []) sum += ways.get(prev) || 0;
+        ways.set(zone, sum);
+      }
+      let pathCount = 0;
+      for (const zone of seaOf(t2Name)) {
+        if (fromLeft.get(zone) === best) pathCount += ways.get(zone) || 0;
+      }
+      if (pathCount > 1) {
+        const stroke = landBridgeStrokeSeaZones(t1Name, t2Name, byName);
+        if (stroke.length) {
+          const allowed = new Set(stroke);
+          const filtered = zones.filter((zone) => allowed.has(zone));
+          if (filtered.length) zones = filtered;
+        }
+      }
     }
     this._bridgeZoneCache.set(key, zones);
     return zones;
@@ -8693,8 +8739,7 @@ export class GameState {
     const lines = [];
     if (!this.turnEvents) this.turnEvents = [];
     for (const techId of techIds || []) {
-      const info = resolveTechInfo(techId, TECHNOLOGIES, this.gameOptions);
-      const techName = info?.name || techId;
+      const techName = techDisplayName(techId, this.gameOptions);
       if (techId === CITY_STATE && this._cityStateLine) {
         lines.push(this._cityStateLine);
         this._cityStateLine = null;
@@ -8759,8 +8804,7 @@ export class GameState {
       this._ensurePlayerTechs(player.id);
       const techId = pool[this._uniformIndexFromDice(pool.length)] || null;
       if (!techId || !this.unlockTech(player.id, techId)) continue;
-      const info = resolveTechInfo(techId, TECHNOLOGIES, this.gameOptions);
-      const techName = info?.name || techId;
+      const techName = techDisplayName(techId, this.gameOptions);
       const message = `${player.name || player.id} starts with ${techName}`;
       lines.push(message);
       this.turnEvents.push({
@@ -8773,7 +8817,7 @@ export class GameState {
         techId,
         message,
       });
-      try { this.onEconomyLog?.(message); } catch { /* the log must not block the start */ }
+      try { this.onEconomyLog?.(message, player); } catch { /* the log must not block the start */ }
     }
     this.lastTechNotice = lines;
     try { this._rebuildMatchLog(); } catch { /* the log must not block the start */ }

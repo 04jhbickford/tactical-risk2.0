@@ -32,7 +32,7 @@ export const BATTLE_SPHERE_ECONOMY_TECH = Object.freeze({
   }),
   [CITY_STATE]: Object.freeze({
     name: 'City State',
-    description: 'One territory is worth half a capital, with a factory and an AA gun',
+    description: 'One territory is worth half a capital, with a factory and an AA gun. You cannot place units in the City State factory on the first turn it becomes a City State.',
   }),
 });
 

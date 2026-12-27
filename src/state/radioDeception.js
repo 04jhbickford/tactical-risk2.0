@@ -101,6 +101,54 @@ export function resolveTechInfo(techId, classicTable, gameOptions) {
   return null;
 }
 
+const CLASSIC_TECH_NAMES = Object.freeze({
+  jets: 'Jets',
+  radar: 'Radar',
+  superSubs: 'Super Submarines',
+  longRangeAircraft: 'Long Range Aircraft',
+  heavyBombers: 'Heavy Bombers',
+  industrialTech: 'Industrial Technology',
+});
+
+function allTechIds() {
+  return [...new Set([
+    ...Object.keys(CLASSIC_TECH_NAMES),
+    ...Object.keys(EXPANDED_TECH),
+    ...Object.keys(BATTLE_SPHERE_STAT_TECH),
+    ...Object.keys(BATTLE_SPHERE_ECONOMY_TECH),
+    ...Object.keys(BATTLE_SPHERE_PARATROOPERS_TECH),
+    ...Object.keys(BATTLE_SPHERE_PARTISANS_TECH),
+  ])].sort((a, b) => b.length - a.length);
+}
+
+// Player-facing name for a tech id. Tries the live tree, then every catalog,
+// so a log line never has to print the raw camelCase id.
+export function techDisplayName(techId, gameOptions) {
+  const id = String(techId || '');
+  if (!id) return '';
+  const classic = CLASSIC_TECH_NAMES[id] ? { [id]: { name: CLASSIC_TECH_NAMES[id] } } : null;
+  const live = resolveTechInfo(id, classic, gameOptions);
+  if (live?.name) return live.name;
+  for (const techSet of [TECH_SET_BATTLE_SPHERE, TECH_SET_EXPANDED, TECH_SET_CLASSIC]) {
+    const row = resolveTechInfo(id, classic, { techSet });
+    if (row?.name) return row.name;
+  }
+  return CLASSIC_TECH_NAMES[id] || id;
+}
+
+// Rewrite raw tech ids inside a log sentence. Display names stay as they are.
+export function formatTechLogText(message, gameOptions) {
+  let text = String(message ?? '');
+  if (!text) return '';
+  for (const id of allTechIds()) {
+    if (!text.includes(id)) continue;
+    const name = techDisplayName(id, gameOptions);
+    if (!name || name === id) continue;
+    text = text.replace(new RegExp(`\\b${id}\\b`, 'g'), name);
+  }
+  return text;
+}
+
 // AA guns hit on 1. Radar, in the main technology group, hits on 1 or 2.
 // Wasserfall, researched under Expanded tech, also hits on 2.
 // Classic without Radar, and Expanded without either tech, stay at 1.
