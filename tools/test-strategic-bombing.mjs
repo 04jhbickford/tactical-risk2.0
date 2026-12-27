@@ -325,14 +325,14 @@ console.log('=== repair ===');
   const skipped = aiRepairChoice([
     { name: 'Britain', output: 20, damage: 0, placeable: 20 },
   ], 30);
-  check('AI skips repair when it can still place', skipped == null);
+  check('AI skips repair when it can still place five units', skipped == null);
   const reopen = aiRepairChoice([
     { name: 'Britain', output: 20, damage: 20, placeable: 0 },
   ], 30);
-  check('AI repairs one slot when it would place nothing', reopen && reopen.territory === 'Britain' && reopen.points === 1 && reopen.cost === 1);
+  check('AI repairs enough slots to place five units', reopen && reopen.territory === 'Britain' && reopen.points === 5 && reopen.cost === 5);
   gs.factoryDamage.Britain = 20;
   const did = gs.repairIfNothingCanBePlaced('usa');
-  check('AI repair spends that one IPC', did.success === true && did.repaired === 1 && gs.getFactoryDamage('Britain') === 19);
+  check('AI repair spends those five IPCs', did.success === true && did.repaired === 5 && gs.getFactoryDamage('Britain') === 15);
 }
 
 console.log('=== save, old save, capture, online snapshot ===');

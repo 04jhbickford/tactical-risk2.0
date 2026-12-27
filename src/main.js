@@ -20,9 +20,11 @@ if (!CanvasRenderingContext2D.prototype.roundRect) {
 import { applyMapMetrics, Camera, MAP_HEIGHT, MAP_WIDTH, SCROLL_WRAP_X } from './map/camera.js';
 import {
   activateMap,
+  CLASSIC_BETA_MAP_ID,
   CLASSIC_MAP_ID,
   getActiveMap,
   getMap,
+  isClassicFamilyMap,
   loadMapDecision,
   mapIdFromDoc,
   markMapChrome,
@@ -321,7 +323,9 @@ async function init() {
   let continents = await continentsRes.json();
   let setup = await setupRes.json();
   const unitDefs = await unitsRes.json();
-  registerBoard(CLASSIC_MAP_ID, { territories, continents, setup });
+  const classicBoard = { territories, continents, setup };
+  registerBoard(CLASSIC_MAP_ID, classicBoard);
+  registerBoard(CLASSIC_BETA_MAP_ID, classicBoard);
 
   const boardLoads = new Map();
   function ensureBoard(mapId) {
@@ -329,6 +333,13 @@ async function init() {
     const id = resolved.ok ? resolved.mapId : CLASSIC_MAP_ID;
     const ready = getBoard(id);
     if (ready) return Promise.resolve(ready);
+    if (isClassicFamilyMap(id)) {
+      const classicReady = getBoard(CLASSIC_MAP_ID) || getBoard(CLASSIC_BETA_MAP_ID);
+      if (classicReady) {
+        registerBoard(id, classicReady);
+        return Promise.resolve(classicReady);
+      }
+    }
     if (boardLoads.has(id)) return boardLoads.get(id);
     const map = getMap(id);
     if (!map?.data) return Promise.resolve(null);

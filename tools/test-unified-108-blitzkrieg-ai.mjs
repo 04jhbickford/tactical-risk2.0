@@ -1,4 +1,4 @@
-// V2.81.57-unified.109 — Blitzkrieg spelling, In-Game AI rules, and
+// V2.81.57-unified.110 — Blitzkrieg spelling, In-Game AI rules, and
 // Blitzkrieg specialization behavior.
 // Run: node tools/test-unified-108-blitzkrieg-ai.mjs
 
@@ -64,7 +64,7 @@ const gameOptions = await import(pathToFileURL(join(root, 'src/gameOptions.js'))
 const { researchableTechIds } = await import(pathToFileURL(join(root, 'src/state/radioDeception.js')).href);
 const { TECHNOLOGIES } = await import(pathToFileURL(join(root, 'src/state/gameState.js')).href);
 
-const STAMP = 'V2.81.57-unified.109';
+const STAMP = 'V2.81.57-unified.110';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -82,14 +82,14 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.109', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.110', GAME_VERSION === STAMP);
 check('schema stays 12', SCHEMA_VERSION === 12);
 check('index.html pins .108', [
-  'name="tr-game-version" content="V2.81.57-unified.109"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.109'",
-  "var LOCKED = 'V2.81.57-unified.109'",
-  'style.css?v=V2.81.57-unified.109',
-  'src/main.js?v=V2.81.57-unified.109',
+  'name="tr-game-version" content="V2.81.57-unified.110"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.110'",
+  "var LOCKED = 'V2.81.57-unified.110'",
+  'style.css?v=V2.81.57-unified.110',
+  'src/main.js?v=V2.81.57-unified.110',
 ].every((pin) => html.includes(pin)));
 check('no .107 pin remains', !html.includes('unified.107'));
 
@@ -143,11 +143,11 @@ check('Blitzkrieg rules store Rob’s sections',
 check('Admiral and Bombardier rules stay written',
   model.specializations.find((row) => row.id === 'admiral')?.rules === ADMIRAL_RULES
   && model.specializations.find((row) => row.id === 'bombardier')?.rules === BOMBARDIER_RULES);
-check('General, Infantry Man, and Logistics Officer still say Rules not written',
-  ['general', 'infantry_man', 'logistics_officer'].every((id) => (
+check('Balanced and Logistics Officer still say Rules not written',
+  ['general', 'logistics_officer'].every((id) => (
     model.specializations.find((row) => row.id === id)?.rules === RULES_NOT_WRITTEN
   ))
-  && (panel.match(/Rules not written/g) || []).length === 3);
+  && (panel.match(/Rules not written/g) || []).length === 2);
 check('panel renders Blitzkrieg headings and never the misspelling',
   panel.includes('Blitzkrieg')
   && panel.includes('Primary Priorities')

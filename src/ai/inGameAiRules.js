@@ -1,6 +1,6 @@
 // Player-facing In-Game AI rules. Layout reads this object only.
-// Admiral, Blitzkrieg, and Bombardier carry the written specialization rules.
-// General, Infantry Man, and Logistics Officer stay unwritten.
+// Admiral, Defensive, Blitzkrieg, and Bombardier carry the written specialization rules.
+// Balanced and Logistics Officer stay unwritten.
 
 import { AI_LEVELS } from './difficulty.js';
 import { CORE_STRATEGY_FOLLOW_LINE } from './coreStrategies.js';
@@ -12,6 +12,7 @@ export const CORE_IN_GAME_AI_STRATEGIES = Object.freeze([
   'If capital is taken, use all forces with in range to attempt to take it back. All other territory attacks are secondary to recapture of the capital.',
   'Attempt to claim full continents whenever possible.',
   'Deny opponents claiming continents by taking at least one territory from a player who owns a continent whenever possible.',
+  'Repair factories enough to the level that combat units can be placed there.',
 ]);
 
 export const RULES_NOT_WRITTEN = 'Rules not written';
@@ -46,6 +47,23 @@ export const BLITZKRIEG_RULES = [
   '- Increased Production',
 ].join('\n');
 
+export const DEFENSIVE_RULES = [
+  'Primary Priorities',
+  '1. This in-game-AI should prioritize securing a single continent, and then reinforcing it and holding on to it against all enemies all game.',
+  '2. This in-game-AI should prioritize purchasing infantry units. It should also purchase fighters secondarily, and tanks third. This in-game AI should prioritize submarines and move them to block land bridges surrounding their main continent they are defending. Only a single submarine unit is required to block a land bridge.',
+  '',
+  'Secondary Priorities:',
+  '1. After securing this in-game AI\'s main continent, this in-game AI should continue to buy large amounts of infantry and make every territory in the continent heavily defended. It should buy fighter units and base them both in the capital as well as territories that connect to other continents to defend and hold those territories.',
+  '2. Secondarily this in-game AI should purchase additional AA gun units and also aim to have one each in territory that connect to other continents.',
+  '3. This in-game AI should regularly use its heavily defended territories that are connected to other continents to deny opponents other continents and prevent attacks on its own continent.',
+  '',
+  'Technology priorities:',
+  '-Industrial Technology',
+  '-Jets',
+  '-Radar',
+  '-City State',
+].join('\n');
+
 export const BOMBARDIER_RULES = [
   'Primary Priorities',
   '1. This in-game-AI should prioritize purchasing bomber units as its main offensive more expensive unit (vs artillery, tanks, fighters, or naval units), however this in-game-AI should have a balanced force (for example not buying only bombers and having no infantry or defensive units).',
@@ -68,9 +86,9 @@ export const IN_GAME_AI_DIFFICULTIES = Object.freeze(
 );
 
 export const IN_GAME_AI_SPECIALIZATIONS = Object.freeze([
-  Object.freeze({ id: 'general', name: 'General', rules: '' }),
+  Object.freeze({ id: 'general', name: 'Balanced', rules: '' }),
   Object.freeze({ id: 'admiral', name: 'Admiral', rules: ADMIRAL_RULES }),
-  Object.freeze({ id: 'infantry_man', name: 'Infantry Man', rules: '' }),
+  Object.freeze({ id: 'infantry_man', name: 'Defensive', rules: DEFENSIVE_RULES }),
   Object.freeze({ id: 'blitzkrieg', name: 'Blitzkrieg', rules: BLITZKRIEG_RULES }),
   Object.freeze({ id: 'logistics_officer', name: 'Logistics Officer', rules: '' }),
   Object.freeze({ id: 'bombardier', name: 'Bombardier', rules: BOMBARDIER_RULES }),

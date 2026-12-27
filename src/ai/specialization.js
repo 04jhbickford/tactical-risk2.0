@@ -1,9 +1,9 @@
 // Second seat axis beside difficulty. One brain, extra knobs.
-// A missing or unknown value is General, which is today's AI.
+// A missing or unknown value is Balanced, which is today's AI.
 // Rico is stored only while the Nukes lobby option is on. Schema stays 12.
 // Saved 'bombadere' loads as Bombardier. The legacy misspelled Blitzkrieg id
-// loads as Blitzkrieg.
-// Random is a lobby pick only.
+// loads as Blitzkrieg. Saved 'infantryMan' / 'Infantry Man' load as Defensive.
+// Saved 'General' still loads as Balanced. Random is a lobby pick only.
 
 import { difficultyKnobs } from './difficulty.js';
 
@@ -15,7 +15,7 @@ export const LEGACY_BLITZKREIG_ID = 'blitzkreig';
 export const AI_SPECIALIZATIONS = Object.freeze([
   {
     id: 'general',
-    name: 'General',
+    name: 'Balanced',
     desc: 'Uses every unit, strategy, and technology that is useful. No extra capital preference.',
   },
   {
@@ -25,8 +25,8 @@ export const AI_SPECIALIZATIONS = Object.freeze([
   },
   {
     id: 'infantry_man',
-    name: 'Infantry Man',
-    desc: 'Infantry and artillery in bulk. Other units support. Prefers a capital in the middle of a lot of land.',
+    name: 'Defensive',
+    desc: 'Secures one continent and holds it. Infantry first, then fighters, then tanks. Submarines block land bridges around that continent.',
   },
   {
     id: 'blitzkrieg',
@@ -36,7 +36,7 @@ export const AI_SPECIALIZATIONS = Object.freeze([
   {
     id: 'logistics_officer',
     name: 'Logistics Officer',
-    desc: 'The same plan as General, and Industrial Technology early. No extra capital preference.',
+    desc: 'The same plan as Balanced, and Industrial Technology early. No extra capital preference.',
   },
   {
     id: 'bombardier',
@@ -75,9 +75,17 @@ export const BLITZKRIEG_TECHS = Object.freeze([
   'increasedProduction',
 ]);
 
+export const DEFENSIVE_TECHS = Object.freeze([
+  'industrialTech',
+  'jets',
+  'radar',
+  'cityState',
+]);
+
 const TECH_ORDER = Object.freeze({
   logistics_officer: Object.freeze(['industrialTech']),
   admiral: ADMIRAL_NAVAL_TECHS,
+  infantry_man: DEFENSIVE_TECHS,
   blitzkrieg: BLITZKRIEG_TECHS,
   bombardier: Object.freeze(['heavyBombers', 'longRangeAircraft']),
   rico: NUKE_TECH_CANDIDATES,
@@ -133,9 +141,11 @@ export function isRandomAiSpecialization(raw) {
 }
 
 function canonicalSpecializationKey(raw) {
-  const key = String(raw ?? '').trim().toLowerCase();
+  const key = String(raw ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (key === LEGACY_BOMBADERE_ID) return 'bombardier';
   if (key === LEGACY_BLITZKREIG_ID) return 'blitzkrieg';
+  if (key === 'balanced') return 'general';
+  if (key === 'defensive' || key === 'infantryman' || key === 'infantry_man') return 'infantry_man';
   return key;
 }
 
@@ -164,7 +174,7 @@ export function lobbySpecializationValue(raw, gameOptions) {
 
 export function aiSpecializationLabel(raw, gameOptions) {
   const id = normalizeAiSpecialization(raw, gameOptions);
-  return AI_SPECIALIZATIONS.find((row) => row.id === id)?.name || 'General';
+  return AI_SPECIALIZATIONS.find((row) => row.id === id)?.name || 'Balanced';
 }
 
 // Difficulty knobs stay the garrison plan. Blitzkrieg lowers the attack
@@ -248,11 +258,15 @@ export function tiltPurchasePriorities(priorities, specialization, {
     rows.splice(Math.max(0, Math.min(index, rows.length)), 0, row);
   };
   if (id === 'infantry_man') {
-    raise('infantry', 8);
-    raise('artillery', 4);
-    shrink(new Set(['infantry', 'artillery']));
+    raise('infantry', 10);
+    raise('fighter', 3);
+    raise('armour', 2);
+    raise('aaGun', 2);
+    shrink(new Set(['infantry', 'fighter', 'armour', 'aaGun']));
     moveTo('infantry', 0);
-    moveTo('artillery', 1);
+    moveTo('fighter', 1);
+    moveTo('armour', 2);
+    moveTo('aaGun', 3);
     return rows;
   }
   if (id === 'blitzkrieg') {
@@ -304,7 +318,13 @@ export function attackPriorityBonus(specialization, facts = {}, gameOptions) {
     if (defense > 0 && defense < 3) bonus += 8;
     return bonus;
   }
-  if (id === 'infantry_man') return defense > 0 && defense < 4 ? 8 : 2;
+  if (id === 'infantry_man') {
+    let bonus = defense > 0 && defense < 4 ? 8 : 2;
+    if (facts.homeContinent) bonus += 16;
+    if (facts.holdsContinent && facts.borderStronghold) bonus += 10;
+    if (facts.holdsContinent && !facts.homeContinent && !facts.denial) bonus -= 8;
+    return bonus;
+  }
   if (id === 'blitzkrieg') {
     let bonus = facts.hasArmour ? 16 : 4;
     if (defense > 0 && defense < 4) bonus += 10;

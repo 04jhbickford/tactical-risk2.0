@@ -119,26 +119,67 @@ export function normalizeFactoryDamage(raw) {
   return out;
 }
 
-// AI repairs only when every factory it can use would place nothing.
-// It spends the fewest IPCs that reopen one slot on the cheapest factory.
-// Any factory that can still place means no repair.
-export function aiRepairChoice(factories, ipcs) {
-  const list = Array.isArray(factories) ? factories : [];
-  if (list.some((row) => (Number(row?.placeable) || 0) > 0)) return null;
-  const money = Math.max(0, Math.floor(Number(ipcs) || 0));
-  let best = null;
-  for (const row of list) {
-    const damage = Math.max(0, Math.floor(Number(row?.damage) || 0));
-    const output = Math.max(0, Number(row?.output) || 0);
-    if (damage <= 0) continue;
-    const points = Math.min(damage, Math.max(1, damage - output + 1));
-    const cost = repairCost(points);
-    if (cost <= 0 || cost > money) continue;
-    if (!best || points < best.points) {
-      best = { territory: row.name, points, cost };
-    }
+// Combat units the In-Game AI tries to buy each turn after factory repair.
+export const AI_MIN_PURCHASE_UNITS = 5;
+export const AI_REPAIR_UNIT_COST = 3;
+
+function factoryPlaceable(row) {
+  if (row && Number.isFinite(Number(row.placeable))) {
+    return Math.max(0, Math.floor(Number(row.placeable)));
   }
-  return best;
+  return undamagedPlacement(row?.output, row?.damage);
+}
+
+function pointsToPlace(row, wantPlaceable) {
+  const output = Math.max(0, Math.floor(Number(row?.output) || 0));
+  const damage = Math.max(0, Math.floor(Number(row?.damage) || 0));
+  const want = Math.max(0, Math.floor(Number(wantPlaceable) || 0));
+  if (want <= 0) return 0;
+  if (want > output) return null;
+  const targetDamage = output - want;
+  return Math.max(0, damage - targetDamage);
+}
+
+// Repair enough damage that combat units can be placed, and keep enough
+// IPCs to buy those units. The AI aims at five units a turn when the
+// purse and the factories allow it. Repair stays 1 IPC per damage point.
+export function aiRepairChoice(factories, ipcs, {
+  minUnits = AI_MIN_PURCHASE_UNITS,
+  unitCost = AI_REPAIR_UNIT_COST,
+} = {}) {
+  const list = Array.isArray(factories) ? factories : [];
+  const money = Math.max(0, Math.floor(Number(ipcs) || 0));
+  const costEach = Math.max(1, Math.floor(Number(unitCost) || AI_REPAIR_UNIT_COST));
+  const targetFloor = Math.max(1, Math.floor(Number(minUnits) || AI_MIN_PURCHASE_UNITS));
+  const current = list.reduce((sum, row) => sum + factoryPlaceable(row), 0);
+  const affordable = Math.floor(money / costEach);
+  const target = Math.min(targetFloor, Math.max(affordable, current > 0 ? 1 : 0));
+  if (target <= 0 || current >= target) return null;
+
+  let best = null;
+  for (let units = target; units >= 1; units -= 1) {
+    const buyCost = units * costEach;
+    if (buyCost > money) continue;
+    if (current >= units) break;
+    const budget = money - buyCost;
+    for (const row of list) {
+      const damage = Math.max(0, Math.floor(Number(row?.damage) || 0));
+      if (damage <= 0) continue;
+      const already = factoryPlaceable(row);
+      const others = current - already;
+      const needHere = Math.max(0, units - others);
+      const points = pointsToPlace(row, needHere);
+      if (points == null || points <= 0) continue;
+      const spend = Math.min(points, damage);
+      const cost = repairCost(spend);
+      if (cost <= 0 || cost > budget) continue;
+      if (!best || units > best.units || (units === best.units && cost < best.cost)) {
+        best = { territory: row.name, points: spend, cost, units };
+      }
+    }
+    if (best) break;
+  }
+  return best ? { territory: best.territory, points: best.points, cost: best.cost } : null;
 }
 
 export function ownedFactoryNames(gameState, playerId) {
