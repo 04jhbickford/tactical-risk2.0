@@ -79,6 +79,7 @@ import { Minimap } from './ui/minimap.js';
 import { Lobby } from './ui/lobby.js';
 import { redirectUxAliasesIfNeeded } from './map/presentationMode.js';
 import { GAME_VERSION, versionRefreshReason } from './version.js';
+import { battleSphereEnabled } from './state/battleSphere.js';
 
 function paintGameStamp() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return GAME_VERSION;
@@ -878,8 +879,15 @@ async function init() {
         if (gameState.phase === GAME_PHASES.PLAYING &&
             gameState.turnPhase === TURN_PHASES.DEVELOP_TECH &&
             gameState.gameOptions?.techAcquisition !== 'buy' &&
-            ((data.diceCount > 0) || ((gameState.techTokensFor?.(gameState.currentPlayer?.id, data.groupId || null)
-              ?? gameState.playerTechs?.[gameState.currentPlayer?.id]?.techTokens) > 0))) {
+            ((data.diceCount > 0) || ((
+              battleSphereEnabled(gameState.gameOptions)
+                ? (gameState.techDiceForRoll?.(gameState.currentPlayer?.id, data.groupId || null)
+                  ?? gameState.techTokensFor?.(gameState.currentPlayer?.id, data.groupId || null)
+                  ?? 0)
+                : (gameState.techTokensFor?.(gameState.currentPlayer?.id, data.groupId || null)
+                  ?? gameState.playerTechs?.[gameState.currentPlayer?.id]?.techTokens)
+            ) > 0))) {
+          if (battleSphereEnabled(gameState.gameOptions) && !data.groupId) break;
           techUI.performInlineRoll(data.diceCount || 0, { groupId: data.groupId || null });
           camera.dirty = true;
         }

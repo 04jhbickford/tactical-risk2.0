@@ -4091,6 +4091,24 @@ export class GameState {
     return row.techTokens;
   }
 
+  // Dice a category roll may use. A selected Battle Sphere group never
+  // borrows another category's dice or the seat total. Old saves that
+  // still store only a scalar count put that count on the first open group.
+  techDiceForRoll(playerId, groupId = null) {
+    if (!playerId) return 0;
+    if (!battleSphereEnabled(this.gameOptions)) return this.techTokensFor(playerId);
+    if (!groupId || !BATTLE_SPHERE_GROUP_IDS.includes(groupId)) return 0;
+    const grouped = this.techTokensFor(playerId, groupId);
+    if (grouped > 0) return grouped;
+    const legacy = this._legacyTechTokens(playerId);
+    if (legacy <= 0) return 0;
+    const host = firstSelectableBattleSphereGroup(this.getAvailableTechs(playerId, null));
+    // No open tree left: leftover scalar dice still have to roll so the
+    // phase can end. Otherwise only the host category may use them.
+    if (!host || groupId === host) return legacy;
+    return 0;
+  }
+
   mustRollTechDice(playerId = this.currentPlayer?.id) {
     if (!playerId || this.gameOptions?.techAcquisition === 'buy') return false;
     this._ensurePlayerTechs(playerId);
@@ -8755,8 +8773,9 @@ export class GameState {
     } else if (this.hasRolledTechThisTurn(playerId)) {
       return { success: false, rolls: [], picks: 0, error: 'already-rolled' };
     }
-    let dice = this.techTokensFor(playerId, groupId);
-    if (sphere && dice <= 0) dice = this._legacyTechTokens(playerId);
+    const dice = sphere
+      ? this.techDiceForRoll(playerId, groupId)
+      : this.techTokensFor(playerId, groupId);
     if (!techState || dice <= 0) {
       return { success: false, rolls: [] };
     }

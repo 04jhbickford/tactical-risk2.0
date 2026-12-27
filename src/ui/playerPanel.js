@@ -3845,6 +3845,9 @@ export class PlayerPanel {
 
   _techDiceAvailable(player, groupId) {
     if (!player) return 0;
+    if (groupId && typeof this.gameState?.techDiceForRoll === 'function') {
+      return this.gameState.techDiceForRoll(player.id, groupId);
+    }
     if (typeof this.gameState?.techTokensFor === 'function') {
       const n = this.gameState.techTokensFor(player.id, groupId || null);
       if (groupId && n <= 0 && typeof this.gameState._legacyTechTokens === 'function') {

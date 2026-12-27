@@ -161,7 +161,8 @@ export class TechUI {
         }
         const rows = battleSphereGroupRows(this.gameState.getAvailableTechs?.(player.id, null) || []);
         html += `<div class="pp-tech-groups" role="group" aria-label="Technology group">${rows.map((group) => {
-          const count = this.gameState.techTokensFor?.(player.id, group.id) || 0;
+          const count = this.gameState.techDiceForRoll?.(player.id, group.id)
+            ?? (this.gameState.techTokensFor?.(player.id, group.id) || 0);
           const rolled = !!this.gameState.hasRolledTechGroupThisTurn?.(player.id, group.id);
           const canRoll = count > 0 && !rolled;
           const carriedClass = canRoll ? ' has-carried' : '';
@@ -210,7 +211,11 @@ export class TechUI {
       `;
     } else {
       const sphere = battleSphereEnabled(this.gameState?.gameOptions);
-      const carried = this.gameState.techTokensFor?.(player.id, this.techGroupId || null) || 0;
+      const carried = battleSphereEnabled(this.gameState?.gameOptions)
+        ? (this.gameState.techDiceForRoll?.(player.id, this.techGroupId)
+          ?? this.gameState.techTokensFor?.(player.id, this.techGroupId)
+          ?? 0)
+        : (this.gameState.techTokensFor?.(player.id, this.techGroupId || null) || 0);
       const rolled = sphere
         ? !!this.gameState?.hasRolledTechGroupThisTurn?.(player.id, this.techGroupId)
         : !!this.gameState?.hasRolledTechThisTurn?.(player.id);
@@ -309,7 +314,12 @@ export class TechUI {
   }
 
   async _rollDice() {
-    const carried = this.gameState.techTokensFor?.(this.gameState.currentPlayer?.id, this.techGroupId || null) || 0;
+    const groupId = this.techGroupId || null;
+    const carried = battleSphereEnabled(this.gameState?.gameOptions)
+      ? (this.gameState.techDiceForRoll?.(this.gameState.currentPlayer?.id, groupId)
+        ?? this.gameState.techTokensFor?.(this.gameState.currentPlayer?.id, groupId)
+        ?? 0)
+      : (this.gameState.techTokensFor?.(this.gameState.currentPlayer?.id, groupId) || 0);
     if (this.diceCount <= 0 && carried <= 0) return;
     if (battleSphereEnabled(this.gameState?.gameOptions) && !this.techGroupId) return;
     if (battleSphereEnabled(this.gameState?.gameOptions)) {
@@ -325,8 +335,8 @@ export class TechUI {
       this.gameState.purchaseTechDice(player.id, this.diceCount, { groupId: this.techGroupId || null });
     }
 
-    // Show rolling animation for 1 second
-    this._showRollingAnimation();
+    // Show rolling animation for 1 second. Count only this category.
+    this._showRollingAnimation(carried + this.diceCount);
 
     await new Promise(resolve => setTimeout(resolve, 1000));
 
@@ -342,17 +352,18 @@ export class TechUI {
     this._render();
   }
 
-  _showRollingAnimation() {
+  _showRollingAnimation(diceCount = this.diceCount) {
     const diceArea = this.el.querySelector('.tech-dice-select');
     if (!diceArea) return;
+    const n = Math.max(0, Math.floor(Number(diceCount) || 0));
 
     let html = `
       <div class="tech-rolling">
-        <div class="tech-rolling-title">Rolling ${this.diceCount} dice...</div>
+        <div class="tech-rolling-title">Rolling ${n} dice...</div>
         <div class="dice-display tech-dice-row">
     `;
 
-    for (let i = 0; i < this.diceCount; i++) {
+    for (let i = 0; i < n; i++) {
       const delay = i * 30;
       html += `<div class="die die-3d rolling" style="animation-delay: ${delay}ms">${Math.floor(Math.random() * 6) + 1}</div>`;
     }
@@ -466,18 +477,28 @@ export class TechUI {
 
     const buying = Math.max(0, Number(diceCount) || 0);
     const groupId = options.groupId || null;
-    if (battleSphereEnabled(this.gameState?.gameOptions)) {
+    const sphere = battleSphereEnabled(this.gameState?.gameOptions);
+    if (sphere) {
+      if (!groupId) return;
       if (this.gameState.hasRolledTechGroupThisTurn?.(player.id, groupId)) return;
     } else if (this.gameState.hasRolledTechThisTurn?.(player.id)) {
       return;
     }
-    const carried = this.gameState.techTokensFor?.(player.id, groupId)
-      ?? (Number(this.gameState.playerTechs?.[player.id]?.techTokens) || 0);
+    const carried = sphere
+      ? (this.gameState.techDiceForRoll?.(player.id, groupId)
+        ?? this.gameState.techTokensFor?.(player.id, groupId)
+        ?? 0)
+      : (this.gameState.techTokensFor?.(player.id, groupId)
+        ?? (Number(this.gameState.playerTechs?.[player.id]?.techTokens) || 0));
     if (buying <= 0 && carried <= 0) return;
 
     // Purchase the new dice first. Carried tokens (keep-until-success) roll with them.
     if (buying > 0) this.gameState.purchaseTechDice(player.id, buying, { groupId });
-    const total = this.gameState.techTokensFor?.(player.id, groupId) || buying;
+    const total = sphere
+      ? (this.gameState.techDiceForRoll?.(player.id, groupId)
+        ?? this.gameState.techTokensFor?.(player.id, groupId)
+        ?? buying)
+      : (this.gameState.techTokensFor?.(player.id, groupId) || buying);
 
     // Create centered dice result overlay
     this._showCenteredDiceResult(total, null, true); // Show rolling state
