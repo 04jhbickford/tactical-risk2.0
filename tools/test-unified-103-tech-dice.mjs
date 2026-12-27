@@ -1,4 +1,4 @@
-// V2.81.57-unified.112 — keep unused tech 6s, per-category dice UI, Roll All Dice.
+// V2.81.57-unified.113 — keep unused tech 6s, per-category dice UI, Roll All Dice.
 // Run: node tools/test-unified-103-tech-dice.mjs
 
 import { readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.112';
+const STAMP = 'V2.81.57-unified.113';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -124,7 +124,7 @@ function scriptRolls(gs, faces) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.112', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.113', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .103', [
     `name="tr-game-version" content="${STAMP}"`,

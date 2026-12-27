@@ -23,7 +23,7 @@ import { tacticalBombersEnabled } from '../state/tacticalPairing.js';
 import { unitFamilyEnabled } from '../gameOptions.js';
 import { renderIncomeCalculator } from './incomeCalculator.js';
 import { landBlitzOptions, mechanizedInfantryEnabled } from '../state/mechanizedInfantry.js';
-import { battleSphereEnabled, battleSphereGroupRows } from '../state/battleSphere.js';
+import { battleSphereEnabled, battleSphereGroupRows, rollBankedLabel } from '../state/battleSphere.js';
 import { groupsWithCarriedTechTokens } from '../state/techDiceTokens.js';
 import { isCargoHull } from '../state/techStats.js';
 import { getUnitIconPath } from '../utils/unitIcons.js';
@@ -3880,7 +3880,7 @@ export class PlayerPanel {
       const canRoll = count > 0 && !rolled;
       const reason = group.selectable || count > 0 ? '' : ` · ${group.reason}`;
       const carriedClass = count > 0 && !rolled ? ' has-carried' : '';
-      return `<button type="button" class="pp-action-btn ${canRoll ? 'primary' : 'secondary'}${carriedClass}" data-action="roll-tech-group" data-group="${esc(group.id)}" data-carried="${count}" ${canRoll ? '' : 'disabled'}>${esc(group.label)} ${count}${esc(reason)}</button>`;
+      return `<button type="button" class="pp-action-btn ${canRoll ? 'primary' : 'secondary'}${carriedClass}" data-action="roll-tech-group" data-group="${esc(group.id)}" data-carried="${count}" ${canRoll ? '' : 'disabled'}>${esc(rollBankedLabel(group.label, count))}${esc(reason)}</button>`;
     }).join('');
     return `<div class="pp-tech-groups" role="group" aria-label="Technology group">${buttons}</div>`;
   }
