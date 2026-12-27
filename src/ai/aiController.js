@@ -191,7 +191,13 @@ export class AIController {
     this._logAction('combat', {
       message: `Battle at ${territory}: ${winnerName} wins.${losses}`,
       territory,
+      origin: territory,
       winner: winnerName,
+      attacker: player.name,
+      defender: ev?.defender || 'Defender',
+      attackerLosses: ev?.attackerLosses,
+      defenderLosses: ev?.defenderLosses,
+      conquered: result?.winner === 'attacker',
     }, player);
   }
 

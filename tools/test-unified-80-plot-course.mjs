@@ -82,7 +82,7 @@ console.log('=== stamp ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const stamp = 'V2.81.57-unified.80';
   check('display stamp is V2.81.57-unified.80 or later', stampAtLeast(GAME_VERSION, stamp));
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins the current stamp five times', [
     `name="tr-game-version" content="${GAME_VERSION}"`,
     `window.__TR_GAME_VERSION = '${GAME_VERSION}'`,
@@ -120,7 +120,7 @@ console.log('=== who is offered the button ===');
   check('tally starts at 6 of 6', plotTally(gs, session, unitDefs).remaining === 6
     && plotTally(gs, session, unitDefs).total === 6);
   const saved = gs.toJSON();
-  check('schema on the save stays 12', saved.version === 12);
+  check('schema on the save stays 13', saved.version === 13);
   check('plotting is not a saved field', saved.plotCourse == null && saved.plot == null);
 }
 

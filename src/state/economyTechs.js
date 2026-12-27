@@ -28,7 +28,7 @@ export const BATTLE_SPHERE_ECONOMY_TECH = Object.freeze({
   }),
   [INDUSTRIAL_ESPIONAGE]: Object.freeze({
     name: 'Industrial Espionage',
-    description: 'After Mobilize, one opponent loses 2d6 IPCs',
+    description: 'Choose one opponent. At the beginning of their next turn they lose 2d6 IPCs',
   }),
   [CITY_STATE]: Object.freeze({
     name: 'City State',
@@ -116,6 +116,29 @@ export function espionageLogLine(playerName, lost) {
   const name = String(playerName || 'Player');
   const n = Math.max(0, Math.floor(Number(lost) || 0));
   return `IPC Sabotage from ${name} does ${n} IPCs loss`;
+}
+
+export function startingIpcsLogLine(ipcs) {
+  return `Starting IPCs: ${Math.max(0, Math.floor(Number(ipcs) || 0))}`;
+}
+
+export function espionageTakenLogLine(lost) {
+  return `Industrial Espionage: ${Math.max(0, Math.floor(Number(lost) || 0))} IPCs taken`;
+}
+
+export function finalIpcsLogLine(ipcs) {
+  return `Final available IPCs: ${Math.max(0, Math.floor(Number(ipcs) || 0))}`;
+}
+
+export function repairFactoryLogLine(territory, amount) {
+  const place = String(territory || '').replace(/\s+/g, ' ').trim() || 'factory';
+  const n = Math.max(0, Math.floor(Number(amount) || 0));
+  return `Repaired ${place} factory: ${n} IPCs`;
+}
+
+export function espionageMissedLogLine(targetName) {
+  const name = String(targetName || 'Opponent').replace(/\s+/g, ' ').trim() || 'Opponent';
+  return `Industrial Espionage found no target: ${name} is out of the game`;
 }
 
 // Living, non-allied opponents. The saboteur is not a target.

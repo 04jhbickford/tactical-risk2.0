@@ -81,7 +81,7 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('display stamp is this release or later than .72', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.72'));
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('stamp is at least .72', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.72'));
   const stampRe = new RegExp(GAME_VERSION.replace(/\./g, '\\.'), 'g');
   check('index.html carries the stamp in meta, css, script, lock',
@@ -91,7 +91,7 @@ console.log('=== stamp ===');
     && html.includes(`var LOCKED = '${GAME_VERSION}'`)
     && html.includes(`style.css?v=${GAME_VERSION}`)
     && html.includes(`src/main.js?v=${GAME_VERSION}`));
-  check('toJSON schema stays 12', new GameState({ risk: { factions: [] } }, [], []).toJSON().version === 12);
+  check('toJSON schema stays 13', new GameState({ risk: { factions: [] } }, [], []).toJSON().version === 13);
 }
 
 console.log('=== A owned capital, including former inspect lands ===');

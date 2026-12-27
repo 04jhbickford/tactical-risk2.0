@@ -98,7 +98,7 @@ console.log('=== stamp ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const stamp = 'V2.81.57-unified.81';
   check('display stamp is V2.81.57-unified.81 or later', stampAtLeast(GAME_VERSION, stamp));
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins the current stamp five times', [
     `name="tr-game-version" content="${GAME_VERSION}"`,
     `window.__TR_GAME_VERSION = '${GAME_VERSION}'`,

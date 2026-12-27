@@ -255,7 +255,12 @@ import {
   convoyBlockadeIpc,
   convoyLogLine,
   espionageLogLine,
+  espionageMissedLogLine,
+  espionageTakenLogLine,
   espionageTargets,
+  finalIpcsLogLine,
+  repairFactoryLogLine,
+  startingIpcsLogLine,
   increasedProductionBonus,
   pickEspionageTarget,
   warBondsLogLine,
@@ -804,6 +809,10 @@ export class GameState {
     this._phaseLogSeq = 0;
     // playerId -> round already paid. Stops a mid-turn rules change paying twice.
     this.lastIncomeRound = {};
+    // Queued Industrial Espionage rolls. Schema 13. Old saves omit it.
+    this.pendingEspionage = [];
+    // targetId -> { round, lost, actorId, actorName }. Schema 13.
+    this.espionageHits = {};
     // Ownership at the moment income was calculated for the current turn.
     this.incomeHoldingsSnapshot = null;
     // Conduct-combat round the desktop refresh should reopen.
@@ -3555,6 +3564,10 @@ export class GameState {
     if (!this.factoryDamage || typeof this.factoryDamage !== 'object') this.factoryDamage = {};
     if (next > 0) this.factoryDamage[territoryName] = next;
     else delete this.factoryDamage[territoryName];
+    this._notePurchaseLog(repairFactoryLogLine(territoryName, cost), {
+      territory: territoryName,
+      amount: cost,
+    });
     this._notify();
     return {
       success: true,
@@ -3954,6 +3967,8 @@ export class GameState {
     this.uiGesture = null;
     this.uiGestureActive = false;
     this.beginTurnIncome();
+    this._sweepDeadEspionage();
+    this._resolvePendingEspionageFor(this.currentPlayer);
     this.notePhaseLogTurnStart();
     this._notify();
     this.autoSave(); // Auto-save after each turn
@@ -4270,6 +4285,7 @@ export class GameState {
       this.turnPhase = nextPhase;
       if (nextPhase === TURN_PHASES.PURCHASE) {
         grantPurchaseGarrison(this, this.currentPlayer?.id);
+        this.notePurchasePhaseLog();
       }
       if (leavingPhase === TURN_PHASES.DEVELOP_TECH) this.lastTechNotice = null;
       break;
@@ -7721,18 +7737,45 @@ export class GameState {
     if (Number.isFinite(extra.lost)) row.lost = extra.lost;
     this.turnEvents.push(row);
     try { this._rebuildMatchLog(); } catch { /* the log must not block the payout */ }
-    try { this.onEconomyLog?.(row.message); } catch { /* the panel may be absent */ }
+    if (kind !== 'espionage' && kind !== 'espionage-hit' && kind !== 'espionage-miss') {
+      try { this.onEconomyLog?.(row.message); } catch { /* the panel may be absent */ }
+    }
+  }
+
+  _pendingEspionageForActor(actorId) {
+    const id = String(actorId || '');
+    return (this.pendingEspionage || []).some((row) => row?.actorId === id);
+  }
+
+  _opponentHasTakenTurn(targetId) {
+    const players = this.players || [];
+    const current = Number(this.currentPlayerIndex) || 0;
+    const idx = players.findIndex((player) => player?.id === targetId);
+    if (idx < 0) return false;
+    return idx < current;
+  }
+
+  _anticipatedIpcs(playerId) {
+    const onHand = Math.max(0, Math.floor(Number(this.playerState?.[playerId]?.ipcs) || 0));
+    const territoryValue = Math.max(0, Math.floor(Number(this.getCollectIncomeAmount?.(playerId)) || 0));
+    return onHand + territoryValue;
   }
 
   // Living non-allied opponents. Empty means the tech does nothing this turn.
   espionageTargetRows() {
     const player = this.currentPlayer;
     if (!player) return [];
-    return espionageTargets(this, player.id).map((target) => ({
-      id: target.id,
-      name: String(target.name || target.id),
-      ipcs: Math.max(0, Math.floor(Number(this.playerState?.[target.id]?.ipcs) || 0)),
-    }));
+    return espionageTargets(this, player.id).map((target) => {
+      const ipcs = Math.max(0, Math.floor(Number(this.playerState?.[target.id]?.ipcs) || 0));
+      const takenTurn = this._opponentHasTakenTurn(target.id);
+      return {
+        id: target.id,
+        name: String(target.name || target.id),
+        ipcs,
+        takenTurn,
+        anticipatedIpcs: takenTurn ? this._anticipatedIpcs(target.id) : ipcs,
+      };
+    });
   }
 
   needsEspionageChoice() {
@@ -7740,12 +7783,12 @@ export class GameState {
     if (!player || player.isAI) return false;
     if (this.phase !== GAME_PHASES.PLAYING) return false;
     if (!this.hasTech(player.id, INDUSTRIAL_ESPIONAGE)) return false;
-    if (this._economyMarked(player.id, 'espionage')) return false;
+    if (this._economyMarked(player.id, 'espionage') || this._pendingEspionageForActor(player.id)) return false;
     return espionageTargets(this, player.id).length > 0;
   }
 
-  // A human choice, held in memory until the turn actually ends.
-  // A reload before that roll has not rolled yet.
+  // A human choice, held until the turn actually ends. The roll waits
+  // for the target's next turn.
   armEspionageChoice(targetId) {
     const id = String(targetId || '');
     const ok = espionageTargets(this, this.currentPlayer?.id).some((player) => player.id === id);
@@ -7754,38 +7797,101 @@ export class GameState {
   }
 
   // False means a human still has to pick. The turn does not end.
-  // The AI picks here and never opens the picker.
+  // The AI picks here and never opens the picker. The roll itself waits.
   _resolveEspionageBeforeTurnEnd() {
     const player = this.currentPlayer;
     if (!player || !this.hasTech(player.id, INDUSTRIAL_ESPIONAGE)) return true;
-    if (this._economyMarked(player.id, 'espionage')) return true;
+    if (this._economyMarked(player.id, 'espionage') || this._pendingEspionageForActor(player.id)) return true;
     const targets = espionageTargets(this, player.id);
     if (!targets.length) return true;
     if (player.isAI) {
       const pick = pickEspionageTarget(this, player.id, targets);
       if (!pick) return true;
-      this._applyEspionage(player, pick);
+      this._queueEspionage(player, pick);
       return true;
     }
     const chosen = targets.find((row) => row.id === this._espionageChoice);
     if (!chosen) return false;
     this._espionageChoice = null;
-    this._applyEspionage(player, chosen);
+    this._queueEspionage(player, chosen);
     return true;
+  }
+
+  _queueEspionage(actor, target) {
+    if (!actor || !target) return;
+    if (this._pendingEspionageForActor(actor.id) || this._economyMarked(actor.id, 'espionage')) return;
+    if (!Array.isArray(this.pendingEspionage)) this.pendingEspionage = [];
+    this.pendingEspionage.push({
+      actorId: actor.id,
+      actorName: String(actor.name || actor.id),
+      targetId: target.id,
+      queuedRound: Math.max(1, Number(this.round) || 1),
+    });
+    this._noteEconomy(
+      actor.id,
+      'espionage',
+      `Industrial Espionage queued against ${target.name || target.id}`,
+      { targetId: target.id },
+    );
+  }
+
+  _sweepDeadEspionage() {
+    if (!Array.isArray(this.pendingEspionage) || !this.pendingEspionage.length) return;
+    if (this.gameOver) {
+      this.pendingEspionage = [];
+      return;
+    }
+    const kept = [];
+    for (const row of this.pendingEspionage) {
+      const target = (this.players || []).find((player) => player?.id === row.targetId);
+      if (!target || this._isOutOfPlay(target)) {
+        this._noteEconomy(
+          row.actorId,
+          'espionage-miss',
+          espionageMissedLogLine(target?.name || row.targetId),
+          { targetId: row.targetId },
+        );
+        continue;
+      }
+      kept.push(row);
+    }
+    this.pendingEspionage = kept;
+  }
+
+  // Roll at the beginning of the target's turn, after income.
+  _resolvePendingEspionageFor(player) {
+    if (!player || this.gameOver) return;
+    this._sweepDeadEspionage();
+    const due = (this.pendingEspionage || []).filter((row) => row?.targetId === player.id);
+    if (!due.length) return;
+    this.pendingEspionage = (this.pendingEspionage || []).filter((row) => row?.targetId !== player.id);
+    for (const row of due) {
+      const actor = (this.players || []).find((seat) => seat?.id === row.actorId) || {
+        id: row.actorId,
+        name: row.actorName || row.actorId,
+      };
+      this._applyEspionage(actor, player);
+    }
   }
 
   _applyEspionage(actor, target) {
     if (!actor || !target || !this.playerState?.[target.id]) return;
-    if (this._economyMarked(actor.id, 'espionage')) return;
     const rolled = (Number(this._rollDie('espionage')) || 0) + (Number(this._rollDie('espionage')) || 0);
     const state = this.playerState[target.id];
     const before = Math.max(0, Math.floor(Number(state.ipcs) || 0));
     const lost = Math.min(before, Math.max(0, Math.floor(rolled)));
     const ipcBefore = ipcMapFromState(this);
     state.ipcs = before - lost;
+    if (!this.espionageHits || typeof this.espionageHits !== 'object') this.espionageHits = {};
+    this.espionageHits[target.id] = {
+      round: Math.max(1, Number(this.round) || 1),
+      lost,
+      actorId: actor.id,
+      actorName: String(actor.name || actor.id),
+    };
     this._noteEconomy(
       actor.id,
-      'espionage',
+      'espionage-hit',
       espionageLogLine(actor.name || actor.id, lost),
       { targetId: target.id, lost },
     );
@@ -7794,6 +7900,56 @@ export class GameState {
       ipcBefore,
       payload: { action: 'espionage', targetId: target.id, ipcDelta: -lost },
     });
+  }
+
+  _espionageHitThisTurn(playerId) {
+    const hit = this.espionageHits?.[playerId];
+    if (!hit) return null;
+    if (Number(hit.round) !== (Number(this.round) || 1)) return null;
+    return hit;
+  }
+
+  _notePurchaseLog(message, extra = {}) {
+    const player = this.currentPlayer;
+    if (!player || !message) return;
+    try {
+      this.onPurchaseLog?.(String(message), player, extra);
+    } catch { /* the panel may be absent */ }
+    try {
+      this.appendPhaseLog?.({
+        type: 'purchase-note',
+        round: Math.max(1, Number(this.round) || 1),
+        player,
+        data: {
+          message: String(message),
+          phase: 'Purchase Units',
+          ...(extra.territory ? { territory: extra.territory } : {}),
+          ...(Number.isFinite(extra.amount) ? { amount: extra.amount } : {}),
+        },
+      });
+    } catch { /* the log must not block the purchase */ }
+  }
+
+  notePurchasePhaseLog() {
+    const player = this.currentPlayer;
+    if (!player || this.phase !== GAME_PHASES.PLAYING) return;
+    const round = Math.max(1, Number(this.round) || 1);
+    const already = (this.phaseLog || []).some((row) => (
+      row?.type === 'purchase-note'
+      && Number(row.round) === round
+      && String(row.playerId || '') === String(player.id || '')
+      && /^Starting IPCs:/.test(String(row.data?.message || ''))
+    ));
+    if (already) return;
+    const current = Math.max(0, Math.floor(Number(this.getIPCs(player.id)) || 0));
+    const hit = this._espionageHitThisTurn(player.id);
+    const lost = hit ? Math.max(0, Math.floor(Number(hit.lost) || 0)) : 0;
+    const starting = current + lost;
+    this._notePurchaseLog(startingIpcsLogLine(starting));
+    if (hit) {
+      this._notePurchaseLog(espionageTakenLogLine(lost));
+      this._notePurchaseLog(finalIpcsLogLine(current));
+    }
   }
 
   // A moved air stack with no movementUsed is a finished normal flight.
@@ -10282,7 +10438,7 @@ export class GameState {
 
   toJSON() {
     return omitUndefinedDeep({
-      version: 12, // v12: match log, turn-start income guard, combat session
+      version: 13, // v13: deferred Industrial Espionage
       // Additive (no schema bump). Missing on old saves loads as classic.
       mapId: this.mapId || CLASSIC_MAP_ID,
       gameMode: this.gameMode,
@@ -10401,6 +10557,28 @@ export class GameState {
         ? trimPhaseLogRows(this.phaseLog)
         : undefined,
       lastIncomeRound: { ...(this.lastIncomeRound || {}) },
+      pendingEspionage: (this.pendingEspionage || []).length
+        ? this.pendingEspionage.map((row) => ({
+          actorId: String(row.actorId || ''),
+          actorName: String(row.actorName || ''),
+          targetId: String(row.targetId || ''),
+          queuedRound: Math.max(1, Number(row.queuedRound) || 1),
+        }))
+        : undefined,
+      espionageHits: (() => {
+        const book = this.espionageHits && typeof this.espionageHits === 'object' ? this.espionageHits : {};
+        const out = {};
+        for (const [id, hit] of Object.entries(book)) {
+          if (!id || !hit) continue;
+          out[id] = {
+            round: Math.max(1, Number(hit.round) || 1),
+            lost: Math.max(0, Math.floor(Number(hit.lost) || 0)),
+            actorId: String(hit.actorId || ''),
+            actorName: String(hit.actorName || ''),
+          };
+        }
+        return Object.keys(out).length ? out : undefined;
+      })(),
       incomeHoldingsSnapshot: this.incomeHoldingsSnapshot || null,
       activeCombatSession: this.activeCombatSession
         ? { ...this.activeCombatSession }
@@ -10675,9 +10853,36 @@ export class GameState {
     } else {
       this.lastIncomeRound = {};
     }
+    this.pendingEspionage = Array.isArray(data.pendingEspionage)
+      ? data.pendingEspionage
+        .filter((row) => row && row.actorId && row.targetId)
+        .map((row) => ({
+          actorId: String(row.actorId),
+          actorName: String(row.actorName || ''),
+          targetId: String(row.targetId),
+          queuedRound: Math.max(1, Number(row.queuedRound) || 1),
+        }))
+      : [];
+    this.espionageHits = {};
+    if (data.espionageHits && typeof data.espionageHits === 'object' && !Array.isArray(data.espionageHits)) {
+      for (const [id, hit] of Object.entries(data.espionageHits)) {
+        if (!id || !hit) continue;
+        this.espionageHits[id] = {
+          round: Math.max(1, Number(hit.round) || 1),
+          lost: Math.max(0, Math.floor(Number(hit.lost) || 0)),
+          actorId: String(hit.actorId || ''),
+          actorName: String(hit.actorName || ''),
+        };
+      }
+    }
     this.incomeHoldingsSnapshot = data.incomeHoldingsSnapshot && typeof data.incomeHoldingsSnapshot === 'object'
       ? data.incomeHoldingsSnapshot
       : null;
+    // Local resume: if this seat's turn already started and a queued roll
+    // is still waiting, resolve it once. Online seats wait for the host.
+    if (!this.isMultiplayer && this.phase === GAME_PHASES.PLAYING && this.currentPlayer) {
+      this._resolvePendingEspionageFor(this.currentPlayer);
+    }
     this.activeCombatSession = data.activeCombatSession && typeof data.activeCombatSession === 'object'
       ? { ...data.activeCombatSession }
       : null;

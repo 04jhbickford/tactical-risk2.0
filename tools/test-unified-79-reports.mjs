@@ -217,7 +217,7 @@ console.log('=== 2 AI actions stay in the local log ===');
   check('the synced doc stores the AI action text on phaseLog',
     saved.includes('placed infantry') && Array.isArray(gs.toJSON().phaseLog));
   check('matchLog does not gain an AI action section', (gs.matchLog || []).length === 0);
-  check('schema stays 12', SCHEMA_VERSION === 12 && gs.toJSON().version === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13 && gs.toJSON().version === 13);
 }
 
 console.log('=== 3 Game Logs keeps five, newest first ===');
@@ -420,7 +420,7 @@ console.log('=== 5 two-zone sea entry, resolved battles, retreat log ===');
   check('that resolved zone is not a retreat', !resolved.getRetreatDestinations('Battle').includes('Mid'));
   const saved = resolved.toJSON();
   check('resolved sea zones are stored without a schema bump',
-    saved.version === 12 && (saved.resolvedSeaCombats || []).includes('Mid'));
+    saved.version === 13 && (saved.resolvedSeaCombats || []).includes('Mid'));
   const loaded = new GameState({ risk: { factions: [] } }, territories, []);
   loaded.loadFromJSON(saved);
   quiet(loaded);
@@ -773,7 +773,7 @@ console.log('=== 7 server ping, human sea reload, mutant gates ===');
   human.markSeaZoneCleared('Mid');
   const humanSave = human.toJSON();
   check('a human sea battle saves the cleared zone',
-    humanSave.version === 12 && (humanSave.clearedSeaZones || []).includes('Mid') && !humanSave.resolvedSeaCombats);
+    humanSave.version === 13 && (humanSave.clearedSeaZones || []).includes('Mid') && !humanSave.resolvedSeaCombats);
   const humanLoaded = new GameState({ risk: { factions: [] } }, territories, []);
   humanLoaded.loadFromJSON(humanSave);
   quiet(humanLoaded);

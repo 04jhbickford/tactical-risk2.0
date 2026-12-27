@@ -67,7 +67,7 @@ console.log('=== stamp ===');
   check('display stamp is V2.81.57-unified.59', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.59'));
   check('schema stays 11', SCHEMA_VERSION >= 11);
   const gameStateSrc = readFileSync(join(root, 'src/state/gameState.js'), 'utf8');
-  check('game-state json is schema 12', /version:\s*12/.test(gameStateSrc));
+  check('game-state json is schema 13', /version:\s*13/.test(gameStateSrc));
   check('leaderboard is outside game-state json', !/leaderboard/i.test(gameStateSrc));
   check('index.html carries the display stamp',
     htmlStampAtLeast(html, 'V2.81.57-unified.59')

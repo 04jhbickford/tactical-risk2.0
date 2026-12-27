@@ -3,13 +3,14 @@
 // multiplayer core (syncManager) can both import it without coupling UI code
 // into the sync path. Bump GAME_VERSION for every deployed change.
 
-export const GAME_VERSION = 'V2.81.57-unified.110';
+export const GAME_VERSION = 'V2.81.57-unified.111';
 
 // Schema version of the serialized game state (mirrors gameState.toJSON().version).
 // Bump only when the persisted state shape changes; a mismatch here is a harder
 // compatibility signal than the display version.
 // 12: matchLog, lastIncomeRound, incomeHoldingsSnapshot, activeCombatSession.
-export const SCHEMA_VERSION = 12;
+// 13: pendingEspionage and espionageHits for the deferred Industrial Espionage roll.
+export const SCHEMA_VERSION = 13;
 
 // unified.15 → [15, 0]. unified.15.1 → [15, 1]. Absent suffix → null.
 export function unifiedReleaseParts(version) {

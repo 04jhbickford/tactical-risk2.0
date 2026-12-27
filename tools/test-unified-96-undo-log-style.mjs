@@ -1,4 +1,4 @@
-// V2.81.57-unified.110 — grey undo and undone lines in the Log.
+// V2.81.57-unified.111 — grey undo and undone lines in the Log.
 // Run: node tools/test-unified-96-undo-log-style.mjs
 
 import { readFileSync } from 'node:fs';
@@ -125,7 +125,9 @@ function playing(turnPhase, matchId) {
 function classAround(html, snippet) {
   const at = html.indexOf(snippet);
   if (at < 0) return '';
-  const start = html.lastIndexOf('<div class="pp-log-entry', at);
+  const divStart = html.lastIndexOf('<div class="pp-log-entry', at);
+  const btnStart = html.lastIndexOf('<button type="button" class="pp-log-entry', at);
+  const start = Math.max(divStart, btnStart);
   const end = html.indexOf('>', start);
   return start < 0 ? '' : html.slice(start, end);
 }
@@ -138,14 +140,14 @@ console.log('=== stamp and contrast ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const css = readFileSync(join(root, 'style.css'), 'utf8');
-  check('display stamp is V2.81.57-unified.110', GAME_VERSION === 'V2.81.57-unified.110');
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('display stamp is V2.81.57-unified.111', GAME_VERSION === 'V2.81.57-unified.111');
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .97', [
-    'name="tr-game-version" content="V2.81.57-unified.110"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.110'",
-    "var LOCKED = 'V2.81.57-unified.110'",
-    'style.css?v=V2.81.57-unified.110',
-    'src/main.js?v=V2.81.57-unified.110',
+    'name="tr-game-version" content="V2.81.57-unified.111"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.111'",
+    "var LOCKED = 'V2.81.57-unified.111'",
+    'style.css?v=V2.81.57-unified.111',
+    'src/main.js?v=V2.81.57-unified.111',
   ].every((pin) => html.includes(pin)));
   check('no .95 pin remains', !html.includes('unified.95') && !readFileSync(join(root, 'src/version.js'), 'utf8').includes("GAME_VERSION = 'V2.81.57-unified.95'"));
   const undoAt = css.indexOf('Undo rows reuse');
@@ -219,7 +221,8 @@ console.log('=== one undo links the move and the renderer marks both ===');
     && countToken(html, LOG_UNDO_MARK) === 1);
   const plain = classAround(html, 'still standing');
   check('a line that was not undone is unchanged',
-    plain.startsWith('<div class="pp-log-entry"') && !plain.includes('pp-log-undo'));
+    (plain.startsWith('<div class="pp-log-entry"') || plain.startsWith('<button type="button" class="pp-log-entry'))
+    && !plain.includes('pp-log-undo'));
 
   const roles = typeof logLineUndoRole === 'function'
     ? log.entries.map((entry) => logLineUndoRole(entry, undoneMoveIds(log.entries)))
@@ -303,7 +306,8 @@ console.log('=== undo-all marks every undone line ===');
     && countToken(html, LOG_UNDO_MARK) === 3);
   const plain = classAround(html, 'not part of the undo');
   check('the line undo-all did not touch stays plain',
-    plain.startsWith('<div class="pp-log-entry"') && !plain.includes('undone'));
+    (plain.startsWith('<div class="pp-log-entry"') || plain.startsWith('<button type="button" class="pp-log-entry'))
+    && !plain.includes('undone'));
 }
 
 console.log('=== old saves and purchase undo stay as they were ===');

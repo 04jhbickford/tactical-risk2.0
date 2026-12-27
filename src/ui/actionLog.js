@@ -17,6 +17,7 @@ import {
 } from '../state/actionLogStorage.js';
 import { compactPhaseLogRow, mergeLogEntries } from '../state/phaseLog.js';
 import { formatTechLogText } from '../state/radioDeception.js';
+import { formatUnitCountList } from '../state/ownerLosses.js';
 
 export { mergeLogEntries };
 
@@ -351,6 +352,7 @@ export function syncedActionLines(gameState) {
     for (const line of section?.lines || []) {
       const text = String(line || '').replace(/\s+/g, ' ').trim();
       if (!text || text === '-No units lost' || text === '-No territories lost') continue;
+      if (/queued against/i.test(text)) continue;
       lines.push(text);
     }
   }
@@ -488,7 +490,40 @@ export function actorSnapshot(player) {
 export function formatCapitalLine(territory) {
   const place = logText(territory);
   if (!place) return '';
-  return `🏛️ Capital: ${place}`;
+  return `Initial Capital Deployment ${place}`;
+}
+
+export function formatBattleLossPhrase(types) {
+  return formatUnitCountList(types, { marked: true }) || 'none';
+}
+
+export function formatCombatBattleLine(territory, attackerLosses, defenderLosses) {
+  const place = logText(territory);
+  if (!place) return '';
+  return `${place} BATTLE - ${formatBattleLossPhrase(attackerLosses)} - ${formatBattleLossPhrase(defenderLosses)}`;
+}
+
+export function formatCombatOutcomeLine(territory, attackerName, defenderName, attackerWon) {
+  const place = logText(territory);
+  if (!place) return '';
+  if (attackerWon) return `${logText(attackerName) || 'Attacker'} Takes ${place}`;
+  return `${logText(defenderName) || 'Defender'} Holds ${place}`;
+}
+
+export function logOriginTerritory(entry) {
+  const data = entry?.data || {};
+  const origin = logText(data.origin || data.from || data.territory);
+  if (origin) return origin;
+  const message = logText(data.message);
+  const battle = /^(.+) BATTLE - /.exec(message);
+  if (battle) return battle[1];
+  const takes = / Takes (.+)$/.exec(message);
+  if (takes) return takes[1];
+  const holds = / Holds (.+)$/.exec(message);
+  if (holds) return holds[1];
+  const capital = /^Initial Capital Deployment (.+)$/.exec(message);
+  if (capital) return capital[1];
+  return '';
 }
 
 // "Round 2 - Robert's turn begins", "Round 2 - British turn begins",
@@ -554,10 +589,9 @@ export function lossSectionsForLog(entries, gameState) {
   const events = gameState?.turnEvents;
   const flyover = flyoverAaLogLines(events, players);
   const chrono = chronologicalCasualtyLines(events, players);
-  const covered = new Set(chrono.filter((row) => row.phase === 'Conduct Combat').map((row) => `${row.round}\n${row.place}\n${row.turnOwnerId || ''}`));
   const flyoverKeys = new Set(flyover.map((row) => `${row.round}\n${row.place}\n${row.phase}`));
   const facts = ownerLossFacts(events, { players }).filter((fact) => {
-    if (fact.phase === 'Conduct Combat' && covered.has(`${fact.round}\n${fact.place}\n${fact.turnOwnerId || ''}`)) return false;
+    if (fact.phase === 'Conduct Combat') return false;
     if (flyoverKeys.has(`${fact.round}\n${fact.place}\n${fact.phase}`)) return false;
     return true;
   });
@@ -583,7 +617,36 @@ export function lossSectionsForLog(entries, gameState) {
     sectionFor(row.round, row.turnOwnerId || '', row.phase).lines.push(row.line);
   }
   for (const row of chrono) {
+    if (row.phase === 'Conduct Combat') continue;
     sectionFor(row.round, row.turnOwnerId || '', row.phase).lines.push(row.line);
+  }
+  const captures = new Set((Array.isArray(events) ? events : [])
+    .filter((ev) => ev && ev.undone !== true && ev.type === 'territory_captured')
+    .map((ev) => `${Math.max(1, Number(ev.round) || 1)}\n${logText(ev.territory)}`));
+  const seenBattles = new Set();
+  for (const ev of Array.isArray(events) ? events : []) {
+    if (!ev || ev.undone === true || ev.type !== 'combat' || ev.raid) continue;
+    const place = logText(ev.territory);
+    if (!place) continue;
+    const round = Math.max(1, Number(ev.round) || 1);
+    const turnOwnerId = logText(ev.turnOwnerId || ev.attackerId || ev.playerId);
+    const key = `${round}\n${place}\n${turnOwnerId}`;
+    if (seenBattles.has(key)) continue;
+    seenBattles.add(key);
+    const attackerWon = ev.outcome === 'attacker' || captures.has(`${round}\n${place}`);
+    const nameOf = (id, fallback) => logText(
+      (players || []).find((player) => player?.id === id)?.name || fallback || id,
+    );
+    const battle = formatCombatBattleLine(place, ev.attackerLosses, ev.defenderLosses);
+    const outcome = formatCombatOutcomeLine(
+      place,
+      ev.attacker || nameOf(ev.attackerId || ev.playerId, 'Attacker'),
+      ev.defender || nameOf(ev.defenderId, 'Defender'),
+      attackerWon,
+    );
+    const section = sectionFor(round, turnOwnerId, 'Conduct Combat');
+    if (battle) section.lines.push(battle);
+    if (outcome) section.lines.push(outcome);
   }
   for (const fact of facts) {
     // Stranded-air lines are already on the local log. Flyover AA is not
@@ -594,13 +657,14 @@ export function lossSectionsForLog(entries, gameState) {
     sectionFor(fact.round, fact.turnOwnerId || fact.ownerId, fact.phase).lines.push(line);
   }
   const phaseRank = {
-    'Develop Tech': 0,
-    'Purchase Units': 1,
-    'Combat Movement': 2,
-    'Conduct Combat': 3,
-    'Non-Combat Movement': 4,
-    'Mobilize Units': 5,
-    'Collect Income': 6,
+    Setup: 0,
+    'Develop Tech': 1,
+    'Purchase Units': 2,
+    'Combat Movement': 3,
+    'Conduct Combat': 4,
+    'Non-Combat Movement': 5,
+    'Mobilize Units': 6,
+    'Collect Income': 7,
   };
   return [...groups.values()]
     .filter((section) => section.lines.length)
@@ -639,13 +703,14 @@ export function normalizeLogPhaseTitle(title) {
 }
 
 const LOG_PHASE_RANK = {
-  'Develop Tech': 0,
-  Purchases: 1,
-  'Combat Moves': 2,
-  'Conduct Combat': 3,
-  'Non-Combat Moves': 4,
-  Mobilize: 5,
-  'Collect Income': 6,
+  Setup: 0,
+  'Develop Tech': 1,
+  Purchases: 2,
+  'Combat Moves': 3,
+  'Conduct Combat': 4,
+  'Non-Combat Moves': 5,
+  Mobilize: 6,
+  'Collect Income': 7,
 };
 
 function isMoveLogEntry(entry) {
@@ -666,12 +731,12 @@ function inferMoveSectionTitle(entry, currentTitle) {
 
 function inferLooseSectionTitle(entry) {
   const type = entry?.type;
-  if (type === 'purchase') return 'Purchases';
-  if (type === 'mobilize' || type === 'placement') return 'Mobilize';
-  if (type === 'combat' || type === 'combat-summary' || type === 'capture') return 'Conduct Combat';
+  if (type === 'purchase' || type === 'purchase-note' || type === 'repair') return 'Purchases';
+  if (type === 'mobilize') return 'Mobilize';
+  if (type === 'placement' || type === 'placement-summary' || type === 'capital') return 'Setup';
+  if (type === 'combat' || type === 'combat-summary' || type === 'capture' || type === 'combat-battle' || type === 'combat-outcome') return 'Conduct Combat';
   if (type === 'tech') return 'Develop Tech';
   if (type === 'income') return 'Collect Income';
-  if (type === 'capital') return 'Setup';
   return '';
 }
 
@@ -763,6 +828,98 @@ function withMobilize(turn) {
   return kept;
 }
 
+function isSetupEntry(entry) {
+  const type = entry?.type;
+  return type === 'capital' || type === 'placement' || type === 'placement-summary';
+}
+
+function withSetup(turn, isFirstTurn) {
+  const kept = [];
+  const setup = [];
+  for (const phase of turn.phases) {
+    if (phase.title === 'Setup') {
+      setup.push(...phase.entries);
+      continue;
+    }
+    const stay = [];
+    for (const entry of phase.entries) {
+      if (isSetupEntry(entry)) setup.push(entry);
+      else stay.push(entry);
+    }
+    if (stay.length) kept.push({ ...phase, entries: stay });
+  }
+  if (!isFirstTurn || !setup.length) return kept;
+  const capital = [];
+  const rest = [];
+  for (const entry of setup) {
+    if (entry?.type === 'capital') capital.push(entry);
+    else rest.push(entry);
+  }
+  kept.unshift({
+    key: `${turn.key}:Setup`,
+    title: 'Setup',
+    entries: [...capital, ...rest],
+  });
+  return kept;
+}
+
+function rewriteCombatPhase(turn) {
+  return (turn.phases || []).map((phase) => {
+    if (phase.title !== 'Conduct Combat') return phase;
+    const entries = [];
+    const seen = new Set();
+    for (const entry of phase.entries || []) {
+      const rewritten = rewriteCombatEntry(entry);
+      const rows = Array.isArray(rewritten) ? rewritten : (rewritten ? [rewritten] : []);
+      for (const row of rows) {
+        const message = logText(row?.data?.message);
+        if (message && seen.has(message)) continue;
+        if (message) seen.add(message);
+        entries.push(row);
+      }
+    }
+    return { ...phase, entries };
+  });
+}
+
+function rewriteCombatEntry(entry) {
+  const type = entry?.type;
+  const data = entry?.data || {};
+  if (type === 'combat-battle' || type === 'combat-outcome') return entry;
+  if (type === 'capture') {
+    const place = logText(data.territory);
+    const who = logText(entry?.player?.name || data.attacker) || 'Attacker';
+    if (!place) return entry;
+    return {
+      ...entry,
+      type: 'combat-outcome',
+      data: { ...data, message: `${who} Takes ${place}`, territory: place, origin: place },
+    };
+  }
+  if (type !== 'combat' && type !== 'combat-summary') return entry;
+  const place = logText(data.territory);
+  if (!place) return entry;
+  const battle = formatCombatBattleLine(place, data.attackerLosses || data.result?.attackerLosses, data.defenderLosses || data.result?.defenderLosses);
+  const attackerWon = data.conquered === true || data.winner === data.attacker || /conquered|wins/i.test(String(data.message || ''));
+  const outcome = formatCombatOutcomeLine(place, data.attacker || entry?.player?.name, data.defender, attackerWon);
+  const rows = [];
+  if (battle) {
+    rows.push({
+      ...entry,
+      type: 'combat-battle',
+      data: { ...data, message: battle, territory: place, origin: place },
+    });
+  }
+  if (outcome) {
+    rows.push({
+      ...entry,
+      type: 'combat-outcome',
+      data: { ...data, message: outcome, territory: place, origin: place },
+    });
+  }
+  return rows.length ? rows : entry;
+}
+
 // One disclosure per round ("Turn N", oldest first), then one per player
 // turn ("Name Turn N", in the order those turns were played), then the
 // phase rows. Move lines stay in the order they were logged. Every level
@@ -847,8 +1004,10 @@ export function buildLogDisclosure(entries, lossSections = []) {
       ? normalizeLogPhaseTitle(phase.title)
       : '';
     let title = currentTitle;
+    const inferred = inferLooseSectionTitle(entry);
     if (isMoveLogEntry(entry)) title = inferMoveSectionTitle(entry, currentTitle);
-    else if (!title) title = inferLooseSectionTitle(entry);
+    else if (inferred === 'Purchases' || inferred === 'Setup' || inferred === 'Conduct Combat') title = inferred;
+    else if (!title) title = inferred;
     if (!title) {
       turn._pending = turn._pending || [];
       turn._pending.push(entry);
@@ -871,6 +1030,7 @@ export function buildLogDisclosure(entries, lossSections = []) {
 
   for (const entry of Array.isArray(entries) ? entries : []) {
     if (!entry || typeof entry !== 'object') continue;
+    if (/queued against/i.test(String(entry?.data?.message || ''))) continue;
     if (isArchivedLine(entry)) {
       const began = turnBegan(entry?.data?.message);
       if (began) {
@@ -933,11 +1093,22 @@ export function buildLogDisclosure(entries, lossSections = []) {
       turn.phases.push(phaseRow);
     }
     for (const line of section.lines) {
+      const origin = logOriginTerritory({ data: { message: line } });
       phaseRow.entries.push({
-        type: 'synced',
+        type: origin && / BATTLE - | Takes | Holds /.test(line) ? 'combat-battle' : 'synced',
         timestamp: null,
-        data: { message: line },
+        data: { message: line, ...(origin ? { territory: origin, origin } : {}) },
       });
+    }
+  }
+
+  const firstRoundByPlayer = new Map();
+  for (const round of rounds) {
+    for (const turn of round.turns) {
+      const id = turn.playerId || turn.playerName;
+      if (!firstRoundByPlayer.has(id) || round.round < firstRoundByPlayer.get(id)) {
+        firstRoundByPlayer.set(id, round.round);
+      }
     }
   }
 
@@ -945,6 +1116,8 @@ export function buildLogDisclosure(entries, lossSections = []) {
     for (const turn of round.turns) {
       turn.phases = withMobilize(turn);
       turn.phases = withPurchase(turn);
+      turn.phases = withSetup(turn, firstRoundByPlayer.get(turn.playerId || turn.playerName) === round.round);
+      turn.phases = rewriteCombatPhase(turn);
       turn.phases = mergeAndSortLogPhases(turn.phases);
     }
   }
@@ -956,6 +1129,9 @@ export function summarizeLogEntry(entry) {
   if (entry?.type === 'capital') {
     const line = formatCapitalLine(entry?.data?.territory);
     if (line) return line;
+  }
+  if (entry?.type === 'combat-battle' || entry?.type === 'combat-outcome') {
+    return String(entry?.data?.message || '');
   }
   const data = entry?.data || {};
   if (data.ai && data.message) return String(data.message);
@@ -984,6 +1160,7 @@ export class ActionLog {
     this._unsubscribe = null;
     this.onHighlightTerritory = null; // Callback for territory highlighting
     this.onHighlightMovement = null; // Callback for movement arrow highlighting
+    this.onCenterTerritory = null;
     this.isCollapsed = true; // Start collapsed
 
     this._create();
@@ -997,6 +1174,10 @@ export class ActionLog {
   // Set callback for highlighting movement arrows
   setMovementHighlightCallback(callback) {
     this.onHighlightMovement = callback;
+  }
+
+  setCenterCallback(callback) {
+    this.onCenterTerritory = callback;
   }
 
   _create() {
@@ -1386,14 +1567,25 @@ export class ActionLog {
     const winnerName = winner === 'attacker' ? attacker.name : defender?.name || 'Defender';
     const outcome = conquered ? 'CONQUERED' : 'DEFENDED';
 
+    const attackerLossMap = {};
+    for (const unit of attackerLosses || []) {
+      if (unit?.type) attackerLossMap[unit.type] = (attackerLossMap[unit.type] || 0) + (Number(unit.quantity) || 0);
+    }
+    const defenderLossMap = {};
+    for (const unit of defenderLosses || []) {
+      if (unit?.type) defenderLossMap[unit.type] = (defenderLossMap[unit.type] || 0) + (Number(unit.quantity) || 0);
+    }
     this.log('combat-summary', {
-      message: `⚔️ ${territory}: ${attacker.name} vs ${defender?.name || 'Defender'} → ${winnerName} ${outcome}`,
-      detail: `Losses: ${attacker.name} lost ${attackerLossStr}, ${defender?.name || 'Defender'} lost ${defenderLossStr}`,
+      message: formatCombatBattleLine(territory, attackerLossMap, defenderLossMap),
+      detail: formatCombatOutcomeLine(territory, attacker.name, defender?.name || 'Defender', conquered || winner === 'attacker'),
       territory,
+      origin: territory,
       attacker: attacker.name,
       defender: defender?.name || 'Defender',
       winner: winnerName,
       conquered,
+      attackerLosses: attackerLossMap,
+      defenderLosses: defenderLossMap,
       color: winner === 'attacker' ? attacker.color : defender?.color || '#888'
     }, attacker?.id ? attacker : null);
   }

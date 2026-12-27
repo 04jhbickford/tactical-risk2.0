@@ -100,7 +100,7 @@ console.log('=== stamp ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
   check('display stamp is this release or later than .89', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.89'));
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins match the display stamp', [
     `name="tr-game-version" content="${GAME_VERSION}"`,
     `window.__TR_GAME_VERSION = '${GAME_VERSION}'`,
@@ -300,7 +300,8 @@ console.log('=== chronological log ===');
   const sections = lossSectionsForLog([], gs);
   const combat = sections.find((section) => section.phase === 'Conduct Combat');
   check('the log section uses those lines',
-    combat && combat.lines[0].startsWith('AA killed') && combat.lines.some((line) => line.startsWith('Volley 1')),
+    combat && combat.lines.some((line) => / BATTLE - /.test(line))
+    && combat.lines.some((line) => / Takes | Holds /.test(line)),
     combat?.lines);
 }
 
@@ -439,7 +440,7 @@ console.log('=== FIX-1 warning, log order, match log ===');
   const battleLine = sections[1]?.lines?.[0] || '';
   check('X-3 flyover and battle AA share the owner wording',
     flyoverLine === 'AA killed 1 Bomber (Russians) - Ukraine S.S.R.'
-    && battleLine === 'AA killed 1 Fighter (Russians) - Karelia S.S.R.',
+    && /Karelia S\.S\.R\. BATTLE - /.test(battleLine),
     [flyoverLine, battleLine]);
   const withStranded = lossSectionsForLog([{ type: 'air-destroyed', round: 1, data: { message: 'crashed' } }], gs);
   check('X-4 a stranded-air entry does not hide the flyover line',

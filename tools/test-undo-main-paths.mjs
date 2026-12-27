@@ -165,7 +165,7 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('display stamp is this release or later than .77', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.77'));
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   const stampRe = new RegExp(GAME_VERSION.replace(/\./g, '\\.'), 'g');
   check('index.html carries the stamp in meta, css, script, lock',
     (html.match(stampRe) || []).length >= 5

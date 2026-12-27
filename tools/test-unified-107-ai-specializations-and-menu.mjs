@@ -1,4 +1,4 @@
-// V2.81.57-unified.110 — Admiral and Bombardier specialization rules,
+// V2.81.57-unified.111 — Admiral and Bombardier specialization rules,
 // plus Main Menu How to Play / Game Rules text.
 // Run: node tools/test-unified-107-ai-specializations-and-menu.mjs
 
@@ -62,7 +62,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } =
 const gameOptions = await import(pathToFileURL(join(root, 'src/gameOptions.js')).href);
 const { groupIdForTech } = await import(pathToFileURL(join(root, 'src/state/battleSphere.js')).href);
 
-const STAMP = 'V2.81.57-unified.110';
+const STAMP = 'V2.81.57-unified.111';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -84,14 +84,14 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.110', GAME_VERSION === STAMP);
-check('schema stays 12', SCHEMA_VERSION === 12);
+check('display stamp is V2.81.57-unified.111', GAME_VERSION === STAMP);
+check('schema stays 13', SCHEMA_VERSION === 13);
 check('index.html pins .107', [
-  'name="tr-game-version" content="V2.81.57-unified.110"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.110'",
-  "var LOCKED = 'V2.81.57-unified.110'",
-  'style.css?v=V2.81.57-unified.110',
-  'src/main.js?v=V2.81.57-unified.110',
+  'name="tr-game-version" content="V2.81.57-unified.111"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.111'",
+  "var LOCKED = 'V2.81.57-unified.111'",
+  'style.css?v=V2.81.57-unified.111',
+  'src/main.js?v=V2.81.57-unified.111',
 ].every((pin) => html.includes(pin)));
 check('no .106 pin remains', !html.includes('unified.106'));
 

@@ -2,6 +2,20 @@
 
 ---
 
+## 12.27.26 — Side-pane log, deferred Industrial Espionage, Risk Cards copy
+
+Stamp `V2.81.57-unified.111`. Schema 13: pending Industrial Espionage and the hit record are saved. Older saves omit those fields and load with nothing queued.
+
+The side-pane Log puts Setup above Develop Tech on each player's first turn only. Setup starts with `Initial Capital Deployment` and the capital territory, then that player's listed placements. Purchases shows starting IPCs. If Industrial Espionage hit that player, the next lines are the IPCs taken and the final available IPCs. A factory repair is logged with the territory and the IPCs spent. Conduct Combat items read `[Zone] BATTLE - attacker losses - defender losses`, then `[Attacker] Takes [Zone]` or `[Defender] Holds [Zone]`. A log item with a territory or sea zone is a button that centres the map on the place the action started. Items with no place stay plain text.
+
+Industrial Espionage now asks `Choose an opponent for Industrial Espionage`. An opponent who has not moved shows current IPCs. An opponent who already moved shows current IPCs and Anticipated IPCs, territory income plus IPCs on hand. The sheet says the roll waits for the beginning of that opponent's next turn. The 2d6 loss is rolled then, after income, and written in that player's Purchase log. If the target is eliminated or the game has ended before that turn, the queued roll is dropped and the log says the target is out of the game.
+
+Game Rules Territory Control Risk Cards copy now explains that a set is three of a kind or one of each kind, and that RISKs must be traded in after a set number of turns.
+
+Reports 1586542313989996567, 1586543345935581304, 1586543923638304860, 1586547112391483504, 1586547583629656065, 1586549882041143429, 1586550900078674033, 1586558330866892809 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-111-log-espionage-rules.mjs`.
+
 ## 12.27.26 — Defensive and Balanced AI, factory repair, Classic - Beta
 
 Stamp `V2.81.57-unified.110`. Schema stays 12. Five wishes from Rob.

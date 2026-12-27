@@ -458,7 +458,7 @@ console.log('=== stamp ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const version = readFileSync(join(root, 'src/version.js'), 'utf8');
   check('display stamp matches the source file', html.includes(GAME_VERSION) && version.includes(`GAME_VERSION = '${GAME_VERSION}'`));
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins the current stamp and not .84',
     html.includes(`content="${GAME_VERSION}"`)
     && html.includes(`window.__TR_GAME_VERSION = '${GAME_VERSION}'`)

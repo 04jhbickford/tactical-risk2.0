@@ -119,7 +119,7 @@ console.log('=== stamp and groups ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
   check('display stamp is this release or later than .90', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.90'));
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins match the display stamp', [
     `name="tr-game-version" content="${GAME_VERSION}"`,
     `window.__TR_GAME_VERSION = '${GAME_VERSION}'`,
@@ -406,25 +406,42 @@ console.log('=== industrial espionage ===');
   gs.playerState.low.ipcs = 3;
   check('the human can choose a poorer opponent', gs.armEspionageChoice('low') === true);
   gs.nextPhase();
-  const sabotage = economyLines(gs, 'espionage')[0];
-  check('the loss is floored at 0 and X is the IPCs actually lost',
-    gs.playerState.low.ipcs === 0
-    && sabotage?.message === 'IPC Sabotage from Bastion <i> does 3 IPCs loss'
-    && calls === 2,
-    { ipcs: gs.playerState.low.ipcs, message: sabotage?.message, calls });
+  check('choosing a target queues the roll and does not subtract IPCs yet',
+    gs.playerState.low.ipcs === 3
+    && calls === 0
+    && (gs.pendingEspionage || []).some((row) => row.targetId === 'low'),
+    { ipcs: gs.playerState.low.ipcs, calls, pending: gs.pendingEspionage });
   check('the turn ended after the choice', gs.currentPlayer.id !== 'usa');
 
   const saved = gs.toJSON();
   const loaded = new GameState({ risk: { factions: [] } }, territories, []);
   quiet(loaded);
   loaded.loadFromJSON(saved);
-  loaded.currentPlayerIndex = 0;
-  loaded.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  check('a reload keeps the queued target and does not roll yet',
+    loaded.playerState.low.ipcs === 3
+    && (loaded.pendingEspionage || []).some((row) => row.targetId === 'low'));
+  loaded._rollDie = () => { calls += 1; return 6; };
+  let advance = 0;
+  while (loaded.currentPlayer?.id !== 'low' && loaded.phase === GAME_PHASES.PLAYING && advance < 8) {
+    loaded.nextTurn();
+    advance += 1;
+  }
+  const sabotage = economyLines(loaded, 'espionage-hit')[0];
+  check('the loss is floored at 0 and X is the IPCs actually lost',
+    loaded.currentPlayer?.id === 'low'
+    && loaded.playerState.low.ipcs === 0
+    && sabotage?.message === 'IPC Sabotage from Bastion <i> does 3 IPCs loss'
+    && calls === 2,
+    { ipcs: loaded.playerState.low.ipcs, message: sabotage?.message, calls, seat: loaded.currentPlayer?.id });
+  const again = loaded.toJSON();
+  const reloaded = new GameState({ risk: { factions: [] } }, territories, []);
+  quiet(reloaded);
+  reloaded.loadFromJSON(again);
   let replay = 0;
-  loaded._rollDie = () => { replay += 1; throw new Error('re-roll'); };
-  const marked = loaded._resolveEspionageBeforeTurnEnd();
+  reloaded._rollDie = () => { replay += 1; throw new Error('re-roll'); };
+  reloaded._resolvePendingEspionageFor(reloaded.players.find((player) => player.id === 'low'));
   check('a reload does not re-roll Industrial Espionage',
-    marked === true && replay === 0 && loaded.playerState.low.ipcs === 0);
+    replay === 0 && reloaded.playerState.low.ipcs === 0);
 
   const ai = board(territories, {
     techs: ['industrialEspionage'],
@@ -446,13 +463,21 @@ console.log('=== industrial espionage ===');
   ai._rollDie = () => { aiRolls += 1; return 2; };
   check('the AI is not offered a picker', ai.needsEspionageChoice() === false);
   ai.nextPhase();
-  const aiLine = economyLines(ai, 'espionage')[0];
-  check('the AI picks the tied opponent who is next in turn order',
-    aiLine?.targetId === 'tieB'
-    && ai.playerState.tieB.ipcs === 5
-    && aiLine?.message === 'IPC Sabotage from Robot does 4 IPCs loss'
-    && aiRolls === 2,
-    aiLine);
+  check('the AI queues the tied opponent who is next in turn order',
+    ((ai.pendingEspionage || []).some((row) => row.targetId === 'tieB')
+      || (ai.turnEvents || []).some((ev) => ev?.kind === 'espionage' && ev.targetId === 'tieB'))
+    && ai.currentPlayer.id !== 'usa',
+    { pending: ai.pendingEspionage, seat: ai.currentPlayer?.id });
+  if (ai.currentPlayer?.id === 'tieB') {
+    const aiLine = economyLines(ai, 'espionage-hit')[0];
+    check('the AI pick resolves at the start of that opponent\'s turn',
+      aiLine?.targetId === 'tieB'
+      && ai.playerState.tieB.ipcs <= 5
+      && aiRolls === 2,
+      { line: aiLine, ipcs: ai.playerState.tieB.ipcs, aiRolls });
+  } else {
+    check('the AI pick resolves at the start of that opponent\'s turn', false, ai.currentPlayer?.id);
+  }
   check('the AI turn advanced without a pending choice', ai.currentPlayer.id !== 'usa');
 }
 

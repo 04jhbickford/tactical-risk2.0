@@ -55,7 +55,7 @@ const { hasLegalAirLandingFrom } = await import(pathToFileURL(join(root, 'src/st
 const { CombatUI } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')));
 
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
-const STAMP = 'V2.81.57-unified.110';
+const STAMP = 'V2.81.57-unified.111';
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -164,8 +164,8 @@ console.log('=== stamp and group ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
   const source = readFileSync(join(root, 'src/state/battleSphere.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.110', GAME_VERSION === STAMP);
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('display stamp is V2.81.57-unified.111', GAME_VERSION === STAMP);
+  check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .97', [
     `name="tr-game-version" content="${STAMP}"`,
     `window.__TR_GAME_VERSION = '${STAMP}'`,
@@ -493,7 +493,7 @@ console.log('=== save, turn end, AI ===');
     { type: 'infantry', quantity: 1 },
   ], unitDefs);
   const raw = gs.toJSON();
-  check('schema on the save stays 12', raw.version === 12);
+  check('schema on the save stays 13', raw.version === 13);
   check('the flag is the only extra unit mark', (raw.units.NearEnemy || []).some((unit) => unit.paradropTurn === true));
   const old = JSON.parse(JSON.stringify(raw));
   for (const stacks of Object.values(old.units || {})) {

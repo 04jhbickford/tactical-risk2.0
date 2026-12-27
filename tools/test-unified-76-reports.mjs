@@ -78,7 +78,7 @@ console.log('=== stamp ===');
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   check('display stamp is this release or later than .76', stampAtLeast(GAME_VERSION, 'V2.81.57-unified.76'));
   check('html stamp is this release or later than .76', htmlStampAtLeast(html, 'V2.81.57-unified.76'));
-  check('schema stays 12', SCHEMA_VERSION === 12);
+  check('schema stays 13', SCHEMA_VERSION === 13);
 }
 
 console.log('=== 1 breakthrough must be picked before Develop Tech ends ===');
@@ -134,7 +134,7 @@ console.log('=== 1 breakthrough must be picked before Develop Tech ends ===');
   check('a reload still blocks End Phase on the unpicked breakthrough',
     reloaded.turnPhase === TURN_PHASES.DEVELOP_TECH
     && reloaded.mustPickTech('British') === true
-    && reloaded.toJSON().version === 12);
+    && reloaded.toJSON().version === 13);
 
   human.unlockTech('British', 'jets');
   check('the pick clears the block', human.mustPickTech('British') === false && human.pendingTechPick == null);

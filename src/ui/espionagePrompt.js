@@ -27,7 +27,7 @@ export function promptEspionage(gameState) {
 
     const title = doc.createElement('p');
     title.className = 'tr-confirm-message';
-    title.textContent = 'Industrial Espionage';
+    title.textContent = 'Choose an opponent for Industrial Espionage';
 
     const list = doc.createElement('div');
     list.className = 'tr-espionage-targets';
@@ -38,13 +38,23 @@ export function promptEspionage(gameState) {
       button.className = 'tr-confirm-btn tr-espionage-target';
       button.setAttribute('data-espionage-target', row.id);
       const ipc = Math.max(0, Math.floor(Number(row.ipcs) || 0));
-      button.textContent = `${row.name} · ${ipc} IPCs`;
+      if (row.takenTurn) {
+        const anticipated = Math.max(0, Math.floor(Number(row.anticipatedIpcs) || 0));
+        button.textContent = `${row.name} · ${ipc} IPCs · Anticipated IPCs ${anticipated}`;
+      } else {
+        button.textContent = `${row.name} · ${ipc} IPCs`;
+      }
       list.appendChild(button);
       return button;
     });
 
+    const note = doc.createElement('p');
+    note.className = 'tr-confirm-message tr-espionage-note';
+    note.textContent = "Industrial Espionage will take place at the beginning of this opponent's next turn.";
+
     panel.appendChild(title);
     panel.appendChild(list);
+    panel.appendChild(note);
     root.appendChild(backdrop);
     root.appendChild(panel);
     doc.body.appendChild(root);

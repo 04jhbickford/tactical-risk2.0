@@ -8131,16 +8131,45 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
   border-radius: 4px;
   border-left: 3px solid rgba(255,255,255,0.2);
   font-size: 11px;
-  transition: background 0.15s ease, transform 0.1s ease;
+  transition: background 180ms ease-out, filter 180ms ease-out;
 }
 
-.pp-log-entry.hoverable {
+button.pp-log-entry {
+  width: 100%;
+  margin: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
 
-.pp-log-entry.hoverable:hover {
+.pp-log-entry.hoverable,
+button.pp-log-entry {
+  cursor: pointer;
+}
+
+.pp-log-entry.hoverable:hover,
+button.pp-log-entry:hover {
   background: rgba(255,255,255,0.08);
-  transform: translateX(2px);
+}
+
+button.pp-log-entry:active {
+  filter: brightness(0.92);
+}
+
+button.pp-log-entry:focus-visible {
+  outline: 2px solid #c9a44a;
+  outline-offset: 2px;
+}
+
+@media (max-width: 1023px) {
+  button.pp-log-entry {
+    min-height: 44px;
+    align-items: center;
+  }
 }
 
 .pp-log-entry.hoverable:hover .pp-log-msg {
@@ -21514,6 +21543,10 @@ html.mobile-shell.tech-active .tech-popup {
 .tr-espionage-targets .tr-espionage-target {
   width: 100%;
   text-align: left;
+}
+
+.tr-espionage-note {
+  margin: 12px 0 0;
 }
 
 .tr-city-state-targets {

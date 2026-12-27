@@ -71,7 +71,7 @@ export const BATTLE_SPHERE_TECH_GROUPS = Object.freeze([
       { id: 'increasedProduction', name: 'Increased Production', text: 'Each factory you hold places 5 more units. Damage still subtracts from that number.' },
       { id: 'cityState', name: 'City State', text: 'Choose one land territory you hold that is not a capital. It gains a factory if it has none, and one AA gun. Its IPC value and factory capacity become half the capital values, rounded down. You cannot place units in the City State factory on the first turn it becomes a City State.' },
       { id: 'convoyBlockades', name: 'Convoy Blockades', text: 'At Collect Income, gain 2 IPCs for each land bridge where you have a warship, including a submarine, and no enemy warship sits in a sea zone that bridge crosses.' },
-      { id: 'industrialEspionage', name: 'Industrial Espionage', text: 'After Mobilize, choose one living opponent who is not an ally. That opponent loses 2d6 IPCs, and the loss stops at 0.' },
+      { id: 'industrialEspionage', name: 'Industrial Espionage', text: 'After Mobilize, choose one living opponent who is not an ally. At the beginning of that opponent\'s next turn they lose 2d6 IPCs, and the loss stops at 0.' },
     ]),
   }),
 ]);
@@ -246,7 +246,7 @@ export class RulesPanel {
               <li><strong>Capturing:</strong> Only LAND units can capture territory. Air units alone cannot hold ground.</li>
               <li><strong>Capital Bonus:</strong> Capitals make the territories they are in provide additional IPCs, and give the factory in this territory a higher production value.</li>
               <li><strong>Continent Bonus:</strong> Control all territories in a continent for bonus IPCs.</li>
-              <li><strong>Risk Cards:</strong> Earn a card when conquering at least one territory per turn. Trade sets for IPCs.</li>
+              <li><strong>Risk Cards:</strong> Earn a card when conquering at least one territory per turn. Trade sets for IPCs. A RISK set is three of a kind or one of each kind. RISKs must be traded in after a set number of turns.</li>
             </ul>
           </section>
 
