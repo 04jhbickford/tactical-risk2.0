@@ -34,6 +34,13 @@ import {
   tiltPurchasePriorities,
 } from './specialization.js';
 import {
+  defensiveAttackFacts,
+  holdsContinent,
+  planDefensiveBridgeBlock,
+  planDefensiveHoldMoves,
+  planDefensiveSubs,
+} from './defensiveAi.js';
+import {
   adjacentSeas,
   countOwned,
   isIslandCapital,
@@ -777,6 +784,26 @@ export class AIController {
       }
     }
 
+    // Defensive buys one submarine per unblocked land bridge around the
+    // home continent. One submarine is enough to close a bridge.
+    if (navalOn && knobs.specialization === 'infantry_man' && !strategy.threatenedCapital) {
+      const plan = planDefensiveSubs({
+        gameState: this.gameState,
+        playerId: player.id,
+        unitDefs: this.unitDefs,
+        ipcs: remaining,
+      });
+      for (const buy of plan) {
+        const where = buy.placement;
+        if (!where) continue;
+        for (let i = 0; i < buy.count; i++) {
+          if (!this._queuePurchase(buy.unitType, where)) break;
+          remaining -= this.unitDefs[buy.unitType]?.cost || 0;
+          purchased.push(buy.unitType);
+        }
+      }
+    }
+
     // Admiral buys navy from a sea-adjacent capital even when a land path
     // exists. A destroyer escorts each transport. Land buys follow unless
     // the island plan already spent the purse. Threatened capitals skip this.
@@ -893,6 +920,16 @@ export class AIController {
           purchased.push('tacticalBomber');
         }
       }
+    }
+
+    // After the specialization list, keep buying infantry until five combat
+    // units are queued or the purse and the factories cannot take another.
+    const infantry = this.unitDefs?.infantry;
+    const combatBought = () => purchased.filter((type) => type !== 'factory').length;
+    while (infantry && remaining >= infantry.cost && combatBought() < 5) {
+      if (!this._queuePurchase('infantry', capital)) break;
+      remaining -= infantry.cost;
+      purchased.push('infantry');
     }
 
     if (purchased.length > 0) {
@@ -1305,6 +1342,11 @@ export class AIController {
         if (finish && finish.gap === targetName) priority += 40;
         if (!finish && this._continentProgressBonus(playerId, targetName)) priority += 18;
         if (denial && !denial.ownedByUs && denial.territory === targetName) priority += 35;
+        if (normalizeAiSpecialization(this.gameState.getPlayer?.(playerId)?.aiSpecialization, this.gameState?.gameOptions) === 'infantry_man') {
+          const defensive = defensiveAttackFacts(this.gameState, playerId, targetName);
+          if (defensive.homeContinent) priority += 28;
+          if (defensive.holdsContinent && denial && denial.territory === targetName) priority += 18;
+        }
         if (strategy.strafeTarget && targetName === strategy.strafeTarget.territory && territory.name === myCapital) {
           priority += 60;
         }
@@ -1337,6 +1379,8 @@ export class AIController {
           ),
           isEnemyCapital,
           nukeReady: this._nukeReady(playerId),
+          denial: !!(denial && denial.territory === targetName),
+          ...defensiveAttackFacts(this.gameState, playerId, targetName),
         }, this.gameState?.gameOptions);
 
         targets.push({
@@ -1955,6 +1999,17 @@ export class AIController {
         this._applyNavyMoves(player, block.movers.slice(0, 1).map((row) => ({ ...row, to: block.zone })), 'attack');
       }
     }
+    if (knobs.specialization === 'infantry_man') {
+      const block = planDefensiveBridgeBlock({
+        gameState: this.gameState,
+        playerId: player.id,
+        unitDefs: this.unitDefs,
+        combat: true,
+      });
+      if (block) {
+        this._applyNavyMoves(player, block.movers.slice(0, 1).map((row) => ({ ...row, to: block.zone })), 'attack');
+      }
+    }
   }
 
   async _specializationNonCombatMoves(player) {
@@ -1977,6 +2032,25 @@ export class AIController {
       });
       if (block) {
         this._applyNavyMoves(player, block.movers.slice(0, 1).map((row) => ({ ...row, to: block.zone })), 'ncm');
+      }
+    }
+    if (knobs.specialization === 'infantry_man') {
+      const block = planDefensiveBridgeBlock({
+        gameState: this.gameState,
+        playerId: player.id,
+        unitDefs: this.unitDefs,
+        combat: false,
+      });
+      if (block) {
+        this._applyNavyMoves(player, block.movers.slice(0, 1).map((row) => ({ ...row, to: block.zone })), 'ncm');
+      }
+      if (holdsContinent(this.gameState, player.id)) {
+        for (const step of planDefensiveHoldMoves({ gameState: this.gameState, playerId: player.id })) {
+          const moved = this.gameState.moveUnits(step.from, step.to, step.units, this.unitDefs);
+          if (moved && moved.success !== false) {
+            this._logMove(player, 'ncm', step.from, step.to, step.units, 'moved');
+          }
+        }
       }
     }
     if (knobs.specialization === 'bombardier') {
@@ -2248,7 +2322,7 @@ export class AIController {
     });
   }
 
-  // Difficulty knobs, plus the specialization flags. General adds none.
+  // Difficulty knobs, plus the specialization flags. Balanced adds none.
   _seatKnobs(player) {
     return layeredKnobs(
       this._seatLevel(player),

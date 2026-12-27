@@ -5,6 +5,7 @@
 import { PACIFIC_VICTORY_CITIES } from './pacificVictory.js';
 
 export const CLASSIC_MAP_ID = 'classic';
+export const CLASSIC_BETA_MAP_ID = 'classic-beta';
 
 export const UNKNOWN_MAP_MESSAGE = "This game uses a map your version doesn't have. Refresh to update.";
 
@@ -112,6 +113,14 @@ const CLASSIC = Object.freeze({
   phoneInspectLands: CLASSIC_PHONE_INSPECT_LANDS,
   victoryMode: 'classic',
   credits: 'TripleA World War II Classic map assets (base tiles, relief tiles, polygons, centers).',
+});
+
+// Exact Classic board under a second picker name. Same files, tiles, bridges,
+// and setup. Saves store classic-beta so a Classic game is not rewritten.
+const CLASSIC_BETA = Object.freeze({
+  ...CLASSIC,
+  id: CLASSIC_BETA_MAP_ID,
+  name: 'Classic - Beta',
 });
 
 const PACIFIC_NATION_NAMES = Object.freeze({
@@ -247,8 +256,14 @@ const PACIFIC = Object.freeze({
 
 const MAPS = {
   [CLASSIC.id]: CLASSIC,
+  [CLASSIC_BETA.id]: CLASSIC_BETA,
   [PACIFIC.id]: PACIFIC,
 };
+
+export function isClassicFamilyMap(mapId) {
+  const id = mapId == null || mapId === '' ? CLASSIC_MAP_ID : String(mapId);
+  return id === CLASSIC_MAP_ID || id === CLASSIC_BETA_MAP_ID;
+}
 
 let activeId = CLASSIC_MAP_ID;
 

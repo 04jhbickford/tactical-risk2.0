@@ -83,7 +83,7 @@ check('legacy blitzkreig loads as Blitzkrieg',
   && normalizeAiSpecialization('Blitzkreig') === 'blitzkrieg');
 check('labels are the lobby names',
   AI_SPECIALIZATIONS.map((row) => row.name).join(',')
-  === 'General,Admiral,Infantry Man,Blitzkrieg,Logistics Officer,Bombardier,Rico');
+  === 'Balanced,Admiral,Defensive,Blitzkrieg,Logistics Officer,Bombardier,Rico');
 
 console.log('=== rico and nukes ===');
 const off = specializationChoices({ nukes: false }).map((row) => row.id);

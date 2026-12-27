@@ -1,4 +1,4 @@
-// V2.81.57-unified.109 — Bombardier rename, Random specialization,
+// V2.81.57-unified.110 — Bombardier rename, Random specialization,
 // Main Menu In-Game AI rules, and Core In-Game AI Gameplay Strategies.
 // Run: node tools/test-unified-105-in-game-ai.mjs
 
@@ -62,7 +62,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } =
   await import(pathToFileURL(join(root, 'src/state/gameState.js')).href);
 const gameOptions = await import(pathToFileURL(join(root, 'src/gameOptions.js')).href);
 
-const STAMP = 'V2.81.57-unified.109';
+const STAMP = 'V2.81.57-unified.110';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -82,14 +82,14 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.109', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.110', GAME_VERSION === STAMP);
 check('schema stays 12', SCHEMA_VERSION === 12);
 check('index.html pins .106', [
-  'name="tr-game-version" content="V2.81.57-unified.109"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.109'",
-  "var LOCKED = 'V2.81.57-unified.109'",
-  'style.css?v=V2.81.57-unified.109',
-  'src/main.js?v=V2.81.57-unified.109',
+  'name="tr-game-version" content="V2.81.57-unified.110"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.110'",
+  "var LOCKED = 'V2.81.57-unified.110'",
+  'style.css?v=V2.81.57-unified.110',
+  'src/main.js?v=V2.81.57-unified.110',
 ].every((pin) => html.includes(pin)));
 check('no .104 pin remains', !html.includes('unified.104'));
 
@@ -122,18 +122,18 @@ const model = inGameAiRulesModel();
 const panel = inGameAiPanelHtml(model);
 check('core title is present', model.coreTitle === CORE_IN_GAME_AI_STRATEGIES_TITLE
   && panel.includes(CORE_IN_GAME_AI_STRATEGIES_TITLE));
-check('four core strategies are verbatim',
-  CORE_IN_GAME_AI_STRATEGIES.length === 4
+check('five core strategies are verbatim',
+  CORE_IN_GAME_AI_STRATEGIES.length === 5
   && CORE_IN_GAME_AI_STRATEGIES.every((line) => panel.includes(line)));
 check('four difficulties follow the core strategies',
   ['Easier', 'Medium', 'Harder', 'Hardest'].every((name) => panel.includes(name))
   && (panel.match(/Follows Core In-Game AI Gameplay Strategies/g) || []).length === 4);
-check('three unwritten specializations still say Rules not written',
-  ['General', 'Admiral', 'Infantry Man', 'Blitzkrieg', 'Logistics Officer', 'Bombardier']
+check('two unwritten specializations still say Rules not written',
+  ['Balanced', 'Admiral', 'Defensive', 'Blitzkrieg', 'Logistics Officer', 'Bombardier']
     .every((name) => panel.includes(name))
-  && (panel.match(/Rules not written/g) || []).length === 3
+  && (panel.match(/Rules not written/g) || []).length === 2
   && model.specializations.filter((row) => row.rules === RULES_NOT_WRITTEN).map((row) => row.id).join(',')
-    === 'general,infantry_man,logistics_officer');
+    === 'general,logistics_officer');
 check('Admiral, Blitzkrieg, and Bombardier rules are written',
   model.specializations.find((row) => row.id === 'admiral')?.rules.includes('Primary Priorities')
   && model.specializations.find((row) => row.id === 'blitzkrieg')?.rules.includes('Primary Priorities')

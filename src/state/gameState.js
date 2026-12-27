@@ -88,6 +88,7 @@ import {
   CLASSIC_LAND_BRIDGES,
   CLASSIC_MAP_ID,
   getMap,
+  isClassicFamilyMap,
   loadMapDecision,
   resolveMapId,
   UNKNOWN_MAP_MESSAGE,
@@ -2088,7 +2089,7 @@ export class GameState {
     const own = this.gameOptions?.landBridges === false
       ? []
       : (getMap(this.mapId)?.landBridges || LAND_BRIDGES);
-    if ((this.mapId || CLASSIC_MAP_ID) !== CLASSIC_MAP_ID) return own;
+    if (!isClassicFamilyMap(this.mapId || CLASSIC_MAP_ID)) return own;
     if (this.gameOptions?.extraPacificBridges !== true) return own;
     const extras = [];
     for (const pair of CLASSIC_EXTRA_PACIFIC_BRIDGES) {
@@ -3564,17 +3565,28 @@ export class GameState {
     };
   }
 
-  // AI: repair only when it would otherwise place nothing.
+  // AI: repair enough damage that combat units can be placed, leaving
+  // IPCs to buy those units. Aims at five units a turn when it can.
   repairIfNothingCanBePlaced(playerId = this.currentPlayer?.id) {
-    const rows = ownedFactoryNames(this, playerId).map((name) => ({
-      name,
-      output: factoryOutput(this, name, playerId),
-      damage: this.getFactoryDamage(name),
-      placeable: this.getFactoryPlacementLimit(name, playerId),
-    }));
-    const choice = aiRepairChoice(rows, this.getIPCs(playerId));
-    if (!choice) return { success: true, repaired: 0 };
-    return this.repairFactoryDamage(choice.territory, choice.points);
+    let repaired = 0;
+    let last = { success: true, repaired: 0 };
+    let guard = 0;
+    while (guard++ < 12) {
+      const rows = ownedFactoryNames(this, playerId).map((name) => ({
+        name,
+        output: factoryOutput(this, name, playerId),
+        damage: this.getFactoryDamage(name),
+        placeable: this.getFactoryPlacementLimit(name, playerId),
+      }));
+      let unitCost = 3;
+      if (this.hasTech?.(playerId, 'industrialTech')) unitCost = 2;
+      const choice = aiRepairChoice(rows, this.getIPCs(playerId), { unitCost });
+      if (!choice) break;
+      last = this.repairFactoryDamage(choice.territory, choice.points);
+      if (!last?.success) break;
+      repaired += Number(last.repaired) || 0;
+    }
+    return { ...last, success: last?.success !== false, repaired };
   }
 
   // Factory AA, then one die per surviving bomber (two with Heavy Bombers).

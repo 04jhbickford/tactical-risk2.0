@@ -1,4 +1,4 @@
-// V2.81.57-unified.109 — Admiral and Bombardier specialization rules,
+// V2.81.57-unified.110 — Admiral and Bombardier specialization rules,
 // plus Main Menu How to Play / Game Rules text.
 // Run: node tools/test-unified-107-ai-specializations-and-menu.mjs
 
@@ -62,7 +62,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } =
 const gameOptions = await import(pathToFileURL(join(root, 'src/gameOptions.js')).href);
 const { groupIdForTech } = await import(pathToFileURL(join(root, 'src/state/battleSphere.js')).href);
 
-const STAMP = 'V2.81.57-unified.109';
+const STAMP = 'V2.81.57-unified.110';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -84,14 +84,14 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.109', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.110', GAME_VERSION === STAMP);
 check('schema stays 12', SCHEMA_VERSION === 12);
 check('index.html pins .107', [
-  'name="tr-game-version" content="V2.81.57-unified.109"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.109'",
-  "var LOCKED = 'V2.81.57-unified.109'",
-  'style.css?v=V2.81.57-unified.109',
-  'src/main.js?v=V2.81.57-unified.109',
+  'name="tr-game-version" content="V2.81.57-unified.110"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.110'",
+  "var LOCKED = 'V2.81.57-unified.110'",
+  'style.css?v=V2.81.57-unified.110',
+  'src/main.js?v=V2.81.57-unified.110',
 ].every((pin) => html.includes(pin)));
 check('no .106 pin remains', !html.includes('unified.106'));
 
@@ -115,10 +115,10 @@ check('Bombardier rules are present and non-empty',
   && bombardier.rules.includes('strategic bombing raids')
   && bombardier.rules.includes('Never leave bombers lightly defended')
   && bombardier.rules.includes('Heavy Bombers and Long Range Aircraft'));
-check('General, Infantry Man, and Logistics Officer still say Rules not written',
-  model.specializations.filter((row) => !['admiral', 'blitzkrieg', 'bombardier'].includes(row.id))
+check('Balanced and Logistics Officer still say Rules not written',
+  model.specializations.filter((row) => !['admiral', 'infantry_man', 'blitzkrieg', 'bombardier'].includes(row.id))
     .every((row) => row.rules === RULES_NOT_WRITTEN)
-  && (panel.match(/Rules not written/g) || []).length === 3);
+  && (panel.match(/Rules not written/g) || []).length === 2);
 check('Blitzkrieg rules are present and non-empty',
   model.specializations.find((row) => row.id === 'blitzkrieg')?.rules.includes('purchasing tank units')
   && model.specializations.find((row) => row.id === 'blitzkrieg')?.rules.includes('Mobile Artillery'));

@@ -68,12 +68,12 @@ check('classic victory mode and 17 bridges',
 check('nation table still names Germany and the UK',
   classic.nationNames.germans.name === 'Germany'
   && classic.nationNames.british.name === 'UK');
-check('default picker lists classic and pacific',
-  listPickerMaps('').map((map) => map.id).join(',') === 'classic,pacific'
+check('default picker lists classic, classic-beta, and pacific',
+  listPickerMaps('').map((map) => map.id).join(',') === 'classic,classic-beta,pacific'
   && listPickerMaps('').every((map) => map.playable === true && map.released === true));
-check('?maps=all still lists both playable maps',
+check('?maps=all still lists every playable map',
   mapsAllRequested('?maps=all') === true
-  && listPickerMaps('?maps=all').map((map) => map.id).join(',') === 'classic,pacific');
+  && listPickerMaps('?maps=all').map((map) => map.id).join(',') === 'classic,classic-beta,pacific');
 check('pacific does not wrap and turns relief off on phones',
   getMap('pacific').scrollWrapX === false
   && getMap('pacific').tiles.format === 'webp'

@@ -2,6 +2,20 @@
 
 ---
 
+## 12.27.26 — Defensive and Balanced AI, factory repair, Classic - Beta
+
+Stamp `V2.81.57-unified.110`. Schema stays 12. Five wishes from Rob.
+
+Main Menu In-Game AI and the specialization pickers now say `Defensive` and `Balanced` in place of `Infantry Man` and `General`. A save or lobby that still stores `infantry_man`, `infantryMan`, `Infantry Man`, `general`, or `balanced` loads the renamed seat. Balanced keeps today's AI. Defensive prints Rob's Primary Priorities, Secondary Priorities, and Technology priorities, and it plays that plan: one home continent, infantry then fighters then tanks, one submarine per land bridge around that continent, then infantry, fighters, and AA guns on the held continent.
+
+Every In-Game AI repairs a factory enough that combat units can be placed, and it tries to buy five units a turn. Core strategy 5 is `Repair factories enough to the level that combat units can be placed there.` With 20 IPCs and a capital factory at 20 damage, the AI repairs 5 and buys five infantry.
+
+`Classic - Beta` is a second picker entry with the same Classic board, tiles, and setup. A game started on it saves `mapId` `classic-beta`.
+
+Reports 1585731687004766301, 1585731825676980235, 1585734628667564144, 1586554819265568820, 1585736623507902576 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-110-defensive-ai-repair-map.mjs`.
+
 ## 12.27.26 — Wake Island–Midway bridge, starting-tech log, Game Rules copy
 
 Stamp `V2.81.57-unified.109`. Schema stays 12.
