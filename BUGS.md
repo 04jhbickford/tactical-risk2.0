@@ -2,6 +2,16 @@
 
 ---
 
+## 12.27.26 — Develop Tech rolls only the selected category
+
+Stamp `V2.81.57-unified.112`. Schema stays 13.
+
+In Battle Sphere Develop Tech, Air, Naval, Land, and Economy each keep their own dice. Rolling one category rolls only that category. Dice bought or carried for another category stay unrolled until that category's button, or Roll All Dice, is used. Spent dice leave only the rolled category. A save or resume mid-phase keeps those category counts. Roll All Dice still rolls every category that still has dice. Develop Tech still cannot end while unrolled dice remain.
+
+Report 1586774443684794471 (dne44). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-112-tech-dice-category.mjs`.
+
 ## 12.27.26 — Side-pane log, deferred Industrial Espionage, Risk Cards copy
 
 Stamp `V2.81.57-unified.111`. Schema 13: pending Industrial Espionage and the hit record are saved. Older saves omit those fields and load with nothing queued.
