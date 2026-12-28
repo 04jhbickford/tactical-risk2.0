@@ -3,7 +3,7 @@
 import { MAP_WIDTH, SCROLL_WRAP_X } from './camera.js';
 import { strokeDragPath } from './dragPath.js';
 import { CLASSIC_LAND_BRIDGES as LAND_BRIDGES, getActiveMap } from './mapRegistry.js';
-import { landBridgeDrawnPath } from './landBridges.js';
+import { landBridgeDrawnPath, landBridgePath } from './landBridges.js';
 import { experimentalControlFlagSize, politicalControlMarks } from './politicalControl.js';
 import {
   isMobileShell,
@@ -1817,7 +1817,8 @@ export class TerritoryRenderer {
 
       if (!t1 || !t2) continue;
 
-      const path = landBridgeDrawnPath(t1Name, t2Name)
+      const path = landBridgePath(t1Name, t2Name, this.territoryByName)
+        || landBridgeDrawnPath(t1Name, t2Name)
         || (() => {
           const [x1, y1, x2, y2] = this._findClosestEdgePoints(t1, t2);
           return x1 === null ? null : [[x1, y1], [x2, y2]];
@@ -1863,6 +1864,25 @@ export class TerritoryRenderer {
     }
 
     ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  renderLandBridgeOutline(ctx, bridge, zoom, { selected = false } = {}) {
+    if (!bridge?.t1 || !bridge?.t2) return;
+    const path = bridge.path || landBridgePath(bridge.t1, bridge.t2, this.territoryByName);
+    if (!path || path.length < 2) return;
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.shadowColor = selected ? '#ffe082' : '#ffd700';
+    ctx.shadowBlur = selected ? 16 : 12;
+    ctx.strokeStyle = selected ? 'rgba(255, 236, 160, 0.95)' : 'rgba(255, 220, 100, 0.9)';
+    ctx.lineWidth = Math.max(selected ? 5 : 4, (selected ? 6 : 5) / Math.max(zoom, 0.3));
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(path[0][0], path[0][1]);
+    for (let i = 1; i < path.length; i++) ctx.lineTo(path[i][0], path[i][1]);
+    ctx.stroke();
     ctx.restore();
   }
 

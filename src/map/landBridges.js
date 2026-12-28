@@ -48,6 +48,84 @@ export function landBridgeDrawnPath(t1Name, t2Name) {
   return path ? path.map((point) => point.slice()) : null;
 }
 
+export function landBridgePath(t1Name, t2Name, territoryByName) {
+  return landBridgeDrawnPath(t1Name, t2Name)
+    || closestEdgeStroke(territoryByName?.[t1Name], territoryByName?.[t2Name]);
+}
+
+function wrapDelta(dx, mapWidth, wrapX) {
+  if (!wrapX || !mapWidth) return dx;
+  if (dx > mapWidth / 2) return dx - mapWidth;
+  if (dx < -mapWidth / 2) return dx + mapWidth;
+  return dx;
+}
+
+function distToSegment(px, py, x1, y1, x2, y2, mapWidth, wrapX) {
+  const dx = wrapDelta(x2 - x1, mapWidth, wrapX);
+  const dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  if (len2 <= 0) {
+    const ex = wrapDelta(px - x1, mapWidth, wrapX);
+    return Math.hypot(ex, py - y1);
+  }
+  let t = ((wrapDelta(px - x1, mapWidth, wrapX)) * dx + (py - y1) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  const qx = x1 + dx * t;
+  const qy = y1 + dy * t;
+  return Math.hypot(wrapDelta(px - qx, mapWidth, wrapX), py - qy);
+}
+
+export function hitTestLandBridge(worldX, worldY, bridges, territoryByName, {
+  threshold = 10,
+  mapWidth = 3500,
+  wrapX = true,
+} = {}) {
+  let best = null;
+  let bestDist = threshold;
+  for (const pair of bridges || []) {
+    const path = landBridgePath(pair[0], pair[1], territoryByName);
+    if (!path || path.length < 2) continue;
+    for (let i = 0; i < path.length - 1; i++) {
+      const dist = distToSegment(
+        worldX, worldY,
+        path[i][0], path[i][1],
+        path[i + 1][0], path[i + 1][1],
+        mapWidth, wrapX,
+      );
+      if (dist <= bestDist) {
+        bestDist = dist;
+        best = { t1: pair[0], t2: pair[1], path };
+      }
+    }
+  }
+  return best;
+}
+
+export function landBridgeBlockedPlayers(gameState, t1Name, t2Name) {
+  const blocked = [];
+  for (const player of gameState?.players || []) {
+    if (!player?.id) continue;
+    if (typeof gameState.landBridgeBlocks === 'function'
+      && gameState.landBridgeBlocks(t1Name, t2Name, player.id)) {
+      blocked.push(player);
+    }
+  }
+  return blocked;
+}
+
+export function landBridgeInfo(gameState, t1Name, t2Name) {
+  const seaZones = typeof gameState?.landBridgeSeaZones === 'function'
+    ? gameState.landBridgeSeaZones(t1Name, t2Name)
+    : [];
+  return {
+    t1: t1Name,
+    t2: t2Name,
+    connects: [t1Name, t2Name],
+    seaZones: seaZones.slice(),
+    blockedPlayers: landBridgeBlockedPlayers(gameState, t1Name, t2Name),
+  };
+}
+
 function pointInRing(px, py, ring) {
   let inside = false;
   const n = ring?.length || 0;
@@ -127,8 +205,7 @@ function closestEdgeStroke(t1, t2) {
 // Empty when the board has no polygons, so callers can keep the graph list.
 export function landBridgeStrokeSeaZones(t1Name, t2Name, territoryByName) {
   const byName = territoryByName || {};
-  const path = landBridgeDrawnPath(t1Name, t2Name)
-    || closestEdgeStroke(byName[t1Name], byName[t2Name]);
+  const path = landBridgePath(t1Name, t2Name, byName);
   if (!path || path.length < 2) return [];
   const hits = [];
   const seen = new Set();

@@ -1058,9 +1058,46 @@ export function bindDiscordTurnPing(gameState, {
   for (const player of playersAtBind) rememberSeat(player, bindCursor);
   rememberSeat(gameState.currentPlayer, bindCursor);
 
+  // The ping is for the seat whose turn is starting. Online, the client
+  // that ended the turn sends it, so that seat is usually not localSeatId.
+  // Read Discord identity from that seat's own record. The local browser's
+  // remembered Discord name is only a fallback for the local seat.
+  const pingRecipient = (player, seatId) => {
+    const players = Array.isArray(gameState.players) ? gameState.players : [];
+    const seat = players.find((row) => {
+      const id = row?.id || row?.oderId || '';
+      return !!seatId && (id === seatId || row?.oderId === seatId);
+    }) || null;
+    const source = seat || player;
+    if (!source) return source;
+    // Only fill gaps from the passed player when it is the same seat.
+    const same = !seat || !player || seat === player
+      || (player.id && player.id === seat.id)
+      || (player.oderId && player.oderId === seat.oderId);
+    const merged = {
+      ...source,
+      name: source.name || source.displayName || (same ? (player?.name || player?.displayName || '') : ''),
+      displayName: source.displayName || source.name || (same ? (player?.displayName || player?.name || '') : ''),
+      discordUserId: source.discordUserId || (same ? (player?.discordUserId || '') : ''),
+      discordName: source.discordName || (same ? (player?.discordName || '') : ''),
+    };
+    if (resolveDiscordSnowflake(merged)) return merged;
+    const localId = gameState.localSeatId;
+    const mergedId = merged.id || merged.oderId || '';
+    if (!localId || (mergedId !== localId && merged.oderId !== localId)) return merged;
+    const remembered = readRememberedDiscordSeat(storage);
+    if (!remembered.discordUserId && !remembered.discordName) return merged;
+    return {
+      ...merged,
+      discordUserId: remembered.discordUserId || merged.discordUserId || '',
+      discordName: remembered.discordName || merged.discordName || '',
+    };
+  };
+
   const jobForSeat = (seatId, player) => {
     const uxMode = getUxMode();
     const players = Array.isArray(gameState.players) ? gameState.players : [];
+    player = pingRecipient(player, seatId);
     const recipient = turnPingHeaderIdentity(player, seatId);
     const priorEvents = turnEventsSince(gameState, seatCursors.get(seatId) ?? bindCursor);
     return {

@@ -208,6 +208,7 @@ import {
   countAirHits,
   countSubHits,
   attackerCanSneakShot,
+  defenderCanSneakShot,
   sideHasDestroyer,
   sideHasNonTransportUnit,
   transportsLackAShield,
@@ -1118,6 +1119,7 @@ export class GameState {
     }
 
     stampFreshGameOptions(this, options.gameOptions);
+    this._ensureBoardTerritorySlots();
     this._notify();
     this._resetLedgerBaseline();
   }
@@ -1235,6 +1237,15 @@ export class GameState {
     this._grantStartingTechs();
   }
 
+  _ensureBoardTerritorySlots() {
+    if (!Array.isArray(this.territories)) return;
+    if (!this.units || typeof this.units !== 'object') this.units = {};
+    for (const t of this.territories) {
+      if (!t?.name) continue;
+      if (!Array.isArray(this.units[t.name])) this.units[t.name] = [];
+    }
+  }
+
   _adoptRegisteredBoard(mapId) {
     const board = getBoard(mapId);
     if (!board?.territories) return false;
@@ -1247,6 +1258,7 @@ export class GameState {
       this.territoryByName[t.name] = t;
       if (!t.isWater && !t.impassable) this.landTerritories.push(t);
     }
+    this._ensureBoardTerritorySlots();
     this.continentByTerritory = {};
     for (const c of this.continents || []) {
       for (const tName of c.territories || []) {
@@ -7139,14 +7151,15 @@ export class GameState {
     }
     this._diceBattle = { territory, battleRound };
 
-    // Attacking submarine sneak shot once per battle, on round 1, matching the
-    // combat screen. The gate is the same: active attacking subs, no enemy
-    // destroyer, and at least one unit those hits can be assigned to. That
-    // shot replaces their roll in the general step this round. Defending
-    // submarines never sneak-shot; they roll in the general step. A side that
-    // does not sneak-shot (enemy destroyer present) still rolls its subs once
-    // in the general step. Later rounds roll subs only in the general step.
-    // Casualties from the sneak shot are removed before the general step.
+    // Submarine sneak shot once per battle, on round 1, matching the combat
+    // screen. Each side sneak-shots when the opposing side has no destroyer
+    // and at least one unit those hits can be assigned to. When both sides
+    // qualify they fire together. That shot replaces their roll in the
+    // general step this round. A side that does not sneak-shot (enemy
+    // destroyer present) still rolls its subs once in the general step.
+    // Later rounds roll subs only in the general step. Casualties from the
+    // sneak shot are removed before the general step, so those units do
+    // not fire back.
     const attackerHasDestroyer = attackers.some((u) => u.type === 'destroyer' && (Number(u.quantity) || 0) > 0);
     const defenderHasDestroyer = allDefenders.some((u) => u.type === 'destroyer' && (Number(u.quantity) || 0) > 0);
     const attackerSubs = attackers.filter((u) => u.type === 'submarine');
@@ -7197,23 +7210,36 @@ export class GameState {
     }
     const volleyBefore = this._combatUnitCounts(units);
     if (this._combatRoundsTracker[territory] === 1) {
-      if (attackerCanSneakShot(attackerSubs, allDefenders, defenderHasDestroyer, unitDefs)) {
-        const strike = this._rollCombatWithRolls(attackerSubs, 'attack', unitDefs, 'sub');
-        firstStrikeAttackDice = strike.rolls.length;
-        attackerSubsStruck = strike.rolls.length > 0;
-        surpriseAttackHits = strike.hits;
+      const attackerSneak = attackerCanSneakShot(attackerSubs, allDefenders, defenderHasDestroyer, unitDefs);
+      const defenderSneak = defenderCanSneakShot(defenderSubs, attackers, attackerHasDestroyer, unitDefs);
+      let attackerStrike = null;
+      let defenderStrike = null;
+      if (attackerSneak) {
+        attackerStrike = this._rollCombatWithRolls(attackerSubs, 'attack', unitDefs, 'sub');
+        firstStrikeAttackDice = attackerStrike.rolls.length;
+        attackerSubsStruck = attackerStrike.rolls.length > 0;
+        surpriseAttackHits = attackerStrike.hits;
+      }
+      if (defenderSneak) {
+        defenderStrike = this._rollCombatWithRolls(defenderSubs, 'defense', unitDefs, 'sub');
+        firstStrikeDefenseDice = defenderStrike.rolls.length;
+        defenderSubsStruck = defenderStrike.rolls.length > 0;
+        surpriseDefenseHits = defenderStrike.hits;
+      }
+      if (attackerStrike) {
         const targets = allDefenders.filter((u) => unitIsFirstStrikeTarget(u, unitDefs));
-        surpriseDefenderLosses = this._applyCasualtiesWithDamage(targets, strike.hits, unitDefs, isNavalBattle, {
+        surpriseDefenderLosses = this._applyCasualtiesWithDamage(targets, attackerStrike.hits, unitDefs, isNavalBattle, {
           enemies: attackers,
           enemyRoll: 'attack',
         });
       }
-      // Defending submarines never sneak-shot. They fire with the rest of
-      // the defending fleet in the general step.
-      defenderSubsStruck = false;
-      firstStrikeDefenseDice = 0;
-      surpriseDefenseHits = 0;
-      surpriseAttackerLosses = [];
+      if (defenderStrike) {
+        const targets = attackers.filter((u) => unitIsFirstStrikeTarget(u, unitDefs));
+        surpriseAttackerLosses = this._applyCasualtiesWithDamage(targets, defenderStrike.hits, unitDefs, isNavalBattle, {
+          enemies: allDefenders,
+          enemyRoll: 'defense',
+        });
+      }
     }
     if (firstStrikeAttackDice > 0 || firstStrikeDefenseDice > 0) {
       this.recordCombatTelemetry({
@@ -10935,6 +10961,7 @@ export class GameState {
     this._normalizeAfterLoad();
     this.territoryState = data.territoryState;
     this.units = data.units;
+    this._ensureBoardTerritorySlots();
     this._scrubDeadUnits();
     this._seaOnLandRepairs = repairSeaUnitsOnLand(this, this._unitDefs || this.unitDefs || {});
     this.ensureSplitCargoHulls();

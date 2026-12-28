@@ -270,7 +270,8 @@ export function unitIsFirstStrikeTarget(unit, unitDefs = {}) {
 
 // A destroyer cancels only the opposing side's sneak shot.
 // A destroyer on the same side as the submarines does not cancel them.
-// Sneak shot is attacker-only: defending submarines never sneak-shot.
+// Each side sneak-shots when the opposing side has no destroyer and a
+// unit those hits can be assigned to. Both sides may qualify at once.
 export function sideCanFirstStrike(subs, enemyUnits, enemyHasDestroyer, unitDefs = {}) {
   const hasSubs = (subs || []).some((u) => u?.type === 'submarine' && (Number(u.quantity) || 0) > 0);
   if (!hasSubs || enemyHasDestroyer) return false;
@@ -279,6 +280,10 @@ export function sideCanFirstStrike(subs, enemyUnits, enemyHasDestroyer, unitDefs
 
 export function attackerCanSneakShot(attackerSubs, defenders, defenderHasDestroyer, unitDefs = {}) {
   return sideCanFirstStrike(attackerSubs, defenders, defenderHasDestroyer, unitDefs);
+}
+
+export function defenderCanSneakShot(defenderSubs, attackers, attackerHasDestroyer, unitDefs = {}) {
+  return sideCanFirstStrike(defenderSubs, attackers, attackerHasDestroyer, unitDefs);
 }
 
 export const SNEAK_SHOT_AVAILABLE_LABEL = 'Sneak Shot Available';
