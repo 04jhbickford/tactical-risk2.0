@@ -494,33 +494,99 @@ export function formatCapitalLine(territory) {
 }
 
 export function formatBattleLossPhrase(types) {
-  return formatUnitCountList(types, { marked: true }) || 'none';
+  return formatCombatLogUnits(types);
 }
 
-export function formatCombatBattleLine(territory, attackerLosses, defenderLosses) {
-  const place = logText(territory);
-  if (!place) return '';
-  return `${place} BATTLE - ${formatBattleLossPhrase(attackerLosses)} - ${formatBattleLossPhrase(defenderLosses)}`;
+function forceCountMap(raw) {
+  if (!raw) return {};
+  if (Array.isArray(raw)) {
+    const map = {};
+    for (const unit of raw) {
+      const type = unit?.type;
+      const qty = Number(unit?.quantity) || 0;
+      if (!type || qty <= 0) continue;
+      map[type] = (map[type] || 0) + qty;
+    }
+    return map;
+  }
+  if (typeof raw === 'object') return raw;
+  return {};
+}
+
+const COMBAT_LOG_UNIT_ORDER = [
+  'infantry', 'garrison', 'mechanizedInfantry', 'artillery', 'armour', 'tank',
+  'submarine', 'destroyer', 'cruiser', 'carrier', 'battleship', 'transport',
+  'fighter', 'tacticalBomber', 'bomber', 'aaGun', 'factory',
+];
+
+function formatCombatLogUnits(types) {
+  const rows = Object.entries(forceCountMap(types))
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => {
+      const ai = COMBAT_LOG_UNIT_ORDER.indexOf(a[0]);
+      const bi = COMBAT_LOG_UNIT_ORDER.indexOf(b[0]);
+      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi) || a[0].localeCompare(b[0]);
+    });
+  if (!rows.length) return 'None';
+  return rows.map(([type, n]) => {
+    const word = formatUnitName(type);
+    const plural = n === 1 || word === 'Infantry' || word === 'Artillery' || /s$/i.test(word)
+      ? word
+      : `${word}s`;
+    return `${n} ${plural}`;
+  }).join(', ');
+}
+
+export function formatCombatForceLine(name, role, force) {
+  const who = logText(name) || (role === 'Defender' ? 'Defender' : 'Attacker');
+  return `->${who} (${role}): ${formatBattleLossPhrase(forceCountMap(force))}`;
 }
 
 export function formatCombatOutcomeLine(territory, attackerName, defenderName, attackerWon) {
   const place = logText(territory);
   if (!place) return '';
-  if (attackerWon) return `${logText(attackerName) || 'Attacker'} Takes ${place}`;
-  return `${logText(defenderName) || 'Defender'} Holds ${place}`;
+  const attacker = logText(attackerName) || 'Attacker';
+  const defender = logText(defenderName) || 'Defender';
+  if (attackerWon) return `${attacker} takes ${place} from ${defender}`;
+  return `${defender} holds ${place}`;
+}
+
+export function formatCombatBattleLine(territory, attackerLosses, defenderLosses, extras = {}) {
+  const place = logText(territory);
+  if (!place) return '';
+  const attacker = logText(extras.attacker) || 'Attacker';
+  const defender = logText(extras.defender) || 'Defender';
+  const attackerWon = extras.attackerWon === true;
+  return [
+    `${place} Battle`,
+    formatCombatForceLine(attacker, 'Attacker', extras.attackerForce),
+    formatCombatForceLine(defender, 'Defender', extras.defenderForce),
+    'Losses:',
+    formatCombatForceLine(attacker, 'Attacker', attackerLosses),
+    formatCombatForceLine(defender, 'Defender', defenderLosses),
+    formatCombatOutcomeLine(place, attacker, defender, attackerWon),
+  ].join('\n');
 }
 
 export function logOriginTerritory(entry) {
   const data = entry?.data || {};
   const origin = logText(data.origin || data.from || data.territory);
   if (origin) return origin;
+  const rawMessage = String(data.message ?? '').replace(/\r/g, '');
+  const firstLine = logText(rawMessage.split('\n')[0]);
   const message = logText(data.message);
-  const battle = /^(.+) BATTLE - /.exec(message);
+  const battle = /^(.+) Battle$/.exec(firstLine);
   if (battle) return battle[1];
+  const oldBattle = /^(.+) BATTLE - /.exec(message);
+  if (oldBattle) return oldBattle[1];
+  const takesFrom = / takes (.+) from /.exec(message);
+  if (takesFrom) return takesFrom[1];
+  const holds = / holds (.+)$/.exec(message);
+  if (holds) return holds[1];
   const takes = / Takes (.+)$/.exec(message);
   if (takes) return takes[1];
-  const holds = / Holds (.+)$/.exec(message);
-  if (holds) return holds[1];
+  const oldHolds = / Holds (.+)$/.exec(message);
+  if (oldHolds) return oldHolds[1];
   const capital = /^Initial Capital Deployment (.+)$/.exec(message);
   if (capital) return capital[1];
   return '';
@@ -637,16 +703,15 @@ export function lossSectionsForLog(entries, gameState) {
     const nameOf = (id, fallback) => logText(
       (players || []).find((player) => player?.id === id)?.name || fallback || id,
     );
-    const battle = formatCombatBattleLine(place, ev.attackerLosses, ev.defenderLosses);
-    const outcome = formatCombatOutcomeLine(
-      place,
-      ev.attacker || nameOf(ev.attackerId || ev.playerId, 'Attacker'),
-      ev.defender || nameOf(ev.defenderId, 'Defender'),
+    const battle = formatCombatBattleLine(place, ev.attackerLosses, ev.defenderLosses, {
+      attacker: ev.attacker || nameOf(ev.attackerId || ev.playerId, 'Attacker'),
+      defender: ev.defender || nameOf(ev.defenderId, 'Defender'),
+      attackerForce: ev.attackerForce,
+      defenderForce: ev.defenderForce,
       attackerWon,
-    );
+    });
     const section = sectionFor(round, turnOwnerId, 'Conduct Combat');
     if (battle) section.lines.push(battle);
-    if (outcome) section.lines.push(outcome);
   }
   for (const fact of facts) {
     // Stranded-air lines are already on the local log. Flyover AA is not
@@ -893,31 +958,31 @@ function rewriteCombatEntry(entry) {
     return {
       ...entry,
       type: 'combat-outcome',
-      data: { ...data, message: `${who} Takes ${place}`, territory: place, origin: place },
+      data: { ...data, message: `${who} takes ${place}`, territory: place, origin: place },
     };
   }
   if (type !== 'combat' && type !== 'combat-summary') return entry;
   const place = logText(data.territory);
   if (!place) return entry;
-  const battle = formatCombatBattleLine(place, data.attackerLosses || data.result?.attackerLosses, data.defenderLosses || data.result?.defenderLosses);
-  const attackerWon = data.conquered === true || data.winner === data.attacker || /conquered|wins/i.test(String(data.message || ''));
-  const outcome = formatCombatOutcomeLine(place, data.attacker || entry?.player?.name, data.defender, attackerWon);
-  const rows = [];
-  if (battle) {
-    rows.push({
-      ...entry,
-      type: 'combat-battle',
-      data: { ...data, message: battle, territory: place, origin: place },
-    });
-  }
-  if (outcome) {
-    rows.push({
-      ...entry,
-      type: 'combat-outcome',
-      data: { ...data, message: outcome, territory: place, origin: place },
-    });
-  }
-  return rows.length ? rows : entry;
+  const attackerWon = data.conquered === true || data.winner === 'attacker' || data.winner === data.attacker || /conquered|wins/i.test(String(data.message || ''));
+  const battle = formatCombatBattleLine(
+    place,
+    data.attackerLosses || data.result?.attackerLosses,
+    data.defenderLosses || data.result?.defenderLosses,
+    {
+      attacker: data.attacker || entry?.player?.name,
+      defender: data.defender,
+      attackerForce: data.attackerForce || data.result?.attackerForce,
+      defenderForce: data.defenderForce || data.result?.defenderForce,
+      attackerWon,
+    },
+  );
+  if (!battle) return entry;
+  return {
+    ...entry,
+    type: 'combat-battle',
+    data: { ...data, message: battle, territory: place, origin: place },
+  };
 }
 
 // One disclosure per round ("Turn N", oldest first), then one per player
@@ -1096,7 +1161,7 @@ export function buildLogDisclosure(entries, lossSections = []) {
     for (const line of section.lines) {
       const origin = logOriginTerritory({ data: { message: line } });
       phaseRow.entries.push({
-        type: origin && / BATTLE - | Takes | Holds /.test(line) ? 'combat-battle' : 'synced',
+        type: origin && (/ Battle(?:\n|$)/.test(line) || / BATTLE - | Takes | Holds | takes | holds /.test(line)) ? 'combat-battle' : 'synced',
         timestamp: null,
         data: { message: line, ...(origin ? { territory: origin, origin } : {}) },
       });
@@ -1577,7 +1642,13 @@ export class ActionLog {
       if (unit?.type) defenderLossMap[unit.type] = (defenderLossMap[unit.type] || 0) + (Number(unit.quantity) || 0);
     }
     this.log('combat-summary', {
-      message: formatCombatBattleLine(territory, attackerLossMap, defenderLossMap),
+      message: formatCombatBattleLine(territory, attackerLossMap, defenderLossMap, {
+        attacker: attacker.name,
+        defender: defender?.name || 'Defender',
+        attackerForce: attackerLossMap,
+        defenderForce: defenderLossMap,
+        attackerWon: conquered || winner === 'attacker',
+      }),
       detail: formatCombatOutcomeLine(territory, attacker.name, defender?.name || 'Defender', conquered || winner === 'attacker'),
       territory,
       origin: territory,

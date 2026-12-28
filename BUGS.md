@@ -2,6 +2,22 @@
 
 ---
 
+## 12.27.26 — Submarine sneak shot, air vs subs with a destroyer, rules copy, Conduct Combat log
+
+Stamp `V2.81.57-unified.115`. Schema stays 13. Combat events may carry optional `attackerForce` and `defenderForce` maps; old saves omit them and the log still prints the battle.
+
+Attacking submarines sneak-shot on their own when the defender has no destroyer. The combat window lists `Sneak Shot Available` and Continue; there is no Sneak Shot button. Defending submarines never sneak-shot. An enemy destroyer cancels both submerge and sneak shot. Sub hits still cannot be taken on air units. Submerge stays available when no enemy destroyer is present.
+
+Air units can attack a submarine when the attacking player has a destroyer in that sea zone, including a destroyer already there or one that arrives in the same Combat Move. Without that destroyer, air still cannot hit the sub.
+
+Game Rules now has a Submarine Combat Core Rules section above Transport & Carrier Rules.
+
+The Conduct Combat side-pane log writes each battle as the territory or sea zone, starting forces, losses, and who took or held the place. A captured land battle names the side that defended, not the attacker who now owns the territory.
+
+Reports 1586870709106249813, 1586926732513116241, 1586935261042974854, 1586865425457750172 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-115-sub-combat-rules-log.mjs`.
+
 ## 12.27.26 — One transport can leave a sea zone, captured AA guns wait, No Technology, turn-ping code and naval losses
 
 Stamp `V2.81.57-unified.114`. Schema stays 13. `techAcquisition: 'none'` is an existing game-option field; old saves keep their current tech mode.

@@ -268,13 +268,20 @@ export function unitIsFirstStrikeTarget(unit, unitDefs = {}) {
   return true;
 }
 
-// A destroyer cancels only the opposing side's surprise strike.
+// A destroyer cancels only the opposing side's sneak shot.
 // A destroyer on the same side as the submarines does not cancel them.
+// Sneak shot is attacker-only: defending submarines never sneak-shot.
 export function sideCanFirstStrike(subs, enemyUnits, enemyHasDestroyer, unitDefs = {}) {
   const hasSubs = (subs || []).some((u) => u?.type === 'submarine' && (Number(u.quantity) || 0) > 0);
   if (!hasSubs || enemyHasDestroyer) return false;
   return (enemyUnits || []).some((u) => unitIsFirstStrikeTarget(u, unitDefs));
 }
+
+export function attackerCanSneakShot(attackerSubs, defenders, defenderHasDestroyer, unitDefs = {}) {
+  return sideCanFirstStrike(attackerSubs, defenders, defenderHasDestroyer, unitDefs);
+}
+
+export const SNEAK_SHOT_AVAILABLE_LABEL = 'Sneak Shot Available';
 
 // A surprise strike is that side's only submarine roll for the round.
 // The general step still rolls every other living unit. Subs roll there

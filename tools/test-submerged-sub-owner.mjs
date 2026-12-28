@@ -74,8 +74,9 @@ function openSea(units) {
     { type: 'submarine', quantity: 1, owner: 'Americans', id: 'sub_def' },
     { type: 'cruiser', quantity: 1, owner: 'Americans' },
   ]);
-  check('bomber battle starts ready', ui.combatState.phase === 'ready');
+  check('bomber battle opens the defender submerge step', ui.combatState.phase === 'submarineFirstStrike');
   ui._submergeSub('defender', 1);
+  ui._rollSubmarineFirstStrike();
   ui.combatState.defenders = ui.combatState.defenders.filter((unit) => unit.type !== 'cruiser');
   ui.combatState.winner = 'attacker';
   ui._finalizeCombat();

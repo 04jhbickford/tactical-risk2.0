@@ -161,6 +161,7 @@ export class RulesPanel {
             <option value="phases">Turn Phases</option>
             <option value="units">Unit Types</option>
             <option value="combat">Combat Rules</option>
+            <option value="submarine">Submarine Combat Core Rules</option>
             <option value="transport">Transport &amp; Carrier</option>
             <option value="territory">Territory Control</option>
             <option value="movement">Movement Rules</option>
@@ -205,8 +206,8 @@ export class RulesPanel {
                 <tr><td>Fighter</td><td>10</td><td>3</td><td>4</td><td>4</td><td>Air unit, can land on carriers</td></tr>
                 <tr data-rules-tactical hidden><td>Tactical Bomber</td><td>11</td><td>3</td><td>3</td><td>4</td><td>Attacks at 4 when paired with a fighter or tank in the same battle. Can land on a carrier.</td></tr>
                 <tr><td>Bomber</td><td>12</td><td>4</td><td>1</td><td>6</td><td>Cannot capture. Can strategic-bomb an enemy factory. Factory AA hits on 1, or on 1 or 2 with Radar, then each survivor rolls 1 die (2 with Heavy Bombers).</td></tr>
-                <tr><td>Submarine</td><td>6</td><td>2</td><td>1</td><td>2</td><td>Cannot hit aircraft. Surprise strike replaces that round's roll. Submerges against aircraft</td></tr>
-                <tr><td>Destroyer</td><td>8</td><td>2</td><td>2</td><td>2</td><td>Blocks sub surprise strike. Aircraft hit subs only while a destroyer is in the battle</td></tr>
+                <tr><td>Submarine</td><td>6</td><td>2</td><td>1</td><td>2</td><td>Cannot hit aircraft. Attacking subs sneak-shot when no enemy destroyer is present. Submerges if no enemy destroyer</td></tr>
+                <tr><td>Destroyer</td><td>8</td><td>2</td><td>2</td><td>2</td><td>Blocks enemy sub submerge and sneak shot. Aircraft hit subs only while their side has a destroyer in the sea zone</td></tr>
                 <tr><td>Cruiser</td><td>12</td><td>3</td><td>3</td><td>2</td><td>Shore bombardment</td></tr>
                 <tr><td>Carrier</td><td>14</td><td>1</td><td>2</td><td>2</td><td data-rules-carrier-table>Carries 2 fighters</td></tr>
                 <tr><td>Battleship</td><td>20</td><td>4</td><td>4</td><td>2</td><td>2 HP, shore bombardment</td></tr>
@@ -222,11 +223,22 @@ export class RulesPanel {
               <li><strong>Defending:</strong> Roll dice equal to unit's defense value. Same rules for hits.</li>
               <li><strong>Casualties:</strong> Attacker chooses defender casualties, defender chooses attacker casualties.</li>
               <li data-rules-garrison hidden><strong>Garrison:</strong> Defends only. It is taken only after every other unit on that territory is destroyed.</li>
-              <li><strong>Submarines:</strong> Cannot hit aircraft. Aircraft cannot hit a submarine unless that side has a destroyer in the battle. If one side has only aircraft and the other has only submarines, the submarines submerge and the battle ends.</li>
+              <li><strong>Submarines:</strong> Cannot hit aircraft. Aircraft cannot hit a submarine unless the attacking player has a destroyer in the same sea zone. If one side has only aircraft and the other has only submarines, the submarines submerge and the battle ends.</li>
               <li><strong>Transports:</strong> A transport is not chosen as a casualty while a unit the enemy can hit is still in the battle. A submarine facing only aircraft, with no enemy destroyer, does not protect transports: they are destroyed with no dice and the submarine submerges. If a side's only units are transports and the enemy can hit them, the transports are destroyed with no dice.</li>
               <li><strong>Air Units:</strong> Cannot capture territory. Fighters and tactical bombers land on friendly land or a friendly carrier with room. Bombers land on friendly land only and never at sea. On every map they stay in the air after combat and land during non-combat movement. A plane that cannot legally land by the end of non-combat movement is lost.</li>
               <li><strong>Retreat:</strong> Land units retreat together to one adjacent friendly territory that at least one attacking unit came from. Ships retreat together to one adjacent sea zone that at least one attacking unit came from. A sea zone with hostile ships, an open battle, or a battle already resolved this phase is not a retreat. If no legal sea zone exists, no retreat is offered. Retreating aircraft stay in the contested space and land during non-combat movement, the same as aircraft from a battle: friendly land held since the start of the turn, or a friendly carrier for fighters and tactical bombers. A bomber never lands in a sea zone. If no legal landing exists, the aircraft stays for the end of non-combat movement. Carriers and transports take their cargo with the retreating fleet.</li>
               <li><strong>Strategic bombing:</strong> Only bombers can raid, and only a territory that has an enemy factory. Tactical bombers and fighters do not raid and do not escort. The raid is a separate battle from any normal combat in that territory. The factory's AA fires once per bomber and hits on a 1, or on 1 or 2 if that player has Radar. Each surviving bomber rolls 1 die, or 2 with Heavy Bombers. The total is damage, capped at twice the factory's output (a capital places 20, any other factory places 5). A damaged factory places output minus damage, minimum 0. The owner may repair during Purchase at 1 IPC per point. A bomber that raided fights in no other combat that turn and must land in Non-Combat Move, using only the movement left after the flight to the factory. Fighters in that same territory still fight each other in the normal battle.</li>
+            </ul>
+          </section>
+
+          <section class="rules-section" id="rules-submarine" data-rules-section="submarine">
+            <h3>Submarine Combat Core Rules</h3>
+            <ul>
+              <li>All submarines can submerge at the start of their combat round (provided there is no enemy destroyer present)</li>
+              <li>Sneak shot is only available to attacking submarines (not defending).</li>
+              <li>Destroyers prevent both submerge and sneak shot against enemy submarines.</li>
+              <li>Air units are not able to attack submarine units, unless the attacking player also has a destroyer in the same sea zone.</li>
+              <li>Hits from submarines cannot be taken on air units.</li>
             </ul>
           </section>
 

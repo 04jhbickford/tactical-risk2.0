@@ -424,9 +424,11 @@ function playAiBattleLive(setup, seed) {
     }
     if (setup.name === 'sea-subs-no-destroyer' && guard === 1) {
       const generalSubs = subDice(steps, 'combat', 'attacker') + subDice(steps, 'combat', 'defender');
-      if (subsAtStart.attacker > 0 && subsAtStart.defender > 0 && generalSubs === 0
+      if (subsAtStart.attacker > 0 && subsAtStart.defender > 0
+        && subDice(steps, 'combat', 'attacker') === 0
         && subDice(steps, 'sub', 'attacker') === subsAtStart.attacker
-        && subDice(steps, 'sub', 'defender') === subsAtStart.defender) {
+        && subDice(steps, 'sub', 'defender') === 0
+        && subDice(steps, 'combat', 'defender') === subsAtStart.defender) {
         noDestroyerOpeningRounds += 1;
       } else {
         return {
@@ -522,7 +524,7 @@ for (let seed = 1; seed <= 12; seed += 1) {
 check('seeded AI auto battles stay inside the dice cap', failuresSeen.length === 0, failuresSeen.slice(0, 3));
 check('ran a spread of seeded battles', battles >= SETUPS.length * 12, battles);
 check('those battles rolled more than one round', roundsPlayed > battles, { roundsPlayed, battles });
-check('sea-subs-no-destroyer: struck subs are absent from the general step',
+check('sea-subs-no-destroyer: attacking sneak-shot subs skip the general step; defending subs roll there',
   noDestroyerOpeningRounds === 12, noDestroyerOpeningRounds);
 check('destroyer-present subs roll once in the general step and not in a strike',
   destroyerPresentOpeningRounds === 12, destroyerPresentOpeningRounds);

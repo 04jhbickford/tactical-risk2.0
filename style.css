@@ -8188,6 +8188,7 @@ button.pp-log-entry:focus-visible {
   color: #aaa;
   flex: 1;
   word-break: break-word;
+  white-space: pre-wrap;
 }
 
 /* Undo rows reuse #888 (dimmer than the #aaa log text) and #ffd700. */

@@ -300,8 +300,8 @@ console.log('=== chronological log ===');
   const sections = lossSectionsForLog([], gs);
   const combat = sections.find((section) => section.phase === 'Conduct Combat');
   check('the log section uses those lines',
-    combat && combat.lines.some((line) => / BATTLE - /.test(line))
-    && combat.lines.some((line) => / Takes | Holds /.test(line)),
+    combat && combat.lines.some((line) => / Battle/.test(line))
+    && combat.lines.some((line) => / takes | holds /.test(line)),
     combat?.lines);
 }
 
@@ -440,7 +440,7 @@ console.log('=== FIX-1 warning, log order, match log ===');
   const battleLine = sections[1]?.lines?.[0] || '';
   check('X-3 flyover and battle AA share the owner wording',
     flyoverLine === 'AA killed 1 Bomber (Russians) - Ukraine S.S.R.'
-    && /Karelia S\.S\.R\. BATTLE - /.test(battleLine),
+    && /Karelia S\.S\.R\. Battle/.test(battleLine),
     [flyoverLine, battleLine]);
   const withStranded = lossSectionsForLog([{ type: 'air-destroyed', round: 1, data: { message: 'crashed' } }], gs);
   check('X-4 a stranded-air entry does not hide the flyover line',

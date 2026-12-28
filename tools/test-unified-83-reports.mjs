@@ -430,7 +430,7 @@ console.log('=== F. collapsible log ===');
   const lossTitles = withLoss[0]?.turns?.[0]?.phases.map((phase) => phase.title);
   check('combat losses sit in Conduct Combat, named for their owner',
     combatPhase
-    && combatPhase.entries.some((entry) => /Alaska BATTLE - 1x Infantry - none/.test(String(entry.data.message || '')))
+    && combatPhase.entries.some((entry) => /Alaska Battle/.test(String(entry.data.message || '')))
     && !lossTitles.includes('Losses'),
     combatPhase?.entries?.map((entry) => entry.data?.message) || lossTitles);
 

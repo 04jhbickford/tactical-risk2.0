@@ -150,7 +150,7 @@ ui.combatState = {
 ui._calculateProbability = () => 50;
 ui._render();
 check('surprise strike heading names round 1',
-  ui.el.innerHTML.includes('Round 1 surprise strike')
+  ui.el.innerHTML.includes('Round 1 sneak shot')
   && !ui.el.innerHTML.includes('Submarine First Strike Result'));
 
 ui.combatState = {
