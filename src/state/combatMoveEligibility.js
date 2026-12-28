@@ -332,6 +332,7 @@ function landCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isC
   const toT = gameState.territoryByName?.[toName];
   if (!def?.isLand || !toT) return false;
   if (isCombatMove && unit.type === 'aaGun') return false;
+  if (unit.type === 'aaGun' && unit.capturedThisTurn) return false;
   // A dest in the stack's land BFS is reachable for every selected land unit.
   if (gameState._moveReach?.land?.has(toName)) return true;
   const range = typeof gameState.landMovementRemaining === 'function'
@@ -469,6 +470,7 @@ export function unitRowMovable(gameState, unit, territory, player, unitDefs) {
   const def = unitDefs?.[unit.type];
   if (!def || def.movement <= 0 || def.isBuilding) return false;
   if (unit.type === 'aaGun' && gameState?.turnPhase === 'combat_move') return false;
+  if (unit.type === 'aaGun' && unit.capturedThisTurn) return false;
   const airTotal = (def.movement || 0) + (def.isAir && gameState?.hasTech?.(player.id, 'longRangeAircraft') ? 2 : 0);
   const used = Number(unit.movementUsed) || 0;
   if (def.isAir && used > 0 && used < airTotal) return true;

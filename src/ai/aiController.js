@@ -574,7 +574,8 @@ export class AIController {
   // TECH RESEARCH
   // ============================================
   async _handleTechResearch(aiPlayer, player) {
-    if (this.gameState.gameOptions?.techAcquisition === 'buy') {
+    if (this.gameState.gameOptions?.techAcquisition === 'buy'
+      || this.gameState.gameOptions?.techAcquisition === 'none') {
       this._advancePhase(player);
       return;
     }

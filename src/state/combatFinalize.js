@@ -65,6 +65,7 @@ export function applyTerritoryCapture(gameState, territoryName, {
     if (unit.type === 'factory' || unit.type === 'aaGun') {
       unit.owner = playerId;
       if (!unit.quantity || unit.quantity < 1) unit.quantity = 1;
+      if (unit.type === 'aaGun') unit.capturedThisTurn = true;
     }
   }
 

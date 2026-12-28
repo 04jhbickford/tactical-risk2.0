@@ -209,6 +209,7 @@ function playTxCombat(gs, onRound) {
 }
 
 const EXPECTED_ROB = [
+  'TXVKJB',
   '<@600101834727620620>',
   'Robert007 - Germany Develop Tech Phase',
   '-2x Infantry, 1x Tank lost Turkey',

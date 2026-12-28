@@ -731,6 +731,8 @@ export function buildDiscordTurnContent({
   seatLabel = '',
   actorName = '',
   actorFaction = '',
+  gameCode = '',
+  gameId = '',
 } = {}) {
   const snowflake = resolveDiscordSnowflake({
     discordUserId,
@@ -750,7 +752,9 @@ export function buildDiscordTurnContent({
   const sum = String(summary ?? '').replace(/\r\n/g, '\n').trim()
     || `${NO_UNITS_LINE}\n${NO_TERRITORIES_LINE}`;
   const link = cleanBit(deepLink);
+  const code = cleanBit(gameCode || gameId);
   return clampDiscordContent([
+    code,
     snowflake ? `<@${snowflake}>` : '',
     header,
     ...sum.split('\n'),
@@ -971,6 +975,8 @@ export function maybePostDiscordTurnPing({
       seatLabel: player?.seatLabel || player?.label || player?.id || '',
       actorName,
       actorFaction,
+      gameCode: gameId,
+      gameId,
     });
     const payload = discordPingPayload({
       player, gameId, turnIndex, seatId, phase, deepLink, uxMode, summary,

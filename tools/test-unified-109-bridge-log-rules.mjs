@@ -1,4 +1,4 @@
-// V2.81.57-unified.113 — Wake Island–Midway land-bridge blocking, starting-tech
+// V2.81.57-unified.114 — Wake Island–Midway land-bridge blocking, starting-tech
 // log lines, tech display names, and Game Rules copy.
 // Run: node tools/test-unified-109-bridge-log-rules.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.113';
+const STAMP = 'V2.81.57-unified.114';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -109,7 +109,7 @@ function sectionHtml(html, id) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.113', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.114', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .109', [
     `name="tr-game-version" content="${STAMP}"`,

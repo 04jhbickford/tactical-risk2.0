@@ -309,6 +309,8 @@ function buildDiscordTurnContent({
   seatLabel = '',
   actorName = '',
   actorFaction = '',
+  gameCode = '',
+  gameId = '',
 } = {}) {
   const snowflake = resolveDiscordSnowflake({
     discordUserId,
@@ -326,7 +328,9 @@ function buildDiscordTurnContent({
   });
   const sum = playerSummary(summary) || `${NO_UNITS_LINE}\n${NO_TERRITORIES_LINE}`;
   const link = cleanBit(deepLink);
+  const code = cleanBit(gameCode || gameId);
   return clampDiscordContent([
+    code,
     snowflake ? `<@${snowflake}>` : '',
     header,
     ...sum.split('\n'),
@@ -485,6 +489,8 @@ async function handler(req, res) {
     seatLabel: body.seatLabel || '',
     actorName: body.actorName || '',
     actorFaction: body.actorFaction || '',
+    gameCode: body.gameId || '',
+    gameId: body.gameId || '',
   };
   let content = buildDiscordTurnContent(contentFields);
 

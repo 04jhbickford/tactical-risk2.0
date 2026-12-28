@@ -88,25 +88,25 @@ function locked(id) {
 try {
   const robert = await post({ displayName: 'Robert007' });
   const robertLines = robert.posted.body.content.split('\n');
-  check('Robert007 mention is the first line', robertLines[0] === `<@${ROB}>`, robertLines);
+  check('Robert007 ping starts with the game code and mentions Robert', robertLines[0].startsWith('MENTION') && robertLines[1] === `<@${ROB}>`, robertLines);
   check('Robert007 allowed_mentions locks that user',
     same(robert.posted.body.allowed_mentions, locked(ROB)), robert.posted.body.allowed_mentions);
-  check('header is unchanged', robertLines[1] === 'Robert007 - Germany Develop Tech Phase', robertLines);
+  check('header is unchanged', robertLines[2] === 'Robert007 - Germany Develop Tech Phase', robertLines);
   check('Robert007 did not search Discord', searches.length === 0);
 
   const fox = await post({ discordName: 'robfox007' });
   check('discordName robfox007 tags Rob',
-    fox.posted.body.content.split('\n')[0] === `<@${ROB}>`
+    fox.posted.body.content.split('\n')[1] === `<@${ROB}>`
     && same(fox.posted.body.allowed_mentions, locked(ROB)));
 
   const explicit = await post({ discordUserId: ROB, displayName: 'Zed99' });
   check('explicit discordUserId tags Rob',
-    explicit.posted.body.content.split('\n')[0] === `<@${ROB}>`
+    explicit.posted.body.content.split('\n')[1] === `<@${ROB}>`
     && same(explicit.posted.body.allowed_mentions, locked(ROB)));
 
   const bastion = await post({ displayName: 'Bastion' });
   check('Bastion is tagged',
-    bastion.posted.body.content.split('\n')[0] === `<@${BASTION}>`
+    bastion.posted.body.content.split('\n')[1] === `<@${BASTION}>`
     && same(bastion.posted.body.allowed_mentions, locked(BASTION)),
     bastion.posted.body);
 
@@ -114,7 +114,7 @@ try {
     const row = await post({ displayName: name });
     const id = name === 'bastion2' ? BASTION : ROB;
     check(`alias ${name}`,
-      row.posted.body.content.split('\n')[0] === `<@${id}>`
+      row.posted.body.content.split('\n')[1] === `<@${id}>`
       && same(row.posted.body.allowed_mentions, locked(id)),
       row.posted?.body);
   }
@@ -123,7 +123,7 @@ try {
   check('bare Rob stays unmatched',
     !bare.posted.body.content.includes('<@')
     && same(bare.posted.body.allowed_mentions, { parse: [] })
-    && bare.posted.body.content.split('\n')[0] === 'Rob - Germany Develop Tech Phase',
+    && bare.posted.body.content.split('\n')[1] === 'Rob - Germany Develop Tech Phase',
     bare.posted.body);
 
   const roberts = await post({ displayName: 'Roberts' });
@@ -140,7 +140,7 @@ try {
   check('Zed99 has no mention and no fake @',
     !zed.posted.body.content.includes('<@')
     && !zed.posted.body.content.includes('@Zed99')
-    && zed.posted.body.content.split('\n')[0] === 'Zed99 - Germany Develop Tech Phase'
+    && zed.posted.body.content.split('\n')[1] === 'Zed99 - Germany Develop Tech Phase'
     && same(zed.posted.body.allowed_mentions, { parse: [] }),
     zed.posted.body);
 
@@ -195,9 +195,9 @@ try {
   const newbie = await post({ displayName: 'newguy' });
   const newbieLines = newbie.posted.body.content.split('\n');
   check('guild search tags the single exact newguy',
-    newbieLines[0] === `<@${NEWGUY}>`
+    newbieLines[0].startsWith('MENTION') && newbieLines[1] === `<@${NEWGUY}>`
     && same(newbie.posted.body.allowed_mentions, locked(NEWGUY))
-    && newbieLines[1] === 'newguy - Germany Develop Tech Phase',
+    && newbieLines[2] === 'newguy - Germany Develop Tech Phase',
     newbie.posted.body);
   check('newguy search is the guild members endpoint',
     searches.length === searchesBeforeNew + 1
@@ -211,7 +211,7 @@ try {
   const cached = await post({ displayName: 'newguy' });
   check('member id is cached and not searched again',
     searches.length === searchesAfterHit
-    && cached.posted.body.content.split('\n')[0] === `<@${NEWGUY}>`);
+    && cached.posted.body.content.split('\n')[1] === `<@${NEWGUY}>`);
 
   const two = await post({ displayName: 'twohit' });
   check('two exact matches do not mention',
@@ -234,21 +234,21 @@ try {
   memberMode = 'json';
   const nick = await post({ displayName: 'nickonly' });
   check('nick exact match tags that member',
-    nick.posted.body.content.split('\n')[0] === '<@333333333333333333>');
+    nick.posted.body.content.split('\n')[1] === '<@333333333333333333>');
 
   const ordered = await post({ discordName: 'firstmiss', displayName: 'secondhit' });
   const orderUrls = searches.slice(-2).map((row) => new URL(row.href).searchParams.get('query'));
   check('discordName is searched before displayName',
     orderUrls[0] === 'firstmiss'
     && orderUrls[1] === 'secondhit'
-    && ordered.posted.body.content.split('\n')[0] === '<@444444444444444444>',
+    && ordered.posted.body.content.split('\n')[1] === '<@444444444444444444>',
     orderUrls);
 
   const searchesBeforeAlias = searches.length;
   const stillAlias = await post({ displayName: 'Robert007' });
   check('alias still wins without a member search',
     searches.length === searchesBeforeAlias
-    && stillAlias.posted.body.content.split('\n')[0] === `<@${ROB}>`);
+    && stillAlias.posted.body.content.split('\n')[1] === `<@${ROB}>`);
 
   delete process.env.DISCORD_GUILD_ID;
   const searchesBeforeOff = searches.length;
