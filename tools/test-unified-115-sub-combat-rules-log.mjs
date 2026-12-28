@@ -54,16 +54,20 @@ if (typeof globalThis.document === 'undefined') {
   };
 }
 globalThis.window ??= globalThis;
+globalThis.requestAnimationFrame ??= (cb) => setTimeout(cb, 0);
 
 const { GAME_VERSION, SCHEMA_VERSION } = await import(pathToFileURL(join(root, 'src/version.js')).href);
 const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(root, 'src/state/gameState.js')).href);
 const { CombatUI } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')).href);
 const { sharedMoveDestinations } = await import(pathToFileURL(join(root, 'src/state/combatMoveEligibility.js')).href);
 const {
+  ActionLog,
   formatCombatBattleLine,
   formatCombatOutcomeLine,
   logOriginTerritory,
+  lossSectionsForLog,
 } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')).href);
+const { healConductCombatState } = await import(pathToFileURL(join(root, 'src/state/combatPhaseGate.js')).href);
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
 const territories = JSON.parse(readFileSync(join(root, 'data/territories.json'), 'utf8'));
 const continents = JSON.parse(readFileSync(join(root, 'data/continents.json'), 'utf8'));
@@ -399,6 +403,94 @@ console.log('=== D. combat log ===');
       defender: 'Japan',
       attackerWon: false,
     }).includes('->Japan (Defender): None'));
+}
+
+console.log('=== D-1. captured land battle names the real defender ===');
+{
+  function persiaBoard() {
+    const gs = new GameState({ risk: { factions: [] } }, [
+      { name: 'Persia', isWater: false, connections: ['Iraq'], production: 2 },
+      { name: 'Iraq', isWater: false, connections: ['Persia'], production: 2 },
+    ], []);
+    gs.players = [
+      { id: 'Germans', name: 'Germans', isAI: false, color: '#888' },
+      { id: 'Russians', name: 'Russians', isAI: false, color: '#822' },
+    ];
+    gs.currentPlayerIndex = 0;
+    gs.phase = GAME_PHASES.PLAYING;
+    gs.turnPhase = TURN_PHASES.COMBAT;
+    gs.round = 1;
+    gs.playerState = { Germans: { ipcs: 0 }, Russians: { ipcs: 0 } };
+    gs.territoryState = { Persia: { owner: 'Russians' }, Iraq: { owner: 'Germans' } };
+    gs.units = {
+      Persia: [
+        { type: 'infantry', quantity: 10, owner: 'Germans' },
+        { type: 'armour', quantity: 6, owner: 'Germans' },
+        { type: 'infantry', quantity: 1, owner: 'Russians' },
+      ],
+      Iraq: [],
+    };
+    gs.combatQueue = ['Persia'];
+    gs._unitDefs = unitDefs;
+    gs.autoSave = () => {};
+    gs._emitLedger = () => {};
+    // Live Conduct Combat re-renders heal a finished land hold and flip
+    // the owner before the combat screen writes the log.
+    gs._notify = () => { healConductCombatState(gs, { unitDefs }); };
+    return gs;
+  }
+
+  async function resolvePersia({ auto }) {
+    const gs = persiaBoard();
+    const log = new ActionLog();
+    log.setGameState(gs);
+    const ui = new CombatUI();
+    ui.setGameState(gs);
+    ui.setUnitDefs(unitDefs);
+    ui.setActionLog(log);
+    ui.showNextCombat();
+    gs._rollDie = () => 1;
+    ui._rollD6 = () => 1;
+    if (auto) {
+      await ui._autoBattle();
+    } else {
+      for (let i = 0; i < 10 && ui.combatState?.phase !== 'resolved'; i += 1) {
+        if (ui.combatState.phase === 'ready' || ui.combatState.phase === 'rolling') {
+          const rolled = ui._rollDice();
+          ui.combatState.pendingDefenderCasualties = rolled.attackHits;
+          ui.combatState.pendingAttackerCasualties = rolled.defenseHits;
+          ui.combatState.phase = 'selectCasualties';
+          ui._autoSelectCasualties();
+        }
+        if (ui.combatState.phase === 'selectCasualties') ui._applyCasualties();
+      }
+    }
+    if (ui.combatState && !ui.combatState._finalized) ui._finalizeCombat();
+    const lines = lossSectionsForLog(log.entries, gs).flatMap((section) => section.lines);
+    return { gs, lines, event: (gs.turnEvents || []).find((ev) => ev.type === 'combat' && ev.territory === 'Persia') };
+  }
+
+  const manual = await resolvePersia({ auto: false });
+  const manualBlock = manual.lines.find((line) => String(line).includes('Persia Battle')) || '';
+  check('manual land capture names Russians as Defender',
+    manual.gs.getOwner('Persia') === 'Germans'
+    && manual.event?.defender === 'Russians'
+    && manual.event?.defenderId === 'Russians'
+    && manualBlock.includes('->Russians (Defender): 1 Infantry')
+    && !manualBlock.includes('->Germans (Defender)')
+    && manualBlock.includes('Germans takes Persia from Russians'),
+    { owner: manual.gs.getOwner('Persia'), event: manual.event, block: manualBlock });
+
+  const auto = await resolvePersia({ auto: true });
+  const autoBlock = auto.lines.find((line) => String(line).includes('Persia Battle')) || '';
+  check('Auto Battle land capture names Russians as Defender',
+    auto.gs.getOwner('Persia') === 'Germans'
+    && auto.event?.defender === 'Russians'
+    && auto.event?.defenderId === 'Russians'
+    && autoBlock.includes('->Russians (Defender): 1 Infantry')
+    && !autoBlock.includes('->Germans (Defender)')
+    && autoBlock.includes('Germans takes Persia from Russians'),
+    { owner: auto.gs.getOwner('Persia'), event: auto.event, block: autoBlock });
 }
 
 if (failures) {

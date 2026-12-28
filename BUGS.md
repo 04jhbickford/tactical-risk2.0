@@ -12,7 +12,7 @@ Air units can attack a submarine when the attacking player has a destroyer in th
 
 Game Rules now has a Submarine Combat Core Rules section above Transport & Carrier Rules.
 
-The Conduct Combat side-pane log writes each battle as the territory or sea zone, starting forces, losses, and who took or held the place.
+The Conduct Combat side-pane log writes each battle as the territory or sea zone, starting forces, losses, and who took or held the place. A captured land battle names the side that defended, not the attacker who now owns the territory.
 
 Reports 1586870709106249813, 1586926732513116241, 1586935261042974854, 1586865425457750172 (robfox007). Approved under standing rule t7642u.
 

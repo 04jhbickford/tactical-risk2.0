@@ -2389,6 +2389,21 @@ export class CombatUI {
     return this.gameState?.getPlayer?.(owner) ? owner : null;
   }
 
+  // The side that defended this battle. Saved when the fight opened.
+  // After a land capture the territory owner is the attacker, so the
+  // current owner cannot name the defender.
+  _battleDefenderSeat() {
+    const attackerId = this.gameState?.currentPlayer?.id || null;
+    const saved = this.combatState?.defenderSeatId || null;
+    if (saved && saved !== attackerId) return saved;
+    const fromUnits = (this.combatState?.initialDefenders || this.combatState?.defenders || [])
+      .find((unit) => unit?.owner && unit.owner !== attackerId)?.owner || null;
+    if (fromUnits) return fromUnits;
+    const owner = this.gameState?.getOwner?.(this.currentTerritory) || null;
+    if (owner && owner !== attackerId) return owner;
+    return saved || null;
+  }
+
   _logNavalLossesIfNeeded(winner) {
     if (!this.combatState || this.combatState._lossesLogged || !this.gameState?.logCombat) return;
     const countOf = (raw) => Object.values(raw || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
@@ -2399,8 +2414,7 @@ export class CombatUI {
     if (countOf(attackerLosses) + countOf(defenderLosses) + extraCount <= 0) return;
     const player = this.gameState.currentPlayer;
     if (!player) return;
-    const previousOwner = this.gameState.getOwner?.(this.currentTerritory);
-    const defenderId = this._seatedOwner(previousOwner) || this.combatState.defenderSeatId || previousOwner || null;
+    const defenderId = this._battleDefenderSeat();
     const defenderPlayer = this.gameState.getPlayer?.(defenderId);
     this.gameState.logCombat({
       territory: this.currentTerritory,
@@ -2623,15 +2637,16 @@ export class CombatUI {
       units.concat(raidUnits),
     );
 
-    // Log combat result. Sea zones have no owner, so the defender seat is
-    // the side that actually had units in the battle.
-    const defenderId = this._seatedOwner(previousOwner) || this.combatState.defenderSeatId || null;
+    // Log combat result from the seat that defended, not the owner after
+    // a land capture. Sea zones have no owner.
+    const defenderId = this._battleDefenderSeat();
+    const defendingPlayer = this.gameState.getPlayer?.(defenderId) || defenderPlayer;
     const extra = this.combatState.extraDefenderLosses || {};
     if (!this.combatState._lossesLogged) {
       this.gameState.logCombat({
         territory: this.currentTerritory,
         attacker: player.name,
-        defender: defenderPlayer?.name || this.gameState.getPlayer?.(defenderId)?.name || 'Unknown',
+        defender: defendingPlayer?.name || 'Unknown',
         attackerId: player.id,
         defenderId,
         winner: this.combatState.winner,
@@ -4925,8 +4940,7 @@ export class CombatUI {
     const extra = state.extraDefenderLosses || {};
     const extraCount = Object.values(extra).reduce((sum, row) => sum + countOf(row), 0);
     if (countOf(attackerLosses) + countOf(defenderLosses) + extraCount <= 0) return;
-    const previousOwner = this.gameState.getOwner?.(this.currentTerritory);
-    const defenderId = this._seatedOwner?.(previousOwner) || state.defenderSeatId || previousOwner || null;
+    const defenderId = this._battleDefenderSeat();
     const defenderPlayer = this.gameState.getPlayer?.(defenderId);
     this.gameState.logCombat({
       territory: this.currentTerritory,
