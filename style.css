@@ -18278,6 +18278,27 @@ html.mobile-shell .player-panel--expanded.player-panel--tech .phone-tray-body {
   padding-bottom: 8px;
 }
 
+/* Land-bridge inspect: the 30dvh combat sheet left the info card in a 4px
+   tray body under the phase bar. Open far enough to read Connects, the
+   blocking sea zones, and who is blocked, with End Phase still on screen. */
+html.mobile-shell #sidebar.player-panel--expanded.player-panel--bridge,
+html.mobile-shell .player-panel.player-panel--expanded.player-panel--bridge {
+  height: 52dvh;
+  max-height: 52dvh;
+}
+
+html.mobile-shell .player-panel--expanded.player-panel--bridge .pp-content,
+html.mobile-shell .player-panel--expanded.player-panel--bridge .phone-tray-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+html.mobile-shell .player-panel--expanded.player-panel--bridge .phone-tray-body {
+  min-height: 148px;
+}
+
 @media (max-width: 640px), (max-height: 640px) and (max-width: 1023px) {
   html,
   body {

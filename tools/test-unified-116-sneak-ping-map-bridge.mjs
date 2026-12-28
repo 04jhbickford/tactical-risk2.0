@@ -61,7 +61,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(
 const { CombatUI } = await import(pathToFileURL(join(root, 'src/ui/combatUI.js')).href);
 const { registerBoard } = await import(pathToFileURL(join(root, 'src/map/boardCatalog.js')).href);
 const { applyClassicBetaTerritories, ANTARCTICA_SEA_ZONE } = await import(pathToFileURL(join(root, 'src/map/classicBetaBoard.js')).href);
-const { bindDiscordTurnPing, buildDiscordTurnContent } = await import(pathToFileURL(join(root, 'src/multiplayer/discordTurnPing.js')).href);
+const { bindDiscordTurnPing, buildDiscordTurnContent, seatKeyOf, discordPingPayload } = await import(pathToFileURL(join(root, 'src/multiplayer/discordTurnPing.js')).href);
 const { landBridgeInfo, hitTestLandBridge, landBridgePath } = await import(pathToFileURL(join(root, 'src/map/landBridges.js')).href);
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
 const territories = JSON.parse(readFileSync(join(root, 'data/territories.json'), 'utf8'));
@@ -251,6 +251,109 @@ console.log('=== B. turn ping ===');
   gs._notify();
   await new Promise((resolve) => setTimeout(resolve, 20));
   check('single-player still sends no ping', posts.length === 0, posts);
+}
+
+async function onlineHandoff(players, { localSeatId, remembered, gameId }) {
+  const gs = seaBoard();
+  gs.localPlay = false;
+  gs.isMultiplayer = true;
+  gs.localSeatId = localSeatId;
+  gs.players = players;
+  gs.currentPlayerIndex = 0;
+  gs.phase = GAME_PHASES.PLAYING;
+  gs.turnPhase = TURN_PHASES.PURCHASE;
+  const posts = [];
+  const storage = {
+    getItem(key) {
+      if (key === 'tacticalRisk_discordSeat' && remembered) return JSON.stringify(remembered);
+      return null;
+    },
+    setItem() {},
+  };
+  const unbind = bindDiscordTurnPing(gs, {
+    getGameId: () => gameId,
+    deferUntilPushConfirmed: true,
+    isApplyingRemote: () => false,
+    storage,
+    post: (_url, text) => { posts.push(text); return { ok: true }; },
+  });
+  gs.currentPlayerIndex = 1;
+  gs._notify = GameState.prototype._notify.bind(gs);
+  gs._notify();
+  const sent = unbind.confirmPushedSeat(seatKeyOf(gs));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  unbind();
+  return { posts, sent, next: gs.players[1] };
+}
+
+{
+  const byId = await onlineHandoff([
+    { id: 'Germans', name: 'Bastion', isAI: false, discordUserId: '261711980526567428' },
+    { id: 'Russians', name: 'Rob', isAI: false, discordUserId: '600101834727620620' },
+  ], {
+    localSeatId: 'Germans',
+    remembered: { discordUserId: '261711980526567428', discordName: '' },
+    gameId: 'HAND1',
+  });
+  check('online handoff mentions the next player from that seat discordUserId',
+    byId.posts.length === 1
+    && byId.posts[0].includes('<@600101834727620620>')
+    && !byId.posts[0].includes('<@261711980526567428>')
+    && byId.posts[0].includes('HAND1'),
+    byId.posts[0]);
+
+  const byDiscordName = await onlineHandoff([
+    { id: 'Germans', name: 'Bastion', isAI: false, discordUserId: '261711980526567428' },
+    { id: 'Russians', name: 'Rob', displayName: 'Rob', isAI: false, discordName: 'robfox007' },
+  ], {
+    localSeatId: 'Germans',
+    remembered: { discordUserId: '261711980526567428', discordName: 'crusader_bastion' },
+    gameId: 'HAND2',
+  });
+  check('online handoff mentions the next player from that seat discordName',
+    byDiscordName.posts.length === 1
+    && byDiscordName.posts[0].includes('<@600101834727620620>')
+    && !byDiscordName.posts[0].includes('<@261711980526567428>'),
+    byDiscordName.posts[0]);
+
+  const byAlias = await onlineHandoff([
+    { id: 'Germans', name: 'crusader_bastion', isAI: false },
+    { id: 'Russians', name: 'robfox007', isAI: false },
+  ], {
+    localSeatId: 'Germans',
+    remembered: { discordUserId: '261711980526567428', discordName: '' },
+    gameId: 'HAND3',
+  });
+  check('online handoff mentions the next player from an alias on that seat name',
+    byAlias.posts.length === 1
+    && byAlias.posts[0].includes('<@600101834727620620>')
+    && !byAlias.posts[0].includes('<@261711980526567428>'),
+    byAlias.posts[0]);
+
+  const unknown = await onlineHandoff([
+    { id: 'Germans', name: 'Germans', isAI: false, discordUserId: '261711980526567428' },
+    { id: 'Russians', name: 'Russians', isAI: false },
+  ], {
+    localSeatId: 'Germans',
+    remembered: { discordUserId: '261711980526567428', discordName: 'crusader_bastion' },
+    gameId: 'HAND4',
+  });
+  check('online handoff does not mention the player who ended the turn',
+    unknown.posts.length === 1
+    && !unknown.posts[0].includes('<@')
+    && unknown.posts[0].includes('HAND4'),
+    unknown.posts[0]);
+
+  const payload = discordPingPayload({
+    player: byDiscordName.next,
+    gameId: 'HAND2',
+    turnIndex: 1,
+    seatId: 'Russians',
+    phase: 'Purchase',
+  });
+  check('next-player payload carries the resolved discord id',
+    payload.discordUserId === '600101834727620620' && payload.seatId === 'Russians',
+    payload);
 }
 
 console.log('=== C. Classic - Beta sea split ===');

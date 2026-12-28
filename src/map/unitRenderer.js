@@ -4,6 +4,7 @@ import { getUnitIconPath, unitIconForOwner, NEUTRAL_UNIT_COLOR } from '../utils/
 import { isMobileShell, phoneUnitIconSize, phoneMapStackOffsets, shouldHideUnitsAtZoom } from '../ui/mobileShell.js';
 import { capitalPlateMetrics } from './territoryRenderer.js';
 import { presentTerritoryUnits } from '../state/radioDeception.js';
+import { CLASSIC_BETA_MAP_ID, getActiveMapId } from './mapRegistry.js';
 
 /** Same red the drag uses for an enemy destination. Black stroke stays. */
 export const FACTORY_DAMAGE_COLOR = '#e74c3c';
@@ -354,7 +355,7 @@ export class UnitRenderer {
     'Hawaii Sea Zone': { x: 3062, y: 960 },
     'Wake Island Sea Zone': { x: 2764, y: 1003 },
     'Okinawa Sea Zone': { x: 2569, y: 943 },
-    'New Zealand Sea Zone': { x: 2860, y: 1759 },
+    'New Zealand Sea Zone': { x: 2964, y: 1658 },
     'Antarctica Sea Zone': { x: 3286, y: 1759 },
     'South Pacific Sea Zone': { x: 2992, y: 1314 },
     'Solomon Islands Sea Zone': { x: 2778, y: 1288 },
@@ -443,7 +444,10 @@ export class UnitRenderer {
     const land = this._overlappingLandPolygons(territory);
     const inside = (x, y) => polygons.length > 0 && this._pointInPolygons(x, y, polygons);
     const water = (x, y) => inside(x, y) && !this._onLand(x, y, land);
-    const manualCenter = UnitRenderer.SEA_ZONE_CENTERS[territory.name];
+    const betaNz = getActiveMapId() === CLASSIC_BETA_MAP_ID && territory.name === 'New Zealand Sea Zone'
+      ? { x: 2860, y: 1759 }
+      : null;
+    const manualCenter = betaNz || UnitRenderer.SEA_ZONE_CENTERS[territory.name];
     if (manualCenter && water(manualCenter.x, manualCenter.y)) {
       return { x: manualCenter.x, y: manualCenter.y };
     }

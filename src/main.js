@@ -1698,11 +1698,13 @@ async function init() {
     } else if (shouldInitialize && playersData) {
       // Initialize the game (person who clicked Start)
       const players = playersData.map(p => {
-        const factionDef = setup.risk.factions.find(f => f.id === p.factionId) || {};
+        const factionId = p.factionId || p.id;
+        const factionDef = setup.risk.factions.find(f => f.id === factionId) || {};
         return {
           ...factionDef,
-          id: p.factionId,
-          name: p.displayName,
+          id: factionId,
+          name: p.displayName || p.name,
+          displayName: p.displayName || p.name || '',
           color: p.color || factionDef?.color,
           lightColor: p.color || factionDef?.lightColor,
           isAI: p.isAI || false,

@@ -2122,13 +2122,13 @@ export class PlayerPanel {
   _renderUnsafe() {
     this.syncPlotCourse();
     if (!this.gameState) {
-      this.el.classList.remove('player-panel--peek', 'player-panel--expanded', 'player-panel--place-tray', 'player-panel--mobilize', 'player-panel--tech');
+      this.el.classList.remove('player-panel--peek', 'player-panel--expanded', 'player-panel--place-tray', 'player-panel--mobilize', 'player-panel--tech', 'player-panel--bridge');
       this.contentEl.innerHTML = '<div class="pp-loading">Loading match…</div>';
       return;
     }
     const player = this.gameState.currentPlayer;
     if (!player) {
-      this.el.classList.remove('player-panel--peek', 'player-panel--expanded', 'player-panel--place-tray', 'player-panel--mobilize', 'player-panel--tech');
+      this.el.classList.remove('player-panel--peek', 'player-panel--expanded', 'player-panel--place-tray', 'player-panel--mobilize', 'player-panel--tech', 'player-panel--bridge');
       this.contentEl.innerHTML = '<div class="pp-loading">Loading match…</div>';
       return;
     }
@@ -2211,6 +2211,7 @@ export class PlayerPanel {
     this.el.classList.toggle('player-panel--place-tray', phoneTray && !peek);
     this.el.classList.toggle('player-panel--mobilize', mobile && turnPhase === TURN_PHASES.MOBILIZE);
     this.el.classList.toggle('player-panel--tech', mobile && phase === GAME_PHASES.PLAYING && turnPhase === TURN_PHASES.DEVELOP_TECH);
+    this.el.classList.toggle('player-panel--bridge', mobile && !!this.selectedLandBridge && !peek);
 
     if (mobile) {
       html += peek ? '' : this._renderSeatChip(chrome);
