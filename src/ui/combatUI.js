@@ -15,6 +15,7 @@ import {
   livingForcePicture,
   applyCasualtySelection,
   attackerCanSneakShot,
+  defenderCanSneakShot,
   SNEAK_SHOT_AVAILABLE_LABEL,
   sideHasDestroyer,
   combatSessionLocked,
@@ -599,12 +600,14 @@ export class CombatUI {
     const defenderSubs = defenders.filter(u => u.type === 'submarine' && u.quantity > 0);
     const attackerHasDestroyer = attackers.some(u => u.type === 'destroyer' && u.quantity > 0);
     const defenderHasDestroyer = defenders.some(u => u.type === 'destroyer' && u.quantity > 0);
-    // Sneak shot is attacker-only, and only when the defender has a unit a sub can hit.
+    // Each side sneak-shots when the opposing side has no destroyer and a
+    // unit those hits can be assigned to. Both sides may qualify together.
     const attackerSubsHaveFirstStrike = attackerCanSneakShot(attackerSubs, defenders, defenderHasDestroyer, this.unitDefs);
-    const defenderSubsHaveFirstStrike = false;
+    const defenderSubsHaveFirstStrike = defenderCanSneakShot(defenderSubs, attackers, attackerHasDestroyer, this.unitDefs);
     const attackerSubsCanSubmergeNow = attackerSubs.length > 0 && !defenderHasDestroyer;
     const defenderSubsCanSubmergeNow = defenderSubs.length > 0 && !attackerHasDestroyer;
     const hasSubmarineFirstStrike = attackerSubsHaveFirstStrike
+      || defenderSubsHaveFirstStrike
       || attackerSubsCanSubmergeNow
       || defenderSubsCanSubmergeNow;
 
@@ -1182,14 +1185,13 @@ export class CombatUI {
     let attackerSubHits = 0;
     let defenderSubHits = 0;
 
-    // Attacking submarines fire the sneak shot (if defender has no destroyer).
-    // Only non-submerged subs fire. Defending subs never sneak-shot.
+    // Each qualifying side fires the sneak shot. Only non-submerged subs
+    // fire. Both sides roll before casualties are removed.
     if (attackerSubsHaveFirstStrike) {
       const attackerSubs = attackers.filter(u => u.type === 'submarine');
       const totalAttackerSubs = attackerSubs.reduce((s, u) => s + u.quantity, 0);
       const activeSubs = totalAttackerSubs - (attackerSubmergedSubs || 0);
 
-      // Roll for active (non-submerged) subs only
       for (let i = 0; i < activeSubs; i++) {
         const def = this.unitDefs['submarine'];
         const roll = this._rollD6({
@@ -1202,6 +1204,27 @@ export class CombatUI {
         const hit = roll <= def.attack;
         subFirstStrikeRolls.push({ roll, hit, unitType: 'submarine', side: 'attacker' });
         if (hit) attackerSubHits++;
+      }
+    }
+
+    if (defenderSubsHaveFirstStrike) {
+      const defenderSubUnits = defenders.filter(u => u.type === 'submarine');
+      const totalDefenderSubs = defenderSubUnits.reduce((s, u) => s + u.quantity, 0);
+      const activeSubs = totalDefenderSubs - (defenderSubmergedSubs || 0);
+      const defenderSeat = this.combatState?.defenderSeatId || null;
+
+      for (let i = 0; i < activeSubs; i++) {
+        const def = this.unitDefs['submarine'];
+        const roll = this._rollD6({
+          context: 'sub',
+          side: 'defender',
+          unit: 'submarine',
+          need: def.defense,
+          playerSeat: defenderSeat,
+        });
+        const hit = roll <= def.defense;
+        subFirstStrikeRolls.push({ roll, hit, unitType: 'submarine', side: 'defender' });
+        if (hit) defenderSubHits++;
       }
     }
 
@@ -2539,7 +2562,8 @@ export class CombatUI {
       const submerged = side === 'attacker' ? (state.attackerSubmergedSubs || 0) : (state.defenderSubmergedSubs || 0);
       return Math.max(0, total - submerged);
     };
-    return !!(state.attackerSubsHaveFirstStrike && active('attacker') > 0);
+    return !!((state.attackerSubsHaveFirstStrike && active('attacker') > 0)
+      || (state.defenderSubsHaveFirstStrike && active('defender') > 0));
   }
 
   _recordHullCargo(unit, lossMap, ownerMap) {
@@ -3193,7 +3217,8 @@ export class CombatUI {
 
       html += `
         <div class="submarine-strike-section">
-          ${attackerSubsHaveFirstStrike ? `
+          ${((attackerSubsHaveFirstStrike && (attackerSubCount - attackerSubmergedSubs) > 0)
+            || (defenderSubsHaveFirstStrike && (defenderSubCount - defenderSubmergedSubs) > 0)) ? `
           <div class="submarine-info sneak-shot-available" style="margin-bottom: 10px; color: #aaa; font-size: 12px; text-align: center;">
             ${SNEAK_SHOT_AVAILABLE_LABEL}
           </div>` : ''}
@@ -3221,13 +3246,12 @@ export class CombatUI {
           </div>`;
       }
 
-      // Defender submarine options: submerge only. Defending subs never sneak-shot.
-      if (defenderSubsCanSubmerge && defenderSubCount > 0) {
+      if ((defenderSubsHaveFirstStrike || defenderSubsCanSubmerge) && defenderSubCount > 0) {
         const activeSubs = defenderSubCount - defenderSubmergedSubs;
         html += `
           <div class="sub-option-group" style="background: rgba(244,67,54,0.1); padding: 8px; border-radius: 4px; border-left: 3px solid #f44336;">
             <div style="font-weight: bold; color: #f44336; margin-bottom: 6px;">Defending Submarines (${activeSubs} active${defenderSubmergedSubs > 0 ? `, ${defenderSubmergedSubs} submerged` : ''})</div>
-            ${activeSubs > 0 ? `
+            ${defenderSubsCanSubmerge && activeSubs > 0 ? `
               <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                 <button class="combat-btn submerge" data-action="submerge-sub" data-side="defender" style="flex: 1;">
                   🌊 Submerge 1 Sub
@@ -3460,7 +3484,7 @@ export class CombatUI {
     } else if (phase === 'bombardment') {
       html += `<p class="phone-combat-blurb">Shore bombardment from adjacent sea. Confirm is Fire Bombardment.</p>`;
     } else if (phase === 'submarineFirstStrike') {
-      if (!this.combatState?.attackerSubsHaveFirstStrike) {
+      if (!this.combatState?.attackerSubsHaveFirstStrike && !this.combatState?.defenderSubsHaveFirstStrike) {
         html += `<p class="phone-combat-blurb">Submerge from this page, then Continue.</p>`;
       }
       html += this._renderSubmarineStrikeBody();
@@ -3662,14 +3686,15 @@ export class CombatUI {
         ` : ''}
       </div>`;
     }
-    if (attackerSubsHaveFirstStrike) {
+    if ((attackerSubsHaveFirstStrike && (attackerSubCount - attackerSubmergedSubs) > 0)
+      || (defenderSubsHaveFirstStrike && (defenderSubCount - defenderSubmergedSubs) > 0)) {
       html = `<div class="sneak-shot-available">${SNEAK_SHOT_AVAILABLE_LABEL}</div>` + html;
     }
-    if (defenderSubsCanSubmerge && defenderSubCount > 0) {
+    if ((defenderSubsHaveFirstStrike || defenderSubsCanSubmerge) && defenderSubCount > 0) {
       const activeSubs = defenderSubCount - defenderSubmergedSubs;
       html += `<div class="sub-option-group">
         <div>Defending Submarines (${activeSubs} active)</div>
-        ${activeSubs > 0 ? `
+        ${defenderSubsCanSubmerge && activeSubs > 0 ? `
           <button class="combat-btn submerge" data-action="submerge-sub" data-side="defender">Submerge 1 Sub</button>
           ${activeSubs > 1 ? `<button class="combat-btn submerge" data-action="submerge-all-subs" data-side="defender">Submerge All (${activeSubs})</button>` : ''}
         ` : ''}

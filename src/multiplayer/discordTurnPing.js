@@ -1058,9 +1058,25 @@ export function bindDiscordTurnPing(gameState, {
   for (const player of playersAtBind) rememberSeat(player, bindCursor);
   rememberSeat(gameState.currentPlayer, bindCursor);
 
+  const pingRecipient = (player) => {
+    if (!player) return player;
+    if (resolveDiscordSnowflake(player)) return player;
+    const localId = gameState.localSeatId;
+    const seatId = player.id || player.oderId || '';
+    if (!localId || (seatId !== localId && player.oderId !== localId)) return player;
+    const remembered = readRememberedDiscordSeat(storage);
+    if (!remembered.discordUserId && !remembered.discordName) return player;
+    return {
+      ...player,
+      discordUserId: remembered.discordUserId || player.discordUserId || '',
+      discordName: remembered.discordName || player.discordName || '',
+    };
+  };
+
   const jobForSeat = (seatId, player) => {
     const uxMode = getUxMode();
     const players = Array.isArray(gameState.players) ? gameState.players : [];
+    player = pingRecipient(player);
     const recipient = turnPingHeaderIdentity(player, seatId);
     const priorEvents = turnEventsSince(gameState, seatCursors.get(seatId) ?? bindCursor);
     return {

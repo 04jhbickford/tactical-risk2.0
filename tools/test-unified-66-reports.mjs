@@ -331,9 +331,9 @@ console.log('=== 2. own destroyer does not cancel a surprise strike ===');
 
   const defenseStrike = battle([cruiser('italians')], [sub('british'), dd('british')]);
   defenseStrike.resolveCombat(west, unitDefs);
-  check('resolveCombat does not give defending subs a sneak shot',
-    !(defenseStrike.combatTelemetry || []).some((entry) => entry.step === 'surprise')
-    && qty(defenseStrike, west, 'cruiser', 'italians') === 1
+  check('resolveCombat gives defending subs a sneak shot when the attacker has no destroyer',
+    (defenseStrike.combatTelemetry || []).some((entry) => entry.step === 'surprise')
+    && qty(defenseStrike, west, 'cruiser', 'italians') === 0
     && qty(defenseStrike, west, 'submarine', 'british') === 1);
 
   const defenseBlocked = battle([dd('italians')], [sub('british')]);

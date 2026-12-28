@@ -1,4 +1,4 @@
-// V2.81.57-unified.115 — attacker sneak shot, air vs subs with a destroyer,
+// V2.81.57-unified.116 — attacker sneak shot, air vs subs with a destroyer,
 // Submarine Combat Core Rules, and the Conduct Combat log shape.
 // Run: node tools/test-unified-115-sub-combat-rules-log.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.115';
+const STAMP = 'V2.81.57-unified.116';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -141,9 +141,9 @@ function classicBoard() {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.115', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.116', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
-  check('index.html pins .115', [
+  check('index.html pins .116', [
     `name="tr-game-version" content="${STAMP}"`,
     `window.__TR_GAME_VERSION = '${STAMP}'`,
     `var LOCKED = '${STAMP}'`,
@@ -182,13 +182,13 @@ console.log('=== A. sneak shot ===');
     [{ type: 'cruiser', quantity: 1, owner: 'Germans' }],
     [{ type: 'submarine', quantity: 1, owner: 'Russians' }],
   );
-  check('defending subs get no sneak shot',
-    ui.combatState.defenderSubsHaveFirstStrike !== true
-    && !ui.el.innerHTML.includes('Sneak Shot Available'));
+  check('defending subs sneak-shot when the attacker has no destroyer',
+    ui.combatState.defenderSubsHaveFirstStrike === true
+    && ui.el.innerHTML.includes('Sneak Shot Available'));
   let rolls = 0;
   ui._rollD6 = () => { rolls += 1; return 1; };
   ui._rollSubmarineFirstStrike();
-  check('defending subs do not fire a sneak-shot die', rolls === 0, rolls);
+  check('defending subs fire a sneak-shot die', rolls === 1, rolls);
 }
 
 {
@@ -233,9 +233,9 @@ console.log('=== A. sneak shot ===');
     return 6;
   };
   gs.resolveCombat('Caspian Sea Zone', unitDefs);
-  check('AI defending subs roll in combat, not as a sneak shot',
-    seen.every((ctx) => !(ctx?.side === 'defender' && ctx?.context === 'sub'))
-    && seen.some((ctx) => ctx?.side === 'defender' && ctx?.unit === 'submarine' && ctx?.context === 'combat'),
+  check('AI defending subs sneak-shot when the attacker has no destroyer',
+    seen.some((ctx) => ctx?.side === 'defender' && ctx?.context === 'sub')
+    && seen.every((ctx) => !(ctx?.side === 'defender' && ctx?.unit === 'submarine' && ctx?.context === 'combat')),
     seen);
 }
 
@@ -305,9 +305,9 @@ console.log('=== C. rules ===');
   const transportAt = rules.indexOf('Transport & Carrier Rules');
   check('rules section sits above Transport & Carrier Rules',
     subAt >= 0 && transportAt > subAt);
-  check('rules copy has the five tester bullets',
+  check('rules copy has the tester bullets',
     rules.includes('All submarines can submerge at the start of their combat round (provided there is no enemy destroyer present)')
-    && rules.includes('Sneak shot is only available to attacking submarines (not defending).')
+    && !rules.includes('Sneak shot is only available to attacking submarines (not defending).')
     && rules.includes('Destroyers prevent both submerge and sneak shot against enemy submarines.')
     && rules.includes('Air units are not able to attack submarine units, unless the attacking player also has a destroyer in the same sea zone.')
     && rules.includes('Hits from submarines cannot be taken on air units.'));

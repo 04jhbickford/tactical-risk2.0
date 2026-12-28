@@ -7793,6 +7793,16 @@ html.mobile-shell .pp-bottom-actions.pp-has-context-confirm {
   padding: 12px;
 }
 
+.pp-land-bridge-info {
+  background: rgba(255,255,255,0.03);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #e8dcc4;
+}
+
 .pp-stat-header {
   font-size: 12px;
   font-weight: 600;

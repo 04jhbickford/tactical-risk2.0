@@ -18,6 +18,7 @@ import { renderCombatBattleList } from './battleOrder.js';
 import { adjacentMobilizeSeas, selectAllPendingPurchases } from './mobilizeDeployAll.js';
 import { DIRECT_TECH_IPC_COST } from '../gameOptions.js';
 import { getMap } from '../map/mapRegistry.js';
+import { landBridgeInfo } from '../map/landBridges.js';
 import { pacificVictoryLine } from '../map/pacificVictory.js';
 import { tacticalBombersEnabled } from '../state/tacticalPairing.js';
 import { unitFamilyEnabled } from '../gameOptions.js';
@@ -699,6 +700,7 @@ export class PlayerPanel {
     this._logOuterScrollTop = null;
     this._logOuterStick = false;
     this.selectedTerritory = null;
+    this.selectedLandBridge = null;
     this.selectedUnitType = null;
     this.activeTab = 'actions';
     this.trayExpanded = false;
@@ -1170,7 +1172,37 @@ export class PlayerPanel {
     if (!isMobileShell()) this._phoneDeployLandName = null;
   }
 
+  setSelectedLandBridge(bridge, { immediate = true } = {}) {
+    this.selectedLandBridge = bridge && bridge.t1 && bridge.t2
+      ? { t1: bridge.t1, t2: bridge.t2 }
+      : null;
+    if (this.selectedLandBridge) {
+      this.selectedTerritory = null;
+      if (isMobileShell()) this.trayExpanded = true;
+    }
+    if (immediate) this.flushRender();
+    else this._scheduleRender();
+  }
+
+  _renderLandBridgeInfo() {
+    const bridge = this.selectedLandBridge;
+    if (!bridge || !this.gameState) return '';
+    const info = landBridgeInfo(this.gameState, bridge.t1, bridge.t2);
+    const esc = (value) => this._escapeLog(value);
+    const zones = (info.seaZones || []).map((name) => esc(name)).join(', ') || 'None';
+    const blocked = (info.blockedPlayers || []).map((player) => esc(player.name || player.id)).join(', ')
+      || 'None';
+    return `
+      <div class="pp-land-bridge-info" data-land-bridge="1">
+        <div class="pp-stat-header">Land bridge</div>
+        <div>Connects: ${esc(info.t1)} and ${esc(info.t2)}</div>
+        <div>Blocking sea zones: ${zones}</div>
+        <div>Blocked players: ${blocked}</div>
+      </div>`;
+  }
+
   setSelectedTerritory(territory, { immediate = true } = {}) {
+    this.selectedLandBridge = null;
     if (this._plot?.active && !this._plotRetarget) {
       const nextName = territory?.name || '';
       if (nextName !== plotCurrentName(this._plot)) {
@@ -2194,7 +2226,7 @@ export class PlayerPanel {
         html += this._renderLogTab();
       } else if (phoneTray && !peek) {
         html += this._renderInlinePlacement(player);
-      } else if (shouldShowPhonePanelBody({ mobile, phase, turnPhase, airLanding, movePending })) {
+      } else if (this.selectedLandBridge || shouldShowPhonePanelBody({ mobile, phase, turnPhase, airLanding, movePending })) {
         html += `<div class="pp-tab-content">`;
         html += this._renderActionsTab(phase, turnPhase, player);
         html += `</div>`;
@@ -2785,6 +2817,7 @@ export class PlayerPanel {
 
   _renderActionsTab(phase, turnPhase, player) {
     let html = '<div class="pp-actions-tab">';
+    html += this._renderLandBridgeInfo();
 
     // Spectator overlay is seat-based, not waiting-lock-based. A stuck
     // isWaitingForSync on your own seat used to paint "You are playing" /

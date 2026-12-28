@@ -2,6 +2,22 @@
 
 ---
 
+## 12.28.26 — Defending-sub sneak shot, turn-ping mention, Classic-Beta sea split, land-bridge inspect
+
+Stamp `V2.81.57-unified.116`. Schema stays 13. Classic-Beta adds Antarctica Sea Zone at load; old saves keep units in New Zealand Sea Zone.
+
+A side's submarines sneak-shot when the opposing side has no destroyer. When both sides qualify they fire together, casualties are removed, then regular combat. A sub that sneak-shot does not roll again that round. Facing an enemy destroyer, subs fire in regular combat. The rules bullet that limited sneak shot to attacking subs is gone.
+
+Discord turn pings still @-mention the player whose turn it is when a Discord id is known, and still skip single-player.
+
+Classic-Beta only: New Zealand Sea Zone is split vertically into New Zealand Sea Zone (west) and Antarctica Sea Zone (east).
+
+Hovering a land bridge outlines it. Click or tap selects it and the right pane lists the two territories, the sea zones that can block it, and the players currently blocked.
+
+Reports 1587009666616135721, 1586996773459861575, 1586861787113066748 (robfox007) and 1586871161248030771 (crusader_bastion). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-116-sneak-ping-map-bridge.mjs`.
+
 ## 12.27.26 — Submarine sneak shot, air vs subs with a destroyer, rules copy, Conduct Combat log
 
 Stamp `V2.81.57-unified.115`. Schema stays 13. Combat events may carry optional `attackerForce` and `defenderForce` maps; old saves omit them and the log still prints the battle.

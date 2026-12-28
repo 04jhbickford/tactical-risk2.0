@@ -32,6 +32,8 @@ import {
   UNKNOWN_MAP_MESSAGE,
 } from './map/mapRegistry.js';
 import { getBoard, registerBoard } from './map/boardCatalog.js';
+import { classicBetaBoardFromClassic } from './map/classicBetaBoard.js';
+import { hitTestLandBridge, landBridgeInfo } from './map/landBridges.js';
 import { legalMoveForDestination } from './state/combatMoveEligibility.js';
 import { orderedCargoHulls } from './state/techStats.js';
 import { MapRenderer } from './map/mapRenderer.js';
@@ -325,8 +327,9 @@ async function init() {
   let setup = await setupRes.json();
   const unitDefs = await unitsRes.json();
   const classicBoard = { territories, continents, setup };
+  const classicBetaBoard = classicBetaBoardFromClassic(classicBoard);
   registerBoard(CLASSIC_MAP_ID, classicBoard);
-  registerBoard(CLASSIC_BETA_MAP_ID, classicBoard);
+  registerBoard(CLASSIC_BETA_MAP_ID, classicBetaBoard);
 
   const boardLoads = new Map();
   function ensureBoard(mapId) {
@@ -335,10 +338,13 @@ async function init() {
     const ready = getBoard(id);
     if (ready) return Promise.resolve(ready);
     if (isClassicFamilyMap(id)) {
-      const classicReady = getBoard(CLASSIC_MAP_ID) || getBoard(CLASSIC_BETA_MAP_ID);
+      const classicReady = getBoard(CLASSIC_MAP_ID);
       if (classicReady) {
-        registerBoard(id, classicReady);
-        return Promise.resolve(classicReady);
+        const board = id === CLASSIC_BETA_MAP_ID
+          ? (getBoard(CLASSIC_BETA_MAP_ID) || classicBetaBoardFromClassic(classicReady))
+          : classicReady;
+        registerBoard(id, board);
+        return Promise.resolve(board);
       }
     }
     if (boardLoads.has(id)) return boardLoads.get(id);
@@ -435,6 +441,8 @@ async function init() {
   // State
   let hoverTerritory = null;
   let selectedTerritory = null;
+  let hoverLandBridge = null;
+  let selectedLandBridge = null;
   let gameState = null;
   let unitRenderer = null;
 
@@ -1726,7 +1734,7 @@ async function init() {
         });
         return;
       }
-      if (startingMap.mapId !== getActiveMap().id) {
+      if (startingMap.mapId !== getActiveMap().id || startingMap.mapId === CLASSIC_BETA_MAP_ID) {
         const startingBoard = await ensureBoard(startingMap.mapId);
         if (!startingBoard) {
           showVersionBanner('', { message: 'That map failed to load. Refresh and try again.' });
@@ -3173,6 +3181,38 @@ async function init() {
     return unitGestureSource(gameState.territoryByName, unitHit) || polygonHit;
   };
 
+  const landBridgeUnderPointer = (clientX, clientY) => {
+    if (!gameState) return null;
+    const world = camera.screenToWorld(clientX, clientY);
+    const wrappedX = wrapX(world.x);
+    const polygonHit = territoryMap.hitTest(wrappedX, world.y);
+    if (polygonHit && !polygonHit.isWater) return null;
+    const threshold = Math.max(8, 12 / Math.max(camera.zoom || 1, 0.3));
+    return hitTestLandBridge(
+      wrappedX,
+      world.y,
+      gameState.activeLandBridges?.() || [],
+      gameState.territoryByName,
+      { threshold, mapWidth: MAP_WIDTH, wrapX: SCROLL_WRAP_X },
+    );
+  };
+
+  const selectLandBridge = (bridge) => {
+    selectedLandBridge = bridge;
+    selectedTerritory = null;
+    hoverTerritory = null;
+    playerPanel.setSelectedLandBridge?.(bridge);
+    hud.setLastClick({ landed: true, label: `${bridge.t1} – ${bridge.t2}` });
+    hud._render();
+    camera.dirty = true;
+  };
+
+  const clearLandBridgeSelection = () => {
+    if (!selectedLandBridge && !playerPanel.selectedLandBridge) return;
+    selectedLandBridge = null;
+    playerPanel.setSelectedLandBridge?.(null);
+  };
+
   const capitalPlacementHit = (hit, x, y) => resolveOwnedIslandCapitalHit({
     hit,
     x,
@@ -3510,6 +3550,7 @@ async function init() {
       canvas.classList.add('panning');
       canvas.classList.remove('hovering');
       hoverTerritory = null;
+      hoverLandBridge = null;
       tooltip.hide();
       unitTooltip.hide();
       clearPhoneHold();
@@ -3553,8 +3594,21 @@ async function init() {
         camera.dirty = true;
       }
     } else {
-      // Not over a unit - check for territory hover
+      // Not over a unit - check for land-bridge hover, then territory hover
       unitTooltip.hide();
+      const bridgeHit = landBridgeUnderPointer(e.clientX, e.clientY);
+      if (bridgeHit) {
+        hoverLandBridge = bridgeHit;
+        if (hoverTerritory !== null) hoverTerritory = null;
+        canvas.classList.add('hovering');
+        camera.dirty = true;
+        tooltip.hide();
+        return;
+      }
+      if (hoverLandBridge) {
+        hoverLandBridge = null;
+        camera.dirty = true;
+      }
       const hit = territoryMap.hitTest(wrappedX, world.y);
 
       // Update hover territory if changed
@@ -3743,6 +3797,13 @@ async function init() {
       }
       const world = camera.screenToWorld(e.clientX, e.clientY);
       const wrappedWorldX = wrapX(world.x);
+      const bridgeHit = landBridgeUnderPointer(e.clientX, e.clientY);
+      const moveArmed = Object.values(playerPanel.moveSelectedUnits || {}).some((qty) => Number(qty) > 0);
+      if (bridgeHit && gameState && !moveArmed) {
+        selectLandBridge(bridgeHit);
+        kickPaint();
+        return;
+      }
       const hit = capitalPlacementHit(territoryUnderPointer(e.clientX, e.clientY), wrappedWorldX, world.y);
       console.log('[MouseUp] Hit test result:', hit?.name || 'null');
 
@@ -3928,6 +3989,7 @@ async function init() {
           playerPanel._phoneCapitalLandName = capitalLandName;
         }
         selectedTerritory = hit;
+        clearLandBridgeSelection();
         playerPanel.setSelectedTerritory(hit);
         hud.setLastClick({ landed: true, label: hit.name });
         hud._render();
@@ -3964,6 +4026,7 @@ async function init() {
           return;
         }
         selectedTerritory = null;
+        clearLandBridgeSelection();
         playerPanel.setSelectedTerritory(null);
         hud.setLastClick({ landed: false, label: 'map' });
         movementUI.cancel();
@@ -4000,6 +4063,7 @@ async function init() {
     tooltip.hide();
     unitTooltip.hide();
     hoverTerritory = null;
+    hoverLandBridge = null;
     camera.dirty = true;
     // Clear hover tooltip timeout
     if (hoverTooltipTimeout) {
@@ -4239,6 +4303,14 @@ async function init() {
         }
         if (selectedTerritory) {
           territoryRenderer.renderSelected(ctx, selectedTerritory);
+        }
+        if (hoverLandBridge && (!selectedLandBridge
+          || hoverLandBridge.t1 !== selectedLandBridge.t1
+          || hoverLandBridge.t2 !== selectedLandBridge.t2)) {
+          territoryRenderer.renderLandBridgeOutline(ctx, hoverLandBridge, camera.zoom);
+        }
+        if (selectedLandBridge) {
+          territoryRenderer.renderLandBridgeOutline(ctx, selectedLandBridge, camera.zoom, { selected: true });
         }
 
         // Highlight source territory during movement

@@ -206,7 +206,7 @@ export class RulesPanel {
                 <tr><td>Fighter</td><td>10</td><td>3</td><td>4</td><td>4</td><td>Air unit, can land on carriers</td></tr>
                 <tr data-rules-tactical hidden><td>Tactical Bomber</td><td>11</td><td>3</td><td>3</td><td>4</td><td>Attacks at 4 when paired with a fighter or tank in the same battle. Can land on a carrier.</td></tr>
                 <tr><td>Bomber</td><td>12</td><td>4</td><td>1</td><td>6</td><td>Cannot capture. Can strategic-bomb an enemy factory. Factory AA hits on 1, or on 1 or 2 with Radar, then each survivor rolls 1 die (2 with Heavy Bombers).</td></tr>
-                <tr><td>Submarine</td><td>6</td><td>2</td><td>1</td><td>2</td><td>Cannot hit aircraft. Attacking subs sneak-shot when no enemy destroyer is present. Submerges if no enemy destroyer</td></tr>
+                <tr><td>Submarine</td><td>6</td><td>2</td><td>1</td><td>2</td><td>Cannot hit aircraft. A side's subs sneak-shot when the opposing side has no destroyer. Submerges if no enemy destroyer</td></tr>
                 <tr><td>Destroyer</td><td>8</td><td>2</td><td>2</td><td>2</td><td>Blocks enemy sub submerge and sneak shot. Aircraft hit subs only while their side has a destroyer in the sea zone</td></tr>
                 <tr><td>Cruiser</td><td>12</td><td>3</td><td>3</td><td>2</td><td>Shore bombardment</td></tr>
                 <tr><td>Carrier</td><td>14</td><td>1</td><td>2</td><td>2</td><td data-rules-carrier-table>Carries 2 fighters</td></tr>
@@ -235,7 +235,8 @@ export class RulesPanel {
             <h3>Submarine Combat Core Rules</h3>
             <ul>
               <li>All submarines can submerge at the start of their combat round (provided there is no enemy destroyer present)</li>
-              <li>Sneak shot is only available to attacking submarines (not defending).</li>
+              <li>A side's submarines sneak-shot when the opposing side has no destroyer. When both sides qualify, attacking and defending submarines fire together in the Sneak Shot step. Sneak-shot casualties are removed before regular combat.</li>
+              <li>Submarines fire once per round. A submarine that fired in the Sneak Shot step does not roll again in regular combat that round. Submarines facing an enemy destroyer get no sneak shot and fire in regular combat.</li>
               <li>Destroyers prevent both submerge and sneak shot against enemy submarines.</li>
               <li>Air units are not able to attack submarine units, unless the attacking player also has a destroyer in the same sea zone.</li>
               <li>Hits from submarines cannot be taken on air units.</li>

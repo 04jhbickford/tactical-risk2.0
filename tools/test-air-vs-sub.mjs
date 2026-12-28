@@ -148,8 +148,15 @@ const atkSub = unit('submarine', G);
 {
   const gs = makeState();
   resolveScripted(gs, [cruiser, sub], [1, 6]);
-  check('AI cruiser hit still sinks a sub', living(gs, 'submarine') === 0 && living(gs, 'cruiser') === 1, {
+  check('AI defending sub sneak-shots a lone cruiser when no destroyer is present',
+    living(gs, 'submarine') === 1 && living(gs, 'cruiser') === 0, {
     sub: living(gs, 'submarine'), cruiser: living(gs, 'cruiser'),
+  });
+  const withDd = makeState();
+  resolveScripted(withDd, [cruiser, destroyer, sub], [1, 6, 6]);
+  check('AI cruiser hit still sinks a sub when a destroyer cancels the sneak shot',
+    living(withDd, 'submarine') === 0 && living(withDd, 'cruiser') === 1, {
+    sub: living(withDd, 'submarine'), cruiser: living(withDd, 'cruiser'),
   });
 }
 
@@ -198,8 +205,15 @@ const atkSub = unit('submarine', G);
 {
   const gs = makeState();
   resolveScripted(gs, [cruiser, fighter, twoSubs], [1, 1, 6, 6]);
-  check('AI mixed fleet spends only the non-air hit on subs', living(gs, 'submarine') === 1, {
+  check('AI mixed fleet defending subs sneak-shot the cruiser before regular combat',
+    living(gs, 'submarine') === 2 && living(gs, 'cruiser') === 0 && living(gs, 'fighter') === 1, {
     sub: living(gs, 'submarine'), cruiser: living(gs, 'cruiser'), fighter: living(gs, 'fighter'),
+  });
+  const mixedDd = makeState();
+  resolveScripted(mixedDd, [cruiser, fighter, destroyer, twoSubs], [1, 6, 6, 6, 6]);
+  check('AI mixed fleet spends only the non-air hit on subs when a destroyer is present',
+    living(mixedDd, 'submarine') === 1, {
+    sub: living(mixedDd, 'submarine'), cruiser: living(mixedDd, 'cruiser'), fighter: living(mixedDd, 'fighter'),
   });
 }
 
