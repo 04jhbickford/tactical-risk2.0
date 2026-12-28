@@ -8,7 +8,7 @@ Stamp `V2.81.57-unified.116`. Schema stays 13. Classic-Beta adds Antarctica Sea 
 
 A side's submarines sneak-shot when the opposing side has no destroyer. When both sides qualify they fire together, casualties are removed, then regular combat. A sub that sneak-shot does not roll again that round. Facing an enemy destroyer, subs fire in regular combat. The rules bullet that limited sneak shot to attacking subs is gone.
 
-Discord turn pings still @-mention the player whose turn it is when a Discord id is known, and still skip single-player. The ping reads that next seat's Discord id, Discord name, or alias. It does not use the ending player's remembered Discord seat for someone else.
+Discord turn pings still @-mention the player whose turn it is when a Discord id is known, and still skip single-player. The ping reads that next seat's Discord id, Discord name, or alias. It does not use the ending player's remembered Discord seat for someone else. A lobby seat that stored a Discord name or id still mentions that player after host start and a sync load, even when the client ending the turn is not that player.
 
 Classic-Beta only: New Zealand Sea Zone is split vertically into New Zealand Sea Zone (west) and Antarctica Sea Zone (east).
 

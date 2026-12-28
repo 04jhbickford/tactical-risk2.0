@@ -3,6 +3,7 @@
 // Run: node tools/test-unified-116-sneak-ping-map-bridge.mjs
 
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -66,6 +67,10 @@ const { landBridgeInfo, hitTestLandBridge, landBridgePath } = await import(pathT
 const unitDefs = JSON.parse(readFileSync(join(root, 'data/units.json'), 'utf8'));
 const territories = JSON.parse(readFileSync(join(root, 'data/territories.json'), 'utf8'));
 const continents = JSON.parse(readFileSync(join(root, 'data/continents.json'), 'utf8'));
+const setup = JSON.parse(readFileSync(join(root, 'data/setup.json'), 'utf8'));
+const { buildHumanLobbySeat } = await import(pathToFileURL(join(root, 'src/multiplayer/discordSeat.js')).href);
+const { omitUndefinedDeep, onlineSyncState } = await import(pathToFileURL(join(root, 'src/state/persistState.js')).href);
+const { clampSyncedGameState } = await import(pathToFileURL(join(root, 'src/gameOptions.js')).href);
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -354,6 +359,130 @@ async function onlineHandoff(players, { localSeatId, remembered, gameId }) {
   check('next-player payload carries the resolved discord id',
     payload.discordUserId === '600101834727620620' && payload.seatId === 'Russians',
     payload);
+}
+
+function hostStartPlayers(lobbyPlayers) {
+  return lobbyPlayers.map((p) => {
+    const factionId = p.factionId || p.id;
+    const factionDef = setup.risk.factions.find((f) => f.id === factionId) || {};
+    return {
+      ...factionDef,
+      id: factionId,
+      name: p.displayName || p.name,
+      displayName: p.displayName || p.name || '',
+      color: p.color || factionDef?.color,
+      isAI: !!p.isAI,
+      oderId: p.oderId,
+      discordUserId: p.discordUserId || '',
+      discordName: p.discordName || '',
+    };
+  });
+}
+
+async function lobbyPing(lobbyPlayers, { enderOderId, gameId }) {
+  registerBoard('classic', { territories, continents, setup });
+  const host = new GameState(setup, territories, continents);
+  host.isMultiplayer = true;
+  host.initGame('risk', hostStartPlayers(lobbyPlayers), {
+    mapId: 'classic',
+    isMultiplayer: true,
+    startingIPCs: 40,
+  });
+  const pushed = clampSyncedGameState(onlineSyncState(omitUndefinedDeep(host.toJSON())));
+  const remote = new GameState(setup, territories, continents);
+  remote.isMultiplayer = true;
+  remote.localPlay = false;
+  remote.loadFromJSON(pushed);
+  const enderIndex = remote.players.findIndex((p) => p.oderId === enderOderId);
+  remote.localSeatId = remote.players[enderIndex]?.id || null;
+  remote.currentPlayerIndex = enderIndex;
+  remote.phase = GAME_PHASES.PLAYING;
+  remote.turnPhase = TURN_PHASES.PURCHASE;
+  const posts = [];
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    posts.push(JSON.parse(init.body));
+    return { ok: true, json: async () => ({ ok: true, reason: 'sent' }) };
+  };
+  const unbind = bindDiscordTurnPing(remote, {
+    getGameId: () => gameId,
+    deferUntilPushConfirmed: true,
+    isApplyingRemote: () => false,
+    storage: { getItem() { return null; }, setItem() {} },
+  });
+  remote.nextTurn();
+  const sent = unbind.confirmPushedSeat(seatKeyOf(remote));
+  if (sent && typeof sent.then === 'function') await sent;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  unbind();
+  const payload = posts[0] || null;
+  let hook = null;
+  if (payload) {
+    const require = createRequire(import.meta.url);
+    const prevWebhook = process.env.DISCORD_TURN_WEBHOOK_URL;
+    process.env.DISCORD_TURN_WEBHOOK_URL = 'https://example.test/discord-hook';
+    const handler = require(join(root, 'api/discord-turn-ping.js'));
+    const hooks = [];
+    globalThis.fetch = async (_url, init) => {
+      hooks.push(JSON.parse(init.body));
+      return { ok: true };
+    };
+    const res = { statusCode: 0, body: '', setHeader() {}, end(b) { this.body = b == null ? '' : String(b); } };
+    await handler({ method: 'POST', body: payload }, res);
+    hook = hooks[0] || null;
+    if (prevWebhook == null) delete process.env.DISCORD_TURN_WEBHOOK_URL;
+    else process.env.DISCORD_TURN_WEBHOOK_URL = prevWebhook;
+  }
+  globalThis.fetch = prevFetch;
+  return { payload, hook, next: remote.currentPlayer };
+}
+
+function lobbySeat(id, displayName, factionId, remembered) {
+  const seat = buildHumanLobbySeat({
+    user: { id, displayName },
+    remembered: remembered || null,
+  });
+  seat.factionId = factionId;
+  return seat;
+}
+
+{
+  const known = await lobbyPing([
+    lobbySeat('host-1', 'Bastion', 'Germans', { discordUserId: '261711980526567428', discordName: '' }),
+    lobbySeat('guest-1', 'Rob', 'Russians', { discordUserId: '', discordName: 'robfox007' }),
+  ], { enderOderId: 'host-1', gameId: 'LOBBY1' });
+  check('lobby seat Discord name survives start and sync, and the next-player ping mentions that seat',
+    known.payload?.seatId === known.next?.id
+    && known.payload?.discordUserId === '600101834727620620'
+    && known.payload?.discordName === 'robfox007'
+    && String(known.hook?.content || '').includes('LOBBY1')
+    && String(known.hook?.content || '').includes('<@600101834727620620>')
+    && !String(known.hook?.content || '').includes('<@261711980526567428>')
+    && known.hook?.allowed_mentions?.users?.[0] === '600101834727620620',
+    { payload: known.payload, content: known.hook?.content, allowed: known.hook?.allowed_mentions });
+
+  const typed = await lobbyPing([
+    lobbySeat('host-1', 'Bastion', 'Germans', { discordUserId: '261711980526567428', discordName: '' }),
+    Object.assign(lobbySeat('guest-2', 'Rob', 'Russians', null), { discordUserId: '600101834727620620' }),
+  ], { enderOderId: 'host-1', gameId: 'LOBBY2' });
+  check('lobby seat Discord id survives start and sync, and the next-player ping mentions that seat',
+    typed.payload?.discordUserId === '600101834727620620'
+    && String(typed.hook?.content || '').includes('<@600101834727620620>')
+    && typed.hook?.allowed_mentions?.users?.[0] === '600101834727620620',
+    { payload: typed.payload, content: typed.hook?.content });
+
+  const unknown = await lobbyPing([
+    lobbySeat('host-1', 'Bastion', 'Germans', null),
+    lobbySeat('guest-4', 'Rob', 'Russians', null),
+  ], { enderOderId: 'host-1', gameId: 'LOBBY4' });
+  check('lobby seat with no known Discord id still pings with the game code and no mention',
+    unknown.payload?.discordUserId === ''
+    && String(unknown.hook?.content || '').includes('LOBBY4')
+    && !String(unknown.hook?.content || '').includes('<@')
+    && Array.isArray(unknown.hook?.allowed_mentions?.parse)
+    && unknown.hook.allowed_mentions.parse.length === 0
+    && !unknown.hook?.allowed_mentions?.users,
+    { payload: unknown.payload, content: unknown.hook?.content, allowed: unknown.hook?.allowed_mentions });
 }
 
 console.log('=== C. Classic - Beta sea split ===');
