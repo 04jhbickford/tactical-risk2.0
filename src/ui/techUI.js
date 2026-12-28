@@ -470,7 +470,8 @@ export class TechUI {
     if (!shouldShowTechResearch(this.gameState?.phase, this.gameState?.turnPhase)) {
       return;
     }
-    if (this.gameState?.gameOptions?.techAcquisition === 'buy') return;
+    if (this.gameState?.gameOptions?.techAcquisition === 'buy'
+      || this.gameState?.gameOptions?.techAcquisition === 'none') return;
 
     const player = this.gameState.currentPlayer;
     if (!player) return;
@@ -536,7 +537,8 @@ export class TechUI {
 
   async performInlineRollAll() {
     if (!shouldShowTechResearch(this.gameState?.phase, this.gameState?.turnPhase)) return;
-    if (this.gameState?.gameOptions?.techAcquisition === 'buy') return;
+    if (this.gameState?.gameOptions?.techAcquisition === 'buy'
+      || this.gameState?.gameOptions?.techAcquisition === 'none') return;
     const player = this.gameState.currentPlayer;
     if (!player || !this.gameState.mustRollTechDice?.(player.id)) return;
     const total = this._unrolledTechDiceCount(player);

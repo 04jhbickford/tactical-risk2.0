@@ -174,6 +174,7 @@ function rowsHtml(options, { editable, teamsToggleId, teamsToggleClass, draftMod
           ['dice', 'Dice tokens'],
           ['keep', 'Keep tokens until success'],
           ['buy', techAcquisitionLabel('buy')],
+          ['none', techAcquisitionLabel('none')],
         ], o.techAcquisition, { editable, label: 'How tech is acquired', title: techTitle }), techAcquisitionLabel(o.techAcquisition))}
       </div>
       <div class="go-row" title="When on, each 6 is its own breakthrough">

@@ -2330,6 +2330,7 @@ export class PlayerPanel {
       }
     } else if (phase === GAME_PHASES.PLAYING && shouldShowTechResearch(phase, turnPhase)
       && this._techAcquisition() !== 'buy'
+      && this._techAcquisition() !== 'none'
       && shouldOfferBottomTechRoll(isMobileShell())
       && battleSphereEnabled(this.gameState?.gameOptions)
       && this.gameState.mustRollTechDice?.(player.id)) {
@@ -2341,6 +2342,7 @@ export class PlayerPanel {
       };
     } else if (phase === GAME_PHASES.PLAYING && shouldShowTechResearch(phase, turnPhase)
       && this._techAcquisition() !== 'buy'
+      && this._techAcquisition() !== 'none'
       && shouldOfferBottomTechRoll(isMobileShell())
       && !battleSphereEnabled(this.gameState?.gameOptions)
       && !this._techRolledThisTurn(player)
@@ -3605,7 +3607,7 @@ export class PlayerPanel {
 
   _techAcquisition() {
     const mode = this.gameState?.gameOptions?.techAcquisition;
-    return mode === 'keep' || mode === 'buy' ? mode : 'dice';
+    return mode === 'keep' || mode === 'buy' || mode === 'none' ? mode : 'dice';
   }
 
   _carriedTechTokens(player) {
@@ -3942,6 +3944,8 @@ export class PlayerPanel {
         : '(5 per die, roll 6 = breakthrough, unused dice are kept)';
     } else if (mode === 'buy') {
       note = `(Buy a technology for ${DIRECT_TECH_IPC_COST} IPCs during Purchase. No dice.)`;
+    } else if (mode === 'none') {
+      note = 'Technology is not available this game.';
     }
     const esc = (value) => String(value ?? '')
       .replace(/&/g, '&amp;')
@@ -3985,6 +3989,8 @@ export class PlayerPanel {
 
     if (mode === 'buy') {
       html += `<p class="pp-tech-item-desc">Technologies are bought during Purchase for ${DIRECT_TECH_IPC_COST} IPCs each.</p>`;
+    } else if (mode === 'none') {
+      html += `<p class="pp-tech-item-desc">Technology is not available this game.</p>`;
     } else if (sphere) {
       html += this._techPurchaseHtml(player, esc);
       // Phone confirm bar already owns Roll All Dice. A second copy in the
@@ -4869,6 +4875,7 @@ export class PlayerPanel {
   // Get movable units at a territory for current player
   _getMovableUnits(territory, player) {
     if (!territory || !player) return [];
+    this.gameState.ensureSplitCargoHulls?.();
     this.gameState.ensureUniqueShipIds?.();
     const units = this.gameState.getUnitsAt(territory.name);
     const movable = {};
@@ -4881,6 +4888,7 @@ export class PlayerPanel {
       const def = this.unitDefs?.[u.type];
       if (!def || def.movement <= 0 || def.isBuilding) continue;
       if (u.type === 'aaGun' && this.gameState?.turnPhase === TURN_PHASES.COMBAT_MOVE) continue;
+      if (u.type === 'aaGun' && u.capturedThisTurn) continue;
 
       // Aircraft on carriers can move independently - check them even if carrier has moved
       // This allows aircraft to fly off during non-combat even if carrier moved during combat
@@ -4952,7 +4960,7 @@ export class PlayerPanel {
         individualShips.push({
           type: u.type,
           id: u.id,
-          quantity: 1,
+          quantity: Math.max(1, Number(u.quantity) || 1),
           cargo: cargo,
           aircraft: aircraft,
           displayName: `${u.type}${cargoDesc}`,
@@ -6166,6 +6174,7 @@ export class PlayerPanel {
           const player = this.gameState?.currentPlayer;
           if (!groupId || btn.disabled || !player) return;
           if (this.onAction && this._techAcquisition() !== 'buy'
+            && this._techAcquisition() !== 'none'
             && this._techDiceAvailable(player, groupId) > 0
             && !this._techGroupRolled(player, groupId)) {
             this.onAction('roll-tech', { diceCount: 0, carried: this._techDiceAvailable(player, groupId), groupId });
@@ -6186,6 +6195,7 @@ export class PlayerPanel {
           const carried = this._carriedTechTokens(this.gameState?.currentPlayer);
           if (this._techRolledThisTurn(this.gameState?.currentPlayer)) return;
           if (this.onAction && this._techAcquisition() !== 'buy'
+            && this._techAcquisition() !== 'none'
             && (this.techDiceCount > 0 || carried > 0)) {
             this.onAction('roll-tech', {
               diceCount: this.techDiceCount,

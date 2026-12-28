@@ -163,10 +163,12 @@ gs.phase = 'unit_placement';
 seat(players[4], 4);
 const bastion = posts[0] || '';
 const bastionLines = bastion.split('\n');
-check('Bastion is mentioned', bastionLines[0] === '<@261711980526567428>');
+check('Bastion ping starts with the game code', bastionLines[0] === 'TXVKJB');
+check('Bastion is mentioned', bastionLines[1] === '<@261711980526567428>');
 check('Bastion header is his name and Russia',
-  bastionLines[1] === 'Bastion - Russia Initial Deployment Phase');
+  bastionLines[2] === 'Bastion - Russia Initial Deployment Phase');
 check('Bastion losses accumulate across UK and USA turns', bastion === [
+  'TXVKJB',
   '<@261711980526567428>',
   'Bastion - Russia Initial Deployment Phase',
   '-1x Infantry lost Caucasus',
@@ -182,10 +184,12 @@ gs.phase = 'playing';
 seat(players[0], 0, 2);
 const rob = posts[1] || '';
 const robLines = rob.split('\n');
-check('Rob is mentioned', robLines[0] === '<@600101834727620620>');
+check('Rob ping starts with the game code', robLines[0] === 'TXVKJB');
+check('Rob is mentioned', robLines[1] === '<@600101834727620620>');
 check('Rob header names Germany, not the AI who just moved',
-  robLines[1] === 'Robfox007 - Germany Develop Tech Phase');
+  robLines[2] === 'Robfox007 - Germany Develop Tech Phase');
 check('Rob losses are only the units and territories Germany lost', rob === [
+  'TXVKJB',
   '<@600101834727620620>',
   'Robfox007 - Germany Develop Tech Phase',
   '-2x Infantry lost France',
@@ -210,7 +214,8 @@ const quiet = posts[posts.length - 1] || '';
 check('quiet turn still uses both empty lines',
   quiet.includes('-No units lost') && quiet.includes('-No territories lost'));
 check('quiet header is still Rob - Germany',
-  quiet.split('\n')[1] === 'Robfox007 - Germany Develop Tech Phase');
+  quiet.split('\n')[0] === 'TXVKJB'
+  && quiet.split('\n')[2] === 'Robfox007 - Germany Develop Tech Phase');
 check('client replay never called fetch', fetchCalls.length === 0);
 
 check('direct quiet summary',
@@ -302,8 +307,9 @@ check('api header is the recipient even when actorName is the AI',
   apiBody.ok === true
   && postedUrl === 'https://example.test/discord-hook'
   && !postedUrl.includes('discord.com')
-  && apiContent.split('\n')[0] === '<@600101834727620620>'
-  && apiContent.split('\n')[1] === 'Robfox007 - Germany Develop Tech Phase'
+  && apiContent.split('\n')[0] === 'TXVKJB'
+  && apiContent.split('\n')[1] === '<@600101834727620620>'
+  && apiContent.split('\n')[2] === 'Robfox007 - Germany Develop Tech Phase'
   && apiContent.includes('-2x Infantry lost France - British Easy AI')
   && apiContent.includes('-Poland Lost - Japanese Easy AI')
   && apiContent.endsWith('https://tactical-risk20.vercel.app/?code=TXVKJB')

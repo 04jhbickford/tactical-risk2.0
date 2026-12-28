@@ -2,6 +2,22 @@
 
 ---
 
+## 12.27.26 — One transport can leave a sea zone, captured AA guns wait, No Technology, turn-ping code and naval losses
+
+Stamp `V2.81.57-unified.114`. Schema stays 13. `techAcquisition: 'none'` is an existing game-option field; old saves keep their current tech mode.
+
+A sea zone with two or more transports shows each hull. The player can move exactly one, loaded or empty, and the hull that stays keeps only its own cargo. Combat Move, Non-Combat Move, save, and resume follow the same split.
+
+When a territory with an AA gun is captured, capital or not, the gun becomes the capturing player's unit and cannot move in that same turn's Non-Combat Move. It can move on that player's later turns. Recapture flips ownership again. Liberation of an ally's territory still follows the existing capture path.
+
+How tech is acquired now includes No Technology. That game skips Develop Tech for every player. The side-pane log keeps a Develop Technology entry for each player each round that reads `Technology is not available this game.` Dice cannot be bought, banked, or rolled.
+
+Every Discord turn ping starts with the game's join code. The recipient loss list includes that seat's lost naval units and the sea zone they were lost in. A quiet stretch still sends `-No units lost`.
+
+Reports 1586872541190823987 (dne44), 1586893865804111887, 1586821847238840381, 1586850639697416406, 1586859303619530834 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-114-transports-aa-tech-pings.mjs`.
+
 ## 12.27.26 — Transport undo is one step, Develop Tech says Roll Banked
 
 Stamp `V2.81.57-unified.113`. Schema stays 13.

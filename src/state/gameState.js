@@ -880,6 +880,51 @@ export class GameState {
     return `${type}_${this._shipIdCounter}`;
   }
 
+  // A cargo hull is one ship. Quantity above 1, or an id stamped onto a
+  // grouped stack, made the sea-zone panel show one transport while a
+  // move took every hull in that stack.
+  ensureSplitCargoHulls() {
+    this._syncShipIdCounter();
+    for (const name of Object.keys(this.units || {})) {
+      const stacks = this.units[name];
+      if (!Array.isArray(stacks)) continue;
+      const next = [];
+      for (const unit of stacks) {
+        if (!unit) continue;
+        const cargoHull = unit.type === 'transport'
+          || (unit.type === 'cruiser' && isCargoHull(unit, this));
+        const qty = Math.max(0, Number(unit.quantity) || 0);
+        if (!cargoHull || qty <= 1) {
+          next.push(unit);
+          continue;
+        }
+        const cargoPool = Array.isArray(unit.cargo) ? unit.cargo.slice() : [];
+        const airPool = Array.isArray(unit.aircraft) ? unit.aircraft.slice() : [];
+        const cargoRoom = cargoLimitsForHull(this, unit).maxUnits;
+        const airRoom = unit.type === 'carrier'
+          ? carrierCapacity(this._unitDefs || this.unitDefs || {}, this, unit.owner)
+          : 0;
+        for (let i = 0; i < qty; i += 1) {
+          const last = i === qty - 1;
+          const hull = {
+            type: unit.type,
+            quantity: 1,
+            owner: unit.owner,
+            id: i === 0 && unit.id ? unit.id : this._generateShipId(unit.type || 'ship'),
+            cargo: cargoPool.splice(0, last ? cargoPool.length : cargoRoom),
+            aircraft: airPool.splice(0, last ? airPool.length : airRoom),
+          };
+          if (unit.moved) hull.moved = true;
+          if (unit.movementUsed) hull.movementUsed = unit.movementUsed;
+          if (unit.ledgerId && i === 0) hull.ledgerId = unit.ledgerId;
+          next.push(hull);
+        }
+      }
+      this.units[name] = next;
+    }
+    this.ensureUniqueShipIds();
+  }
+
   // Two hulls that share an id are one selection key and one move target.
   // Keep the first. Give every later copy its own id.
   ensureUniqueShipIds() {
@@ -3832,6 +3877,7 @@ export class GameState {
     this._initFriendlyTerritoriesAtTurnStart();
     this._seedOpeningIncomeGuard();
     this._grantStartingTechs();
+    this.skipDevelopTechIfOff();
     notePhaseSnapshot(this);
   }
 
@@ -3973,6 +4019,7 @@ export class GameState {
     this._sweepDeadEspionage();
     this._resolvePendingEspionageFor(this.currentPlayer);
     this.notePhaseLogTurnStart();
+    this.skipDevelopTechIfOff();
     this._notify();
     this.autoSave(); // Auto-save after each turn
     emitGameEvent('phase', {
@@ -4113,7 +4160,7 @@ export class GameState {
   }
 
   mustRollTechDice(playerId = this.currentPlayer?.id) {
-    if (!playerId || this.gameOptions?.techAcquisition === 'buy') return false;
+    if (!playerId || this.gameOptions?.techAcquisition === 'buy' || this.gameOptions?.techAcquisition === 'none') return false;
     this._ensurePlayerTechs(playerId);
     if (battleSphereEnabled(this.gameOptions)) {
       if (this._legacyTechTokens(playerId) > 0 && !this.hasRolledTechThisTurn(playerId)) return true;
@@ -4174,6 +4221,7 @@ export class GameState {
       return;
     }
     if (this.turnPhase === TURN_PHASES.DEVELOP_TECH) {
+      if (this.skipDevelopTechIfOff()) return;
       this._grantStartingTechs();
       this._autoPickPendingTech();
       if (this.mustPickTech()) {
@@ -4384,6 +4432,7 @@ export class GameState {
 
     const player = this.currentPlayer;
     if (!player) return { success: false, error: 'No current player' };
+    this.ensureSplitCargoHulls();
 
     const fromT = this.territoryByName[fromTerritory];
     const toT = this.territoryByName[toTerritory];
@@ -4465,6 +4514,22 @@ export class GameState {
     // it does not let an AA gun attack.
     if (isCombatMove && landUnits.some((unit) => unit.type === 'aaGun')) {
       return { success: false, error: 'AA guns move in non-combat only' };
+    }
+    if (isNonCombatMove && landUnits.some((unit) => unit.type === 'aaGun')) {
+      const aaGuns = (this.units[fromTerritory] || []).filter((unit) => (
+        unit?.type === 'aaGun'
+        && unit.owner === player.id
+        && (Number(unit.quantity) || 0) > 0
+      ));
+      const movableAa = aaGuns
+        .filter((unit) => !unit.capturedThisTurn)
+        .reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0);
+      const requestedAa = landUnits
+        .filter((unit) => unit.type === 'aaGun')
+        .reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0);
+      if (requestedAa > movableAa) {
+        return { success: false, error: 'A captured AA gun cannot move until the next turn' };
+      }
     }
 
     // For sea units, check if destination is reachable within movement range.
@@ -4846,6 +4911,7 @@ export class GameState {
           return true;
         }
         if (u.moved) return false;
+        if (u.type === 'aaGun' && u.capturedThisTurn) return false;
         // For sea units with multi-hop, check movementUsed
         if (unitDef.isSea && (unitDef.movement || 1) > 1) {
           const maxMove = (unitDef.movement || 1) + statTechMoveBonus(this, player.id, moveUnit.type, unitDef);
@@ -4884,6 +4950,16 @@ export class GameState {
         hasRemainingMovement(u) &&
         !u.id // Only grouped units
       );
+      // Split cargo hulls are selected by type as well as by ship id.
+      // A quantity move takes that many hulls and only their own cargo.
+      if (unitDef.isSea && (moveUnit.type === 'transport' || moveUnit.type === 'carrier'
+        || (moveUnit.type === 'cruiser' && isCargoHull({ type: 'cruiser', owner: player.id }, this)))) {
+        sourceStacks = fromUnits.filter((u) => (
+          u.type === moveUnit.type
+          && u.owner === player.id
+          && hasRemainingMovement(u)
+        ));
+      }
       // Plot Course moves the stack that already spent this many steps,
       // not a fresh stack sharing the territory.
       if (options.plotCourseStep) {
@@ -5223,10 +5299,13 @@ export class GameState {
             const newMovementUsed = stopForBattle ? maxMovement : srcMovement + 1;
             const isFullyMoved = stopForBattle || newMovementUsed >= maxMovement;
 
-            // Find matching stack at destination with same movement state
+            // Find matching stack at destination with same movement state.
+            // An individualized hull keeps its own id and cargo; do not pour
+            // another transport onto it.
             const destUnit = toUnits.find(u =>
               u.type === moveUnit.type &&
               u.owner === player.id &&
+              !u.id &&
               (u.movementUsed || 0) === newMovementUsed
             );
 
@@ -6912,11 +6991,22 @@ export class GameState {
     ));
     // All enemy units in territory (for rolling dice - AA guns still roll at aircraft)
     let allDefenders = units.filter(u => u.owner !== player.id && !this.areAllies(player.id, u.owner) && (Number(u.quantity) || 0) > 0);
+    const navalDefenderId = isNavalBattle ? this._mainEnemyOwner(allDefenders, player.id) : null;
+    const navalBefore = isNavalBattle ? this._combatUnitCounts(units) : null;
     if (isNavalBattle) {
+      this._openCombatLossLedger(territory, player.id, navalDefenderId);
+      this._pendingCarriedLosses = [];
       this._scrapUndefendedTransports(attackers, allDefenders, unitDefs);
       attackers = attackers.filter((u) => (Number(u.quantity) || 0) > 0);
       allDefenders = allDefenders.filter((u) => (Number(u.quantity) || 0) > 0);
+      this.units[territory] = units.filter((u) => (Number(u.quantity) || 0) > 0 || u.type === 'factory');
+      this._noteCombatRoundLosses(territory, navalBefore, { asVolley: false });
+      this._addCarriedLossesToLedger(territory);
     }
+    const flushNavalOpeningLosses = (winner) => {
+      if (!isNavalBattle) return;
+      this._flushCombatLossLedger(territory, winner);
+    };
     // Combat defenders - units that can actually stop an attack (exclude factories and 0/0 units)
     const combatDefenders = allDefenders.filter(u => {
       // Factories are captured, not combat units
@@ -6935,6 +7025,7 @@ export class GameState {
       // Leaving them loose over water deletes them at the end of non-combat.
       this._restowCarrierAir(units, unitDefs);
       this.units[territory] = units.filter((u) => (Number(u.quantity) || 0) > 0 || u.type === 'factory');
+      flushNavalOpeningLosses('submerged');
       this.combatQueue = this.combatQueue.filter((name) => name !== territory);
       this._endBattle(territory);
       this._notify();
@@ -6993,7 +7084,8 @@ export class GameState {
         }
       }
       this.units[territory] = units.filter((u) => (Number(u.quantity) || 0) > 0 || u.type === 'factory');
-      this._pendingCarriedLosses = [];
+      if (isNavalBattle) flushNavalOpeningLosses(attackers.length > 0 ? 'attacker' : 'defender');
+      else this._pendingCarriedLosses = [];
       // Shared land-hold capture (9.20.26.02). Air-only / attacker wipe
       // leave the original owner — same gate as combatUI + Experimental.
       const capture = attackers.length > 0
@@ -7026,13 +7118,13 @@ export class GameState {
     // a loss until its quantity drops. Ledger is in-memory only (not saved).
     const beforeCounts = this._combatUnitCounts(units);
     const landOwner = this.getOwner(territory);
-    this._openCombatLossLedger(
-      territory,
-      player.id,
-      isNavalBattle
-        ? this._mainEnemyOwner(allDefenders, player.id)
-        : (landOwner || this._mainEnemyOwner(allDefenders, player.id)),
-    );
+    if (!isNavalBattle) {
+      this._openCombatLossLedger(
+        territory,
+        player.id,
+        landOwner || this._mainEnemyOwner(allDefenders, player.id),
+      );
+    }
     this._pendingCarriedLosses = [];
 
     // Shore bombardment and AA are first-round only. A stale round count from
@@ -8099,7 +8191,7 @@ export class GameState {
 
   _clearMovedFlags() {
     this._scrubDeadUnits();
-    this.ensureUniqueShipIds();
+    this.ensureSplitCargoHulls();
     // Clear moved flags and consolidate duplicate stacks
     for (const territory of Object.keys(this.units)) {
       const units = this.units[territory];
@@ -8108,6 +8200,7 @@ export class GameState {
       for (const unit of units) {
         delete unit.moved;
         delete unit.movementUsed;
+        delete unit.capturedThisTurn;
         // Fighters that landed on a carrier keep their own moved flag.
         // Clearing only the carrier left prior-turn air unable to attack.
         if (Array.isArray(unit.aircraft)) {
@@ -8796,7 +8889,7 @@ export class GameState {
   // Battle Sphere dice lock to options.groupId. A category already rolled
   // this turn cannot buy more; other categories still can.
   purchaseTechDice(playerId, count, options = {}) {
-    if (this.gameOptions?.techAcquisition === 'buy') return false;
+    if (this.gameOptions?.techAcquisition === 'buy' || this.gameOptions?.techAcquisition === 'none') return false;
     const pState = this.playerState[playerId];
     if (!pState) return false;
     const n = Math.max(0, Math.floor(Number(count) || 0));
@@ -8840,7 +8933,7 @@ export class GameState {
   }
 
   refundTechDice(playerId, count, options = {}) {
-    if (this.gameOptions?.techAcquisition === 'buy') return false;
+    if (this.gameOptions?.techAcquisition === 'buy' || this.gameOptions?.techAcquisition === 'none') return false;
     const pState = this.playerState[playerId];
     if (!pState) return false;
     const sphere = battleSphereEnabled(this.gameOptions);
@@ -8865,6 +8958,9 @@ export class GameState {
   // Roll tech dice - returns { success: bool, rolls: [], tech?: string }
   // options.groupId is the Battle Sphere group for this roll only.
   rollTechDice(playerId, options = {}) {
+    if (this.gameOptions?.techAcquisition === 'none') {
+      return { success: false, rolls: [], picks: 0, error: 'no-technology' };
+    }
     const techState = this._ensurePlayerTechs(playerId);
     const sphere = battleSphereEnabled(this.gameOptions);
     const groupId = sphere ? (options?.groupId || null) : null;
@@ -9085,6 +9181,7 @@ export class GameState {
   // another client does not roll again.
   _grantStartingTechs() {
     if (this.startingTechRolled) return [];
+    if (this.gameOptions?.techAcquisition === 'none') return [];
     if (this.gameOptions?.startWithRandomTech !== true) return [];
     const pool = researchableTechIds(Object.keys(TECHNOLOGIES), this.gameOptions);
     if (!pool.length) return [];
@@ -9724,9 +9821,13 @@ export class GameState {
       return { success: false, error: 'Transport has no cargo' };
     }
 
-    // Ensure transport has a unique ID for undo tracking
-    if (!transport.id) {
-      transport.id = this._generateShipId(transport.type || 'transport');
+    // A grouped stack must split before it gets an id, or the panel shows
+    // one hull and a later move takes every transport in the stack.
+    this.ensureSplitCargoHulls();
+    const liveHulls = orderedCargoHulls(this.units[seaZone] || [], player.id, this);
+    const liveTransport = liveHulls[transportIndex] || transport;
+    if (!liveTransport.id) {
+      liveTransport.id = this._generateShipId(liveTransport.type || 'transport');
     }
 
     // Check adjacency
@@ -9745,7 +9846,7 @@ export class GameState {
     const coastalUnits = this.units[coastalTerritory] || [];
     const unloadedUnits = []; // Track for move history
 
-    for (const cargo of transport.cargo) {
+    for (const cargo of liveTransport.cargo) {
       const existing = coastalUnits.find(u => u.type === cargo.type && u.owner === cargo.owner && u.moved);
       if (existing) {
         existing.quantity++;
@@ -9799,16 +9900,16 @@ export class GameState {
         units: unloadedUnits,
         player: player.id,
         isAmphibious: true,
-        transportId: transport.id,
+        transportId: liveTransport.id,
         captured: !!capture?.captured,
         previousOwner: capture?.previousOwner || null,
-        priorCargo: (transport.cargo || []).map((item) => clonePlain(item)),
+        priorCargo: (liveTransport.cargo || []).map((item) => clonePlain(item)),
         ...(Number.isInteger(capture?.eventIdx) ? { captureEventIdx: capture.eventIdx } : {}),
       });
     }
 
     // Clear transport cargo
-    transport.cargo = [];
+    liveTransport.cargo = [];
 
     this._notify();
     return { success: true };
@@ -9825,7 +9926,9 @@ export class GameState {
       return { success: false, error: 'Invalid transport' };
     }
 
-    const transport = transports[transportIndex];
+    this.ensureSplitCargoHulls();
+    const liveHulls = orderedCargoHulls(this.units[seaZone] || [], player.id, this);
+    const transport = liveHulls[transportIndex] || transports[transportIndex];
     if (!transport.cargo || transport.cargo.length === 0) {
       return { success: false, error: 'Transport has no cargo' };
     }
@@ -10831,7 +10934,7 @@ export class GameState {
     this.units = data.units;
     this._scrubDeadUnits();
     this._seaOnLandRepairs = repairSeaUnitsOnLand(this, this._unitDefs || this.unitDefs || {});
-    this.ensureUniqueShipIds();
+    this.ensureSplitCargoHulls();
     this.playerState = data.playerState;
     this.pendingPurchases = data.pendingPurchases || [];
     this.combatQueue = data.combatQueue || [];
@@ -11098,6 +11201,7 @@ export class GameState {
     if (this.phase === GAME_PHASES.PLAYING && this.turnPhase === TURN_PHASES.COMBAT) {
       healConductCombatState(this, { unitDefs: this._unitDefs || this.unitDefs || {} });
     }
+    this.skipDevelopTechIfOff();
 
     this._notify();
   }
@@ -11108,6 +11212,47 @@ export class GameState {
     if (this.phase !== GAME_PHASES.PLAYING) {
       this.turnPhase = SETUP_TURN_PHASE;
     }
+  }
+
+  noteNoTechnologyLog() {
+    const player = this.currentPlayer;
+    if (!player || this.gameOptions?.techAcquisition !== 'none') return;
+    const round = Math.max(1, Number(this.round) || 1);
+    const message = 'Technology is not available this game.';
+    if (!this.turnEvents) this.turnEvents = [];
+    const already = this.turnEvents.some((ev) => (
+      ev?.type === 'tech'
+      && ev.message === message
+      && Number(ev.round) === round
+      && String(ev.playerId || '') === String(player.id || '')
+    ));
+    if (already) return;
+    this.turnEvents.push({
+      type: 'tech',
+      playerId: player.id,
+      round,
+      turnOwnerId: player.id,
+      timestamp: Date.now(),
+      message,
+    });
+    this.appendPhaseLog({
+      type: 'tech',
+      round,
+      player,
+      data: { message, phase: 'Develop Tech' },
+    });
+  }
+
+  skipDevelopTechIfOff() {
+    if (this.phase !== GAME_PHASES.PLAYING) return false;
+    if (this.gameOptions?.techAcquisition !== 'none') return false;
+    this.noteNoTechnologyLog();
+    if (this.turnPhase !== TURN_PHASES.DEVELOP_TECH) return true;
+    this.turnPhase = TURN_PHASES.PURCHASE;
+    grantPurchaseGarrison(this, this.currentPlayer?.id);
+    this.notePurchasePhaseLog();
+    this.notePhaseLogPhaseChange();
+    return true;
   }
 
   saveToFile() {

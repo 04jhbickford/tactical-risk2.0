@@ -69,9 +69,11 @@ const sample = buildDiscordTurnContent({
     uxMode: 'classic',
     gameCode: 'ABC123',
   }),
+  gameCode: 'ABC123',
 });
 check('sample mention + deep link',
   sample === [
+    'ABC123',
     '<@123456789012345678>',
     'Russia Combat Move Phase',
     '-No units lost',
@@ -86,8 +88,10 @@ const fallback = buildDiscordTurnContent({
   faction: 'British',
   phase: 'Purchase',
   deepLink: 'https://tactical-risk20.vercel.app/?code=ZZZZZZ',
+  gameCode: 'ZZZZZZ',
 });
 check('untagged fallback', fallback === [
+  'ZZZZZZ',
   'UK Purchase Phase',
   '-No units lost',
   '-No territories lost',
@@ -279,9 +283,11 @@ const enriched = buildDiscordTurnContent({
   phase: 'Develop Tech',
   summary: seaLosses,
   deepLink: 'https://tactical-risk20.vercel.app/?code=HENV42',
+  gameCode: 'HENV42',
 });
 check('mention + recipient header + loss lines + resume link',
   enriched === [
+    'HENV42',
     '<@261711980526567428>',
     'Bastion - UK Develop Tech Phase',
     '-1x Destroyer lost Baltic Sea - Russian Easy AI',
@@ -297,7 +303,7 @@ const huge = buildDiscordTurnContent({
   deepLink: 'https://tactical-risk20.vercel.app/?code=HENV42',
 });
 check('content stays under 1800 and keeps the resume link',
-  huge.length <= DISCORD_TURN_CONTENT_MAX && huge.includes('code=HENV42') && huge.startsWith('<@261711980526567428>'));
+  huge.length <= DISCORD_TURN_CONTENT_MAX && huge.includes('code=HENV42') && huge.includes('<@261711980526567428>'));
 check('setup turnPhase labels Initial Deployment',
   phaseLabelOf({ phase: 'unit_placement', turnPhase: 'setup' }) === 'Initial Deployment');
 check('playing uses getTurnPhaseName',
@@ -351,7 +357,7 @@ const fb = await maybePostDiscordTurnPing({
   storage: store,
   post: async (url, content) => { posts.push({ url, content }); return { ok: true }; },
 });
-check('unlinked fallback once', fb.ok === true && posts[1].content.startsWith('UK Purchase Phase'));
+check('unlinked fallback once', fb.ok === true && posts[1].content.startsWith('ABC123\nUK Purchase Phase'));
 
 const probePosts = [];
 const probePing = await maybePostDiscordTurnPing({
@@ -478,6 +484,7 @@ summaryListeners[0]();
 check('bind mentions next player and summarizes what that seat lost',
   summaryPosts.length === 1
   && summaryPosts[0] === [
+    'HENV42',
     '<@261711980526567428>',
     'Bastion - Germany Combat Move Phase',
     '-No units lost',
@@ -615,6 +622,7 @@ check('configured posts {content} and reports sent',
   sent.statusCode === 200 && sentBody.ok === true && sentBody.reason === 'sent' && postedContent);
 check('configured body is mention, header, empty lines, link',
   postedBody.includes([
+    'G9',
     '<@123456789012345678>',
     'Russia Combat Move Phase',
     '-No units lost',
@@ -646,6 +654,7 @@ check('api aliases the next player and includes summary + link',
   aliased.statusCode === 200
   && aliasedBody.ok === true
   && postedBody.includes([
+    'HENV42',
     '<@261711980526567428>',
     'Bastion - UK Develop Tech Phase',
     '-8x Infantry, 5x Tanks lost South Africa - Bastion UK',

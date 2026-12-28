@@ -879,6 +879,7 @@ async function init() {
         if (gameState.phase === GAME_PHASES.PLAYING &&
             gameState.turnPhase === TURN_PHASES.DEVELOP_TECH &&
             gameState.gameOptions?.techAcquisition !== 'buy' &&
+            gameState.gameOptions?.techAcquisition !== 'none' &&
             ((data.diceCount > 0) || ((
               battleSphereEnabled(gameState.gameOptions)
                 ? (gameState.techDiceForRoll?.(gameState.currentPlayer?.id, data.groupId || null)
@@ -897,6 +898,7 @@ async function init() {
         if (gameState.phase === GAME_PHASES.PLAYING &&
             gameState.turnPhase === TURN_PHASES.DEVELOP_TECH &&
             gameState.gameOptions?.techAcquisition !== 'buy' &&
+            gameState.gameOptions?.techAcquisition !== 'none' &&
             gameState.mustRollTechDice?.(gameState.currentPlayer?.id)) {
           techUI.performInlineRollAll();
           camera.dirty = true;

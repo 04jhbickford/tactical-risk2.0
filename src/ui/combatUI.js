@@ -762,6 +762,7 @@ export class CombatUI {
     if (territory && this.gameState) {
       this.gameState.combatQueue = (this.gameState.combatQueue || []).filter((name) => name !== territory);
       this._syncCombatStateToGame();
+      this._logNavalLossesIfNeeded('submerged');
     }
     return true;
   }
@@ -2408,6 +2409,50 @@ export class CombatUI {
     return this.gameState?.getPlayer?.(owner) ? owner : null;
   }
 
+  _logNavalLossesIfNeeded(winner) {
+    if (!this.combatState || this.combatState._lossesLogged || !this.gameState?.logCombat) return;
+    const countOf = (raw) => Object.values(raw || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
+    const attackerLosses = this.combatState.totalAttackerLosses || {};
+    const defenderLosses = this.combatState.totalDefenderLosses || {};
+    const extra = this.combatState.extraDefenderLosses || {};
+    const extraCount = Object.values(extra).reduce((sum, row) => sum + countOf(row), 0);
+    if (countOf(attackerLosses) + countOf(defenderLosses) + extraCount <= 0) return;
+    const player = this.gameState.currentPlayer;
+    if (!player) return;
+    const previousOwner = this.gameState.getOwner?.(this.currentTerritory);
+    const defenderId = this._seatedOwner(previousOwner) || this.combatState.defenderSeatId || previousOwner || null;
+    const defenderPlayer = this.gameState.getPlayer?.(defenderId);
+    this.gameState.logCombat({
+      territory: this.currentTerritory,
+      attacker: player.name,
+      defender: defenderPlayer?.name || this.gameState.getPlayer?.(defenderId)?.name || 'Unknown',
+      attackerId: player.id,
+      defenderId,
+      winner: winner || this.combatState.winner,
+      attackerLosses,
+      defenderLosses,
+    });
+    for (const [owner, losses] of Object.entries(extra)) {
+      if (!owner || owner === player.id || owner === defenderId) continue;
+      const copy = {};
+      for (const [type, n] of Object.entries(losses || {})) {
+        if ((Number(n) || 0) > 0) copy[type] = Number(n);
+      }
+      if (!Object.keys(copy).length) continue;
+      this.gameState.logCombat({
+        territory: this.currentTerritory,
+        attacker: player.name,
+        defender: this.gameState.getPlayer?.(owner)?.name || owner,
+        attackerId: player.id,
+        defenderId: owner,
+        winner: winner || this.combatState.winner,
+        attackerLosses: {},
+        defenderLosses: copy,
+      });
+    }
+    this.combatState._lossesLogged = true;
+  }
+
   _unambiguousSubOwner(side) {
     const lists = [
       side === 'attacker' ? this.combatState?.attackers : this.combatState?.defenders,
@@ -2562,7 +2607,11 @@ export class CombatUI {
         this.unitDefs,
       ) && !this.gameState.territoryByName?.[this.currentTerritory]?.isWater;
       for (const aa of aaGuns) {
-        const clean = persistableUnit({ ...aa, owner: landCapture ? player.id : aa.owner });
+        const clean = persistableUnit({
+          ...aa,
+          owner: landCapture ? player.id : aa.owner,
+          capturedThisTurn: landCapture ? true : aa.capturedThisTurn,
+        });
         if (clean) units.push(clean);
       }
     }
@@ -2586,36 +2635,39 @@ export class CombatUI {
     // the side that actually had units in the battle.
     const defenderId = this._seatedOwner(previousOwner) || this.combatState.defenderSeatId || null;
     const extra = this.combatState.extraDefenderLosses || {};
-    this.gameState.logCombat({
-      territory: this.currentTerritory,
-      attacker: player.name,
-      defender: defenderPlayer?.name || this.gameState.getPlayer?.(defenderId)?.name || 'Unknown',
-      attackerId: player.id,
-      defenderId,
-      winner: this.combatState.winner,
-      attackerSurvivors: this._getTotalUnits(this.combatState.attackers),
-      defenderSurvivors: this._getTotalUnits(this.combatState.defenders),
-      attackerLosses: this.combatState.totalAttackerLosses || {},
-      defenderLosses: this.combatState.totalDefenderLosses || {},
-      casualtyOrder: this.combatState.casualtyOrder,
-    });
-    for (const [owner, losses] of Object.entries(extra)) {
-      if (!owner || owner === player.id || owner === defenderId) continue;
-      const copy = {};
-      for (const [type, n] of Object.entries(losses || {})) {
-        if ((Number(n) || 0) > 0) copy[type] = Number(n);
-      }
-      if (!Object.keys(copy).length) continue;
+    if (!this.combatState._lossesLogged) {
       this.gameState.logCombat({
         territory: this.currentTerritory,
         attacker: player.name,
-        defender: this.gameState.getPlayer?.(owner)?.name || owner,
+        defender: defenderPlayer?.name || this.gameState.getPlayer?.(defenderId)?.name || 'Unknown',
         attackerId: player.id,
-        defenderId: owner,
+        defenderId,
         winner: this.combatState.winner,
-        attackerLosses: {},
-        defenderLosses: copy,
+        attackerSurvivors: this._getTotalUnits(this.combatState.attackers),
+        defenderSurvivors: this._getTotalUnits(this.combatState.defenders),
+        attackerLosses: this.combatState.totalAttackerLosses || {},
+        defenderLosses: this.combatState.totalDefenderLosses || {},
+        casualtyOrder: this.combatState.casualtyOrder,
       });
+      for (const [owner, losses] of Object.entries(extra)) {
+        if (!owner || owner === player.id || owner === defenderId) continue;
+        const copy = {};
+        for (const [type, n] of Object.entries(losses || {})) {
+          if ((Number(n) || 0) > 0) copy[type] = Number(n);
+        }
+        if (!Object.keys(copy).length) continue;
+        this.gameState.logCombat({
+          territory: this.currentTerritory,
+          attacker: player.name,
+          defender: this.gameState.getPlayer?.(owner)?.name || owner,
+          attackerId: player.id,
+          defenderId: owner,
+          winner: this.combatState.winner,
+          attackerLosses: {},
+          defenderLosses: copy,
+        });
+      }
+      this.combatState._lossesLogged = true;
     }
 
     // Update territory ownership if attacker won AND has land units

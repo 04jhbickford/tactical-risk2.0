@@ -154,7 +154,7 @@ export const TERRITORY_SETUP_VALUES = Object.freeze(['random', 'draft']);
 // Pacific-only. Classic saves never carry it, and an unknown value still
 // falls back to random. normalizeGameOptions keeps an explicit pacific1940.
 export const PACIFIC_HISTORICAL_SETUP = 'pacific1940';
-export const TECH_ACQUISITION_VALUES = Object.freeze(['dice', 'keep', 'buy']);
+export const TECH_ACQUISITION_VALUES = Object.freeze(['dice', 'keep', 'buy', 'none']);
 // Buy directly: one technology, no dice, paid during Purchase.
 export const DIRECT_TECH_IPC_COST = 20;
 
@@ -596,6 +596,7 @@ export function describe(raw, legacy) {
   if (o.territorySetup === PACIFIC_HISTORICAL_SETUP) parts.push('Pacific 1940');
   if (o.techAcquisition === 'keep') parts.push('keep tech tokens');
   if (o.techAcquisition === 'buy') parts.push(`buy tech (${DIRECT_TECH_IPC_COST})`);
+  if (o.techAcquisition === 'none') parts.push('no technology');
   if (o.tacticalBombers) parts.push('tactical bombers');
   if (o.mechanizedInfantry) parts.push('mechanized infantry');
   if (o.extraPacificBridges) parts.push('extra Pacific bridges');
@@ -795,6 +796,7 @@ export function sliderReadout(name, value) {
 export function techAcquisitionLabel(mode) {
   if (mode === 'keep') return 'Keep tokens until success';
   if (mode === 'buy') return `Buy directly (${DIRECT_TECH_IPC_COST} IPCs)`;
+  if (mode === 'none') return 'No Technology';
   return 'Dice tokens';
 }
 
