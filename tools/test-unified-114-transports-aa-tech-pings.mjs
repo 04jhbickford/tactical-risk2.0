@@ -1,4 +1,4 @@
-// V2.81.57-unified.114 — one transport can leave a multi-transport sea zone,
+// V2.81.57-unified.115 — one transport can leave a multi-transport sea zone,
 // captured AA guns wait a turn, No Technology skips Develop Tech, and turn
 // pings start with the game code and list naval losses with the sea zone.
 // Run: node tools/test-unified-114-transports-aa-tech-pings.mjs
@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.114';
+const STAMP = 'V2.81.57-unified.115';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -99,7 +99,7 @@ function transportCount(gs, zone, owner = 'British') {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.114', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.115', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .114', [
     `name="tr-game-version" content="${STAMP}"`,

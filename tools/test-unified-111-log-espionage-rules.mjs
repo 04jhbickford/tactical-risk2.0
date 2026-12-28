@@ -1,4 +1,4 @@
-// V2.81.57-unified.114 — side-pane log, deferred Industrial Espionage, Risk Cards copy.
+// V2.81.57-unified.115 — side-pane log, deferred Industrial Espionage, Risk Cards copy.
 // Run: node tools/test-unified-111-log-espionage-rules.mjs
 
 import { readFileSync } from 'node:fs';
@@ -57,7 +57,7 @@ const {
 const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')).href);
 const { promptEspionage } = await import(pathToFileURL(join(root, 'src/ui/espionagePrompt.js')).href);
 
-const STAMP = 'V2.81.57-unified.114';
+const STAMP = 'V2.81.57-unified.115';
 const RISK_COPY = 'Risk Cards: Earn a card when conquering at least one territory per turn. Trade sets for IPCs. A RISK set is three of a kind or one of each kind. RISKs must be traded in after a set number of turns.';
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -140,14 +140,14 @@ function messages(entries) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.114', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.115', GAME_VERSION === STAMP);
   check('schema is 13 for deferred espionage', SCHEMA_VERSION === 13);
   check('index.html pins .111', [
-    'name="tr-game-version" content="V2.81.57-unified.114"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.114'",
-    "var LOCKED = 'V2.81.57-unified.114'",
-    'style.css?v=V2.81.57-unified.114',
-    'src/main.js?v=V2.81.57-unified.114',
+    'name="tr-game-version" content="V2.81.57-unified.115"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.115'",
+    "var LOCKED = 'V2.81.57-unified.115'",
+    'style.css?v=V2.81.57-unified.115',
+    'src/main.js?v=V2.81.57-unified.115',
   ].every((pin) => html.includes(pin)));
 }
 
@@ -216,12 +216,17 @@ console.log('=== Purchases starting IPCs, espionage, repairs ===');
 console.log('=== Conduct Combat Takes / Holds ===');
 {
   check('battle line uses zone, attacker losses, defender losses',
-    formatCombatBattleLine('Poland', { infantry: 1 }, { infantry: 2 })
-      === 'Poland BATTLE - 1x Infantry - 2x Infantry');
+    formatCombatBattleLine('Poland', { infantry: 1 }, { infantry: 2 }, {
+      attacker: 'Germany', defender: 'Britain', attackerWon: true,
+      attackerForce: { infantry: 3 }, defenderForce: { infantry: 2 },
+    }).includes('Poland Battle')
+    && formatCombatBattleLine('Poland', { infantry: 1 }, { infantry: 2 }, {
+      attacker: 'Germany', defender: 'Britain', attackerWon: true,
+    }).includes('->Germany (Attacker): 1 Infantry'));
   check('attacker win is Takes',
-    formatCombatOutcomeLine('Poland', 'Germany', 'Britain', true) === 'Germany Takes Poland');
+    formatCombatOutcomeLine('Poland', 'Germany', 'Britain', true) === 'Germany takes Poland from Britain');
   check('defender win is Holds',
-    formatCombatOutcomeLine('Baltic Sea', 'Germany', 'Britain', false) === 'Britain Holds Baltic Sea');
+    formatCombatOutcomeLine('Baltic Sea', 'Germany', 'Britain', false) === 'Britain holds Baltic Sea');
 
   const gs = board();
   gs.round = 2;
@@ -247,8 +252,7 @@ console.log('=== Conduct Combat Takes / Holds ===');
   const sections = lossSectionsForLog([], gs);
   const lines = sections.flatMap((section) => section.lines);
   check('Conduct Combat log is BATTLE then Takes',
-    lines.includes('Poland BATTLE - 1x Infantry - 2x Infantry')
-    && lines.includes('Germany Takes Poland'),
+    lines.some((line) => line.includes('Poland Battle') && line.includes('Germany takes Poland from Britain')),
     lines);
 
   const held = board();
@@ -269,8 +273,7 @@ console.log('=== Conduct Combat Takes / Holds ===');
   }];
   const heldLines = lossSectionsForLog([], held).flatMap((section) => section.lines);
   check('a held sea zone is Holds',
-    heldLines.includes('Baltic Sea BATTLE - 1x Submarine - 1x Destroyer')
-    && heldLines.includes('Britain Holds Baltic Sea'),
+    heldLines.some((line) => line.includes('Baltic Sea Battle') && line.includes('Britain holds Baltic Sea')),
     heldLines);
 }
 
@@ -282,7 +285,7 @@ console.log('=== log item origin for map centre ===');
   };
   check('a move originates from the starting territory', logOriginTerritory(entry) === 'Germany');
   check('a battle item originates from the zone',
-    logOriginTerritory({ type: 'combat-battle', data: { message: 'Poland BATTLE - 1x Infantry - none', territory: 'Poland' } }) === 'Poland');
+    logOriginTerritory({ type: 'combat-battle', data: { message: 'Poland Battle\n->Germany (Attacker): None', territory: 'Poland' } }) === 'Poland');
   check('a purchase IPC line has no territory',
     logOriginTerritory({ type: 'purchase-note', data: { message: 'Starting IPCs: 40' } }) === '');
 

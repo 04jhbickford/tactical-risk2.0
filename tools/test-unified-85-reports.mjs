@@ -461,11 +461,11 @@ console.log('=== E. own losses on the ping and owner lines in Conduct Combat ===
   const tree = buildLogDisclosure(log.entries, lossSectionsForLog(log.entries, gs));
   const text = JSON.stringify(tree);
   check('the log names the bomber\'s owner under Conduct Combat',
-    text.includes('West Mediterranean Sea Zone BATTLE - 1x Fighter - 1x Bomber'), text);
-  check('there is no Losses section', !text.includes('"Losses"'));
+    text.includes('West Mediterranean Sea Zone Battle'), text);
+  check('there is no Losses section', !/"title":"Losses"/.test(text));
   check('Bastion\'s fighter is also under Conduct Combat',
-    text.includes('West Mediterranean Sea Zone BATTLE - 1x Fighter - 1x Bomber')
-    && text.includes('DNE Holds West Mediterranean Sea Zone'));
+    text.includes('West Mediterranean Sea Zone Battle')
+    && text.includes('DNE holds West Mediterranean Sea Zone'));
 }
 
 console.log('=== F. gesture source, refusal text, reachability, mutants ===');

@@ -391,7 +391,7 @@ console.log('=== .19 loose fighters over carriers survive load and the NCM check
 console.log('=== rules panel states the adopted sub, air, and transport rules ===');
 {
   check('subs cannot hit aircraft', rulesText.includes('Cannot hit aircraft'));
-  check('aircraft need a destroyer to hit subs', rulesText.includes('Aircraft cannot hit a submarine unless that side has a destroyer'));
+  check('aircraft need a destroyer to hit subs', rulesText.includes('Aircraft cannot hit a submarine unless the attacking player has a destroyer in the same sea zone'));
   check('air versus subs ends the battle', rulesText.includes('the submarines submerge and the battle ends'));
   check('undefended transports are automatic', rulesText.includes('Destroyed automatically when it is the only unit and the enemy can hit it'));
   check('retreat air is not sent to sea', rulesText.includes('If no legal landing exists, the aircraft stays for the end of non-combat movement'));

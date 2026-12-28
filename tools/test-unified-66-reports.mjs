@@ -301,9 +301,9 @@ console.log('=== 2. own destroyer does not cancel a surprise strike ===');
     sideCanFirstStrike([sub('italians'), dd('italians')], [cruiser('british')], false, unitDefs) === true);
   check('an enemy destroyer cancels the attacker strike',
     sideCanFirstStrike([sub('italians')], [dd('british')], true, unitDefs) === false);
-  check('defender sub plus own destroyer strikes a cruiser',
+  check('defender sub plus own destroyer still has the generic first-strike gate',
     sideCanFirstStrike([sub('british'), dd('british')], [cruiser('italians')], false, unitDefs) === true);
-  check('an attacker destroyer cancels the defender strike',
+  check('an attacker destroyer cancels the defender first-strike gate',
     sideCanFirstStrike([sub('british')], [dd('italians')], true, unitDefs) === false);
 
   function battle(attackers, defenders) {
@@ -331,9 +331,10 @@ console.log('=== 2. own destroyer does not cancel a surprise strike ===');
 
   const defenseStrike = battle([cruiser('italians')], [sub('british'), dd('british')]);
   defenseStrike.resolveCombat(west, unitDefs);
-  check('resolveCombat fires the defender surprise strike beside its own destroyer',
-    qty(defenseStrike, west, 'cruiser', 'italians') === 0
-    && (defenseStrike.combatTelemetry || []).some((entry) => entry.step === 'surprise'));
+  check('resolveCombat does not give defending subs a sneak shot',
+    !(defenseStrike.combatTelemetry || []).some((entry) => entry.step === 'surprise')
+    && qty(defenseStrike, west, 'cruiser', 'italians') === 1
+    && qty(defenseStrike, west, 'submarine', 'british') === 1);
 
   const defenseBlocked = battle([dd('italians')], [sub('british')]);
   defenseBlocked.resolveCombat(west, unitDefs);
@@ -351,12 +352,15 @@ console.log('=== 2. own destroyer does not cancel a surprise strike ===');
     return ui;
   }
   const shown = openBattle([sub('italians'), dd('italians')], [cruiser('british')]);
-  check('the combat screen opens on the surprise strike',
+  check('the combat screen lists Sneak Shot Available and has no sneak-shot button',
     shown.combatState?.phase === 'submarineFirstStrike'
-    && shown.el.innerHTML.includes('Fire First Strike'));
+    && shown.el.innerHTML.includes('Sneak Shot Available')
+    && !shown.el.innerHTML.includes('Fire First Strike')
+    && !shown.el.innerHTML.includes('Sneak Shot</button>'));
   const hidden = openBattle([sub('italians')], [dd('british')]);
   check('an enemy destroyer skips the surprise-strike step',
     hidden.combatState?.phase !== 'submarineFirstStrike'
+    && !hidden.el.innerHTML.includes('Sneak Shot Available')
     && !hidden.el.innerHTML.includes('Fire First Strike'));
 }
 

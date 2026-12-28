@@ -126,11 +126,11 @@ const atkTransport = { type: 'transport', quantity: 1, owner: 'Germans' };
 {
   const cruiser = { type: 'cruiser', quantity: 1, owner: 'Germans' };
   const { ui } = openCombat([cruiser, atkTransport], [sub]);
-  check('sub vs a transport with a cruiser still opens first strike', ui.combatState.phase === 'submarineFirstStrike');
+  check('defending sub vs a transport with a cruiser still opens the submerge step', ui.combatState.phase === 'submarineFirstStrike');
   let rolls = 0;
   ui._rollD6 = () => { rolls += 1; return 6; };
   ui._rollSubmarineFirstStrike();
-  check('that sub rolls one first-strike die', rolls === 1, rolls);
+  check('that defending sub does not roll a sneak-shot die', rolls === 0, rolls);
 }
 
 {
@@ -213,10 +213,10 @@ function surpriseStrikeRounds(attackers, defenders, side) {
     [{ type: 'submarine', quantity: 2, owner: 'Americans' }],
     'defender',
   );
-  check('AI defender surprise strike is round 1 only and replaces that roll',
+  check('AI defending subs never sneak-shot and roll in the general step',
     defense.length === 3
     && defense.every((row) => !row.resolved)
-    && defense[0].sub === 2 && defense[0].combat === 0
+    && defense[0].sub === 0 && defense[0].combat === 2
     && defense[1].sub === 0 && defense[1].combat === 2
     && defense[2].sub === 0 && defense[2].combat === 2,
     defense);
@@ -227,9 +227,9 @@ function surpriseStrikeRounds(attackers, defenders, side) {
   const cruiser = { type: 'cruiser', quantity: 1, owner: 'Germans' };
   const { ui } = openCombat([cruiser], [{ ...sub }]);
   ui._submergeSub('defender', 'all');
-  check('desktop all-submerged reads Continue to battle', ui.el.innerHTML.includes('Continue to battle') && !ui.el.innerHTML.includes('Fire First Strike'), ui.el.innerHTML);
+  check('desktop all-submerged still continues without a sneak-shot button', ui.el.innerHTML.includes('Continue') && !ui.el.innerHTML.includes('Fire First Strike') && !ui.el.innerHTML.includes('Sneak Shot Available'), ui.el.innerHTML);
   const fresh = openCombat([cruiser], [{ ...sub }]);
-  check('desktop valid target reads Fire First Strike', fresh.ui.el.innerHTML.includes('Fire First Strike'));
+  check('desktop defending subs do not get Sneak Shot Available', !fresh.ui.el.innerHTML.includes('Sneak Shot Available') && !fresh.ui.el.innerHTML.includes('Fire First Strike'));
 }
 
 {
@@ -237,9 +237,9 @@ function surpriseStrikeRounds(attackers, defenders, side) {
   const cruiser = { type: 'cruiser', quantity: 1, owner: 'Germans' };
   const { ui } = openCombat([cruiser], [{ ...sub }]);
   ui._submergeSub('defender', 'all');
-  check('phone all-submerged reads Continue to battle', ui.el.innerHTML.includes('Continue to battle') && !ui.el.innerHTML.includes('Fire First Strike'));
+  check('phone all-submerged still continues without a sneak-shot button', ui.el.innerHTML.includes('Continue') && !ui.el.innerHTML.includes('Fire First Strike') && !ui.el.innerHTML.includes('Sneak Shot Available'));
   const fresh = openCombat([cruiser], [{ ...sub }]);
-  check('phone valid target reads Fire First Strike', fresh.ui.el.innerHTML.includes('Fire First Strike'));
+  check('phone defending subs do not get Sneak Shot Available', !fresh.ui.el.innerHTML.includes('Sneak Shot Available') && !fresh.ui.el.innerHTML.includes('Fire First Strike'));
   documentElement.classList.remove('mobile-shell');
 }
 

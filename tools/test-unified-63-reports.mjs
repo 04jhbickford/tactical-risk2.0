@@ -562,8 +562,8 @@ console.log('=== 8. sub first strike needs a naval target ===');
   ui.setUnitDefs(unitDefs);
   ui.showNextCombat();
   const html = ui.el?.innerHTML || '';
-  check('Fire First Strike is absent when the only enemy is air',
-    !html.includes('Fire First Strike') && ui.combatState?.hasSubmarineFirstStrike !== true,
+  check('Sneak Shot Available is absent when the only enemy is air',
+    !html.includes('Fire First Strike') && !html.includes('Sneak Shot Available') && ui.combatState?.attackerSubsHaveFirstStrike !== true,
     { phase: ui.combatState?.phase, strike: ui.combatState?.hasSubmarineFirstStrike });
 }
 

@@ -147,7 +147,7 @@ const atkSub = unit('submarine', G);
 
 {
   const gs = makeState();
-  resolveScripted(gs, [cruiser, sub], [6, 1, 6]);
+  resolveScripted(gs, [cruiser, sub], [1, 6]);
   check('AI cruiser hit still sinks a sub', living(gs, 'submarine') === 0 && living(gs, 'cruiser') === 1, {
     sub: living(gs, 'submarine'), cruiser: living(gs, 'cruiser'),
   });
@@ -197,7 +197,7 @@ const atkSub = unit('submarine', G);
 
 {
   const gs = makeState();
-  resolveScripted(gs, [cruiser, fighter, twoSubs], [6, 6, 1, 1, 6, 6]);
+  resolveScripted(gs, [cruiser, fighter, twoSubs], [1, 1, 6, 6]);
   check('AI mixed fleet spends only the non-air hit on subs', living(gs, 'submarine') === 1, {
     sub: living(gs, 'submarine'), cruiser: living(gs, 'cruiser'), fighter: living(gs, 'fighter'),
   });

@@ -207,7 +207,7 @@ import {
   combatSessionLocked,
   countAirHits,
   countSubHits,
-  sideCanFirstStrike,
+  attackerCanSneakShot,
   sideHasDestroyer,
   sideHasNonTransportUnit,
   transportsLackAShield,
@@ -7139,13 +7139,14 @@ export class GameState {
     }
     this._diceBattle = { territory, battleRound };
 
-    // Submarine surprise strike once per battle, on round 1, matching the
-    // combat screen. The gate is the same: active subs, no enemy destroyer,
-    // and at least one unit those hits can be assigned to. That strike
-    // replaces their roll in the general step this round. A side that does
-    // not strike (enemy destroyer present) still rolls its subs once in the
-    // general step. Later rounds roll subs only in the general step.
-    // Casualties from the strike are removed before the general step.
+    // Attacking submarine sneak shot once per battle, on round 1, matching the
+    // combat screen. The gate is the same: active attacking subs, no enemy
+    // destroyer, and at least one unit those hits can be assigned to. That
+    // shot replaces their roll in the general step this round. Defending
+    // submarines never sneak-shot; they roll in the general step. A side that
+    // does not sneak-shot (enemy destroyer present) still rolls its subs once
+    // in the general step. Later rounds roll subs only in the general step.
+    // Casualties from the sneak shot are removed before the general step.
     const attackerHasDestroyer = attackers.some((u) => u.type === 'destroyer' && (Number(u.quantity) || 0) > 0);
     const defenderHasDestroyer = allDefenders.some((u) => u.type === 'destroyer' && (Number(u.quantity) || 0) > 0);
     const attackerSubs = attackers.filter((u) => u.type === 'submarine');
@@ -7196,7 +7197,7 @@ export class GameState {
     }
     const volleyBefore = this._combatUnitCounts(units);
     if (this._combatRoundsTracker[territory] === 1) {
-      if (sideCanFirstStrike(attackerSubs, allDefenders, defenderHasDestroyer, unitDefs)) {
+      if (attackerCanSneakShot(attackerSubs, allDefenders, defenderHasDestroyer, unitDefs)) {
         const strike = this._rollCombatWithRolls(attackerSubs, 'attack', unitDefs, 'sub');
         firstStrikeAttackDice = strike.rolls.length;
         attackerSubsStruck = strike.rolls.length > 0;
@@ -7207,17 +7208,12 @@ export class GameState {
           enemyRoll: 'attack',
         });
       }
-      if (sideCanFirstStrike(defenderSubs, attackers, attackerHasDestroyer, unitDefs)) {
-        const strike = this._rollCombatWithRolls(defenderSubs, 'defense', unitDefs, 'sub');
-        firstStrikeDefenseDice = strike.rolls.length;
-        defenderSubsStruck = strike.rolls.length > 0;
-        surpriseDefenseHits = strike.hits;
-        const targets = attackers.filter((u) => unitIsFirstStrikeTarget(u, unitDefs));
-        surpriseAttackerLosses = this._applyCasualtiesWithDamage(targets, strike.hits, unitDefs, isNavalBattle, {
-          enemies: allDefenders,
-          enemyRoll: 'defense',
-        });
-      }
+      // Defending submarines never sneak-shot. They fire with the rest of
+      // the defending fleet in the general step.
+      defenderSubsStruck = false;
+      firstStrikeDefenseDice = 0;
+      surpriseDefenseHits = 0;
+      surpriseAttackerLosses = [];
     }
     if (firstStrikeAttackDice > 0 || firstStrikeDefenseDice > 0) {
       this.recordCombatTelemetry({
@@ -8560,10 +8556,13 @@ export class GameState {
   _openCombatLossLedger(territory, attackerId, defenderId) {
     if (!this._combatLossLedger) this._combatLossLedger = {};
     if (!this._combatLossLedger[territory]) {
+      const counts = this._combatUnitCounts(this.units[territory]);
       this._combatLossLedger[territory] = {
         attackerId,
         defenderId: defenderId || null,
         byOwner: {},
+        attackerForce: { ...(counts[attackerId] || {}) },
+        defenderForce: { ...(defenderId ? (counts[defenderId] || {}) : {}) },
       };
     }
   }
@@ -8664,6 +8663,8 @@ export class GameState {
       winner,
       attackerLosses: this._copyLossMap(ledger.byOwner[player.id]),
       defenderLosses: this._copyLossMap(defenderId ? ledger.byOwner[defenderId] : null),
+      attackerForce: this._copyLossMap(ledger.attackerForce),
+      defenderForce: this._copyLossMap(ledger.defenderForce),
       casualtyOrder: this._casualtyOrderFromSteps(ledger),
     });
     for (const owner of Object.keys(ledger.byOwner)) {
@@ -8798,6 +8799,8 @@ export class GameState {
       outcome: result.winner === 'attacker' ? 'attacker' : 'defender',
       attackerLosses,
       defenderLosses,
+      ...(result.attackerForce ? { attackerForce: result.attackerForce } : {}),
+      ...(result.defenderForce ? { defenderForce: result.defenderForce } : {}),
       ...(casualtyOrder ? { casualtyOrder } : {}),
       ...(result.raid ? {
         attackerOwner: result.attackerOwner ?? attackerId,
