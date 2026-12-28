@@ -1,4 +1,4 @@
-// V2.81.57-unified.116 — transport load/move/unload undo is one step at a time,
+// V2.81.57-unified.117 — transport load/move/unload undo is one step at a time,
 // and Develop Tech category buttons read Roll Banked <Category> <N>.
 // Run: node tools/test-unified-113-transport-undo.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.116';
+const STAMP = 'V2.81.57-unified.117';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -163,7 +163,7 @@ function playTesterChain(gs) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.116', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.117', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .114', [
     `name="tr-game-version" content="${STAMP}"`,

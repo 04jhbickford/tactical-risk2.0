@@ -2,7 +2,7 @@
 // at a time. Every step is one moveUnits call. The session itself is not
 // saved; the moves it makes are ordinary history rows.
 
-import { hasLegalAirLandingFrom, listedAircraftMoveLabel } from '../state/airLanding.js';
+import { airStackRemaining as stackMovesLeft, hasLegalAirLandingFrom, listedAircraftMoveLabel, parseAirMoveGroupKey } from '../state/airLanding.js';
 import { airCombatMoveMayOccupy, airSelectionType, seaZoneHasEnemyForAirAttack } from '../state/combatMoveEligibility.js';
 import { seaZoneCarrierCapacity } from '../state/carrierPlacement.js';
 import { landBlitzOptions } from '../state/mechanizedInfantry.js';
@@ -110,11 +110,14 @@ export function unitsOfKeyAt(gameState, territory, key, unitDefs) {
   if (info.ship) {
     return (gameState?.units?.[territory] || []).some((unit) => unit?.id === info.ship.id) ? 1 : 0;
   }
-  return (gameState?.units?.[territory] || []).reduce((sum, unit) => (
-    unit?.type === info.type && unit.owner === id && !unit.id
-      ? sum + positive(unit.quantity)
-      : sum
-  ), 0);
+  const grouped = parseAirMoveGroupKey(key);
+  return (gameState?.units?.[territory] || []).reduce((sum, unit) => {
+    if (!(unit?.type === info.type && unit.owner === id && !unit.id)) return sum;
+    if (grouped && stackMovesLeft(gameState, unit, info.type, unitDefs, territory) !== grouped.remaining) {
+      return sum;
+    }
+    return sum + positive(unit.quantity);
+  }, 0);
 }
 
 function selectionIsOnlyAir(selection, unitDefs, gameState, fromName) {

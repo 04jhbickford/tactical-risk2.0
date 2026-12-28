@@ -1050,9 +1050,25 @@ export function bindDiscordTurnPing(gameState, {
   // Seeded at bind so a mid-game join does not replay earlier history.
   const bindCursor = turnEventCount(gameState);
   const seatCursors = new Map();
+  if (!gameState.turnPingWindowStart || typeof gameState.turnPingWindowStart !== 'object') {
+    gameState.turnPingWindowStart = {};
+  }
+  const storedWindow = (id) => {
+    const n = Number(gameState.turnPingWindowStart?.[id]);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
   const rememberSeat = (player, index) => {
     const id = player?.id || player?.oderId || '';
-    if (id && !seatCursors.has(id)) seatCursors.set(id, index);
+    if (!id || seatCursors.has(id)) return;
+    const stored = storedWindow(id);
+    const cursor = stored != null ? stored : index;
+    seatCursors.set(id, cursor);
+    if (stored == null) gameState.turnPingWindowStart[id] = cursor;
+  };
+  const writeWindow = (id, index) => {
+    if (!id) return;
+    seatCursors.set(id, index);
+    gameState.turnPingWindowStart[id] = index;
   };
   const playersAtBind = Array.isArray(gameState.players) ? gameState.players : [];
   for (const player of playersAtBind) rememberSeat(player, bindCursor);
@@ -1099,7 +1115,10 @@ export function bindDiscordTurnPing(gameState, {
     const players = Array.isArray(gameState.players) ? gameState.players : [];
     player = pingRecipient(player, seatId);
     const recipient = turnPingHeaderIdentity(player, seatId);
-    const priorEvents = turnEventsSince(gameState, seatCursors.get(seatId) ?? bindCursor);
+    const priorEvents = turnEventsSince(
+      gameState,
+      storedWindow(seatId) ?? seatCursors.get(seatId) ?? bindCursor,
+    );
     return {
       player,
       gameId: getGameId() || '',
@@ -1151,16 +1170,20 @@ export function bindDiscordTurnPing(gameState, {
       // Leave the previous seat's cursor at the start of the turn they
       // just played. The next ping for that seat then includes their own
       // losses and everything taken from them until this moment.
-      if (!seatCursors.has(nextSeat)) seatCursors.set(nextSeat, bindCursor);
+      if (!seatCursors.has(nextSeat)) rememberSeat({ id: nextSeat }, bindCursor);
       if (!hadPrev) return;
       if (isApplyingRemote()) {
         pending = null;
-        seatCursors.set(nextSeat, turnEventCount(gameState));
+        // Keep the persisted window. A snapshot already carries the start
+        // of this seat's last turn; resetting to "now" would drop earlier
+        // opponents' losses.
+        const stored = storedWindow(nextSeat);
+        if (stored != null) seatCursors.set(nextSeat, stored);
         return;
       }
       const player = gameState.currentPlayer;
       const job = jobForSeat(nextSeat, player);
-      seatCursors.set(nextSeat, turnEventCount(gameState));
+      writeWindow(nextSeat, turnEventCount(gameState));
       if (deferUntilPushConfirmed) {
         pending = { seat: nextSeat, job };
         return;

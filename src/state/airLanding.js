@@ -165,9 +165,10 @@ export function unappliedLandingPlan(pending = []) {
   return planByOrigin;
 }
 
-export function takeAirUnitsFromTerritory(territoryUnits, { type, owner, quantity }) {
+export function takeAirUnitsFromTerritory(territoryUnits, { type, owner, quantity, movementUsed = null }) {
   if (!Array.isArray(territoryUnits) || !type || quantity <= 0) return 0;
   let remaining = quantity;
+  const wantSpent = movementUsed == null ? null : Math.max(0, Number(movementUsed) || 0);
 
   const takeFrom = (movedOnly) => {
     for (const unit of territoryUnits) {
@@ -175,6 +176,7 @@ export function takeAirUnitsFromTerritory(territoryUnits, { type, owner, quantit
       if (unit.type !== type || unit.owner !== owner) continue;
       if (movedOnly && !unit.moved) continue;
       if (!movedOnly && unit.moved) continue;
+      if (wantSpent != null && airStackSpent(unit, 0) !== wantSpent) continue;
       const avail = unit.quantity || 1;
       const take = Math.min(avail, remaining);
       unit.quantity = avail - take;
@@ -296,6 +298,7 @@ export function applyAirLandingPlan({
           type: item.type,
           owner,
           quantity: item.quantity || 1,
+          movementUsed: item.movementUsed,
         });
         const placedHere = addMovedAirToTerritory(units, {
           destination: item.destination,
@@ -323,6 +326,7 @@ export function applyAirLandingPlan({
       type: item.type,
       owner,
       quantity: requested,
+      movementUsed: item.movementUsed,
     });
     const parkedOffBoard = taken <= 0 && (item.parked || (gameState?.pendingAirLandings || []).some((entry) => (
       entry.originTerritory === originTerritory
@@ -408,12 +412,26 @@ export function airLandsDuringNonCombat(gameState) {
 
 // Movement left after the combat-move flight. Null means this hop is not
 // a Classic return, so the caller keeps the range it already computed.
-export function combatAirReturnRange(gameState, fromTerritory, type, totalMovement) {
+export function combatAirReturnRange(gameState, fromTerritory, type, totalMovement, movementUsed = null) {
   if (!airLandsDuringNonCombat(gameState)) return null;
+  const total = Math.max(0, Number(totalMovement) || 0);
+  if (movementUsed != null && Number.isFinite(Number(movementUsed))) {
+    return Math.max(0, total - Math.max(0, Number(movementUsed) || 0));
+  }
+  const stacks = (gameState?.units?.[fromTerritory] || []).filter((unit) => (
+    unit?.type === type && !unit.id && (Number(unit.quantity) || 0) > 0
+  ));
+  const spentOnStacks = stacks
+    .map((unit) => airStackSpent(unit, 0))
+    .filter((spent) => spent > 0);
+  if (spentOnStacks.length) {
+    // Least-spent first: a mixed type selection is limited later by moveUnits.
+    const spent = Math.min(...spentOnStacks);
+    return Math.max(0, total - spent);
+  }
   const origin = gameState?.airUnitOrigins?.[fromTerritory]?.[type];
   if (!origin) return null;
   const spent = Number(origin.distance) >= 999 ? 0 : Math.max(0, Number(origin.distance) || 0);
-  const total = Math.max(0, Number(totalMovement) || 0);
   return Math.max(0, total - spent);
 }
 
@@ -553,13 +571,73 @@ export function mergeLiveCarrierLoads(liveUnits = [], nextUnits = []) {
 // Moves still available for an aircraft listed or selected in a movement
 // phase. Distance already flown this turn comes from airUnitOrigins.
 // Long Range Aircraft adds 2. A unit that is not aircraft returns null.
-export function listedAircraftMoveLabel(gameState, territoryName, type, unitDefs) {
+export function airMoveTotal(gameState, type, unitDefs) {
+  const movement = Number(unitDefs?.[type]?.movement) || 0;
+  const playerId = gameState?.currentPlayer?.id;
+  const longRange = !!(playerId && gameState?.hasTech?.(playerId, 'longRangeAircraft'));
+  return movement + (longRange ? 2 : 0);
+}
+
+// Distance already flown. Stack movementUsed / flightDistance wins over the
+// per-type origin, so two fighter groups in one hex keep their own spend.
+export function airStackSpent(unit, originDistance = 0) {
+  const used = Number(unit?.movementUsed) || 0;
+  if (used > 0) return used;
+  const flown = Number(unit?.flightDistance) || 0;
+  if (flown > 0) return flown;
+  const origin = Number(originDistance) || 0;
+  if (unit?.moved && origin > 0 && origin < 999) return origin;
+  return 0;
+}
+
+export function airStackRemaining(gameState, unit, type, unitDefs, territoryName = '') {
+  const total = airMoveTotal(gameState, type, unitDefs);
+  const raw = Number(gameState?.airUnitOrigins?.[territoryName]?.[type]?.distance) || 0;
+  const origin = raw >= 999 ? 0 : raw;
+  const spent = airStackSpent(unit, 0);
+  if (spent > 0) return Math.max(0, total - spent);
+  const siblings = (gameState?.units?.[territoryName] || []).filter((row) => (
+    row?.type === type && !row.id && (Number(row.quantity) || 0) > 0
+  ));
+  const tracked = siblings.some((row) => airStackSpent(row, 0) > 0);
+  if (!tracked && origin > 0) return Math.max(0, total - origin);
+  if (unit?.moved && origin > 0) return Math.max(0, total - origin);
+  return total;
+}
+
+export function airMoveGroupKey(type, remaining) {
+  if (!type) return null;
+  const left = Math.max(0, Number(remaining) || 0);
+  return `${type}@${left}`;
+}
+
+export function parseAirMoveGroupKey(key) {
+  if (typeof key !== 'string') return null;
+  const at = key.lastIndexOf('@');
+  if (at <= 0) return null;
+  const type = key.slice(0, at);
+  const remaining = Number(key.slice(at + 1));
+  if (!type || !Number.isFinite(remaining) || remaining < 0) return null;
+  return { type, remaining };
+}
+
+export function listedAircraftMoveLabel(gameState, territoryName, type, unitDefs, stack = null) {
   if (!isAirUnitType(type, unitDefs)) return null;
   const movement = Number(unitDefs?.[type]?.movement) || 0;
   const playerId = gameState?.currentPlayer?.id;
   const longRange = !!(playerId && gameState.hasTech?.(playerId, 'longRangeAircraft'));
-  const raw = Number(gameState?.airUnitOrigins?.[territoryName]?.[type]?.distance) || 0;
-  const distance = raw >= 999 ? 0 : raw;
+  let distance;
+  if (stack && (Number(stack.movementUsed) > 0 || Number(stack.flightDistance) > 0 || stack.remaining != null)) {
+    if (stack.remaining != null && !(Number(stack.movementUsed) > 0) && !(Number(stack.flightDistance) > 0)) {
+      const total = movement + (longRange ? 2 : 0);
+      distance = Math.max(0, total - (Number(stack.remaining) || 0));
+    } else {
+      distance = airStackSpent(stack, 0);
+    }
+  } else {
+    const raw = Number(gameState?.airUnitOrigins?.[territoryName]?.[type]?.distance) || 0;
+    distance = raw >= 999 ? 0 : raw;
+  }
   return airMovementBadge({ movement, distance, longRange });
 }
 

@@ -1,4 +1,4 @@
-import { hasLegalAirLandingFrom, wasFriendlyAtTurnStart } from './airLanding.js';
+import { hasLegalAirLandingFrom, parseAirMoveGroupKey, wasFriendlyAtTurnStart } from './airLanding.js';
 import { seaZoneCarrierCapacity } from './carrierPlacement.js';
 import { ncmPurchasedCarrierLanding } from './ncmAirCheck.js';
 import {
@@ -20,14 +20,17 @@ import { GAME_VERSION } from '../version.js';
 // legal; the attack dest is an enemy hex.
 
 export function airSelectionType(key) {
-  if (typeof key !== 'string' || !key.startsWith('aircraft:')) return key;
-  return key.split(':').slice(2).join(':') || 'fighter';
+  if (typeof key !== 'string') return key;
+  if (key.startsWith('aircraft:')) return key.split(':').slice(2).join(':') || 'fighter';
+  const grouped = parseAirMoveGroupKey(key);
+  return grouped ? grouped.type : key;
 }
 
 export function moveUnitKey(unit) {
   if (!unit) return null;
   if (unit.isCargo || unit.isCarrierAircraft) return unit.cargoKey || null;
   if (unit.isIndividual && unit.id) return `ship:${unit.id}`;
+  if (unit.groupKey) return unit.groupKey;
   return unit.type || null;
 }
 
@@ -40,7 +43,7 @@ export function maxMoveSelection(movableUnits = []) {
     if (unit.isCargo) key = unit.cargoKey;
     else if (unit.isIndividual) key = `ship:${unit.id}`;
     else if (unit.isCarrierAircraft) key = unit.cargoKey;
-    else key = unit.type;
+    else key = moveUnitKey(unit);
     if (!key) continue;
     selected[key] = (selected[key] || 0) + qty;
   }
@@ -69,7 +72,7 @@ export function moveSelectionProfile(picked = {}, unitDefs = {}) {
       sea = true;
       continue;
     }
-    const def = unitDefs[key];
+    const def = unitDefs[airSelectionType(key)];
     if (def?.isLand) land = true;
     if (def?.isAir) air = true;
     if (def?.isSea) sea = true;
@@ -140,7 +143,14 @@ export function combatMoveReachableDests(gameState, fromName, picked = {}, unitD
     .filter(([, n]) => Number(n) > 0)
     .map(([key, quantity]) => {
       const type = airSelectionType(key);
-      return { type, quantity: Number(quantity), def: unitDefs[type], key };
+      const grouped = parseAirMoveGroupKey(key);
+      return {
+        type,
+        quantity: Number(quantity),
+        def: unitDefs[type],
+        key,
+        ...(grouped ? { remaining: grouped.remaining } : {}),
+      };
     });
 
   const landUnits = selected.filter((u) => u.def?.isLand);
@@ -271,6 +281,11 @@ export function decomposeMoveSelection(selected = {}) {
       units.push({ type: airSelectionType(name), quantity: count });
       continue;
     }
+    const grouped = parseAirMoveGroupKey(name);
+    if (grouped) {
+      units.push({ type: grouped.type, quantity: count, remaining: grouped.remaining });
+      continue;
+    }
     units.push({ type: name, quantity: count });
   }
   return { units, shipIds, cargoUnloads };
@@ -284,7 +299,10 @@ function airCanEnter(gameState, fromName, toName, unit, unitDefs, playerId, isCo
   // sharedMoveDestinations already filtered this air set with one BFS.
   if (gameState._moveReach?.air) return gameState._moveReach.air.has(toName);
   const longRange = !!gameState.hasTech?.(playerId, 'longRangeAircraft');
-  const range = (def.movement || 4) + (longRange ? 2 : 0);
+  const catalog = (def.movement || 4) + (longRange ? 2 : 0);
+  const range = unit?.remaining != null && Number.isFinite(Number(unit.remaining))
+    ? Math.max(0, Math.min(catalog, Number(unit.remaining)))
+    : catalog;
   if (fromName !== toName && typeof gameState.canAirUnitReach === 'function'
     && !gameState.canAirUnitReach(fromName, toName, range)) {
     return false;
@@ -572,7 +590,11 @@ function landRangeOf(gameState, fromName, unit, unitDefs, playerId) {
 function airRangeOf(gameState, unit, unitDefs, playerId) {
   const def = unitDefs[unit.type];
   const base = def?.movement || 4;
-  return base + (gameState.hasTech?.(playerId, 'longRangeAircraft') ? 2 : 0);
+  const total = base + (gameState.hasTech?.(playerId, 'longRangeAircraft') ? 2 : 0);
+  if (unit?.remaining != null && Number.isFinite(Number(unit.remaining))) {
+    return Math.max(0, Math.min(total, Number(unit.remaining)));
+  }
+  return total;
 }
 
 // Reachable names first, then legalMoveForDestination only on that set.
