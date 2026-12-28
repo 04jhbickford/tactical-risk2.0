@@ -418,8 +418,10 @@ export function combatAirReturnRange(gameState, fromTerritory, type, totalMoveme
   if (movementUsed != null && Number.isFinite(Number(movementUsed))) {
     return Math.max(0, total - Math.max(0, Number(movementUsed) || 0));
   }
+  const ownerId = gameState?.currentPlayer?.id;
   const stacks = (gameState?.units?.[fromTerritory] || []).filter((unit) => (
     unit?.type === type && !unit.id && (Number(unit.quantity) || 0) > 0
+    && (!ownerId || unit.owner === ownerId)
   ));
   const spentOnStacks = stacks
     .map((unit) => airStackSpent(unit, 0))

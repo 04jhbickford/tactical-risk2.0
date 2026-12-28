@@ -16,6 +16,8 @@ Reports 1587185137215471650 and 1587196443393789973 (robfox007) and 158719734389
 
 Receipt: `node tools/test-unified-117-ncm-canal-ping.mjs`.
 
+FIX-1: Undo of a combat flight matches the stack by flight distance, so a later undo returns the stack that actually moved. Plot Course and drag use the selected group's own remaining movement, including `fighter@N` keys. A phone Plot Course of one split group keeps that group's budget. The tester West Panama fleet (carriers, cruisers, battleships, submarines, enemy Panama and Columbia) could already leave for Mexico on `15ea597`; that lockout was not reproduced. Canal deny text now comes from the map canal record.
+
 ## 12.28.26 — Defending-sub sneak shot, turn-ping mention, Classic-Beta sea split, land-bridge inspect
 
 Stamp `V2.81.57-unified.116`. Schema stays 13. Classic-Beta adds Antarctica Sea Zone at load; old saves keep units in New Zealand Sea Zone.

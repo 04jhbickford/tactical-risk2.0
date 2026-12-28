@@ -92,11 +92,14 @@ function stillAbleToMove(gameState, fromName, key, unitDefs, quantity) {
   const max = info.def.isAir
     ? airMoveTotal(gameState, info.type, unitDefs)
     : (Number(info.def.movement) || 1) + statTechMoveBonus(gameState, id, info.type, info.def);
+  const grouped = parseAirMoveGroupKey(key);
   let have = 0;
   for (const unit of gameState?.units?.[fromName] || []) {
     if (!unit || unit.type !== info.type || unit.owner !== id || unit.id) continue;
     if (info.def.isAir) {
-      if (airStackRemaining(unit, max) <= 0) continue;
+      const left = stackMovesLeft(gameState, unit, info.type, unitDefs, fromName);
+      if (left <= 0) continue;
+      if (grouped && left !== grouped.remaining) continue;
     } else if (unit.moved || (Number(unit.movementUsed) || 0) >= max) continue;
     have += positive(unit.quantity);
   }
@@ -148,7 +151,7 @@ function stackSpent(unit) {
   return Number(unit?.movementUsed) || 0;
 }
 
-function baselineFor(gameState, fromName, key, info, quantity) {
+function baselineFor(gameState, fromName, key, info, quantity, unitDefs) {
   if (info.ship) return stackSpent(info.ship);
   if (info.def.isAir) {
     const id = playerIdOf(gameState);
@@ -157,19 +160,40 @@ function baselineFor(gameState, fromName, key, info, quantity) {
     // A territory origin belongs to aircraft that already flew. Unmoved
     // stacks waiting here still start at 0. If the selection is those
     // fresh stacks, do not charge another stack's movementUsed either.
+    const grouped = parseAirMoveGroupKey(key);
     let fresh = 0;
     let freshSpent = null;
     let partial = null;
     for (const unit of gameState?.units?.[fromName] || []) {
       if (!unit || unit.type !== info.type || unit.id || unit.owner !== id) continue;
-      if (airStackRemaining(unit, total) <= 0) continue;
-      const spent = stackSpent(unit);
+      const left = stackMovesLeft(gameState, unit, info.type, unitDefs, fromName);
+      if (left <= 0) continue;
+      if (grouped && left !== grouped.remaining) continue;
+      const spent = stackSpent(unit) || Math.max(0, total - left);
       if (!unit.moved) {
         fresh += positive(unit.quantity);
         freshSpent = freshSpent == null ? spent : Math.min(freshSpent, spent);
       } else if (spent > 0) {
         partial = partial == null ? spent : Math.min(partial, spent);
       }
+    }
+    if (grouped) {
+      if (freshSpent != null) return freshSpent;
+      if (partial != null) return partial;
+      return Math.max(0, total - grouped.remaining);
+    }
+    // A bare type key with several spends must not inherit the other group's budget.
+    const levels = new Map();
+    for (const unit of gameState?.units?.[fromName] || []) {
+      if (!unit || unit.type !== info.type || unit.id || unit.owner !== id) continue;
+      const left = stackMovesLeft(gameState, unit, info.type, unitDefs, fromName);
+      if (left <= 0) continue;
+      const spent = stackSpent(unit) || Math.max(0, total - left);
+      levels.set(spent, (levels.get(spent) || 0) + positive(unit.quantity));
+    }
+    if (levels.size > 1) {
+      const exact = [...levels.entries()].filter(([, count]) => count === quantity);
+      if (exact.length === 1) return exact[0][0];
     }
     if (fresh >= quantity) return freshSpent || 0;
     if (partial != null) return partial;
@@ -196,7 +220,7 @@ export function createPlotSession({ from, selection, unitDefs, gameState, signat
   const baseline = {};
   for (const [key, qty] of Object.entries(moving)) {
     const info = defForKey(key, unitDefs, gameState, from);
-    baseline[key] = info ? baselineFor(gameState, from, key, info, qty) : 0;
+    baseline[key] = info ? baselineFor(gameState, from, key, info, qty, unitDefs) : 0;
   }
   return {
     active: true,
@@ -373,8 +397,9 @@ function landUnitsOf(session, unitDefs) {
   const land = [];
   for (const [key, qty] of Object.entries(session?.moving || {})) {
     if (key.startsWith('ship:') || key.startsWith('aircraft:')) continue;
-    const def = unitDefs?.[key];
-    if (def?.isLand) land.push({ type: key, quantity: qty, def });
+    const type = airSelectionType(key);
+    const def = unitDefs?.[type];
+    if (def?.isLand) land.push({ type, quantity: qty, def });
   }
   return land;
 }
@@ -676,10 +701,11 @@ function moveOrders(session, unitDefs, gameState) {
     const type = airSelectionType(key);
     const def = unitDefs?.[type];
     if (!def) continue;
-    units.push({ type, quantity: qty });
+    units.push({ type, quantity: qty, movementUsed: spent });
     if (def.isAir) {
+      airSpent[key] = spent;
       airSpent[type] = spent;
-      if (steps > 0) airArm.push({ type, quantity: qty, spent });
+      if (steps > 0) airArm.push({ type, quantity: qty, spent, key });
     } else if (def.isSea) {
       seaSpent[type] = spent;
     } else if (def.isLand) {
@@ -701,6 +727,7 @@ function armPlottedAir(gameState, from, orders, playerId) {
     for (const stack of [...stacks]) {
       if (need <= 0) break;
       if (!stack || stack.type !== order.type || stack.owner !== playerId || stack.id || !stack.moved) continue;
+      if (order.spent != null && stackSpent(stack) !== Number(order.spent) && !(stackSpent(stack) === 0 && Number(order.spent) === 0)) continue;
       const have = positive(stack.quantity);
       const take = Math.min(have, need);
       if (take <= 0) continue;
@@ -754,15 +781,17 @@ function markAirMoved(gameState, territory, type, playerId, quantity, spent = nu
     for (const stack of stacks) {
       if (left <= 0) break;
       if (!stack || stack.type !== type || stack.owner !== playerId || stack.id || !stack.moved || stack.raid) continue;
+      const have = stackSpent(stack);
+      if (have > 0 && have !== spent) continue;
       stack.movementUsed = spent;
       left -= positive(stack.quantity);
     }
   };
-  const already = stacks.reduce((sum, unit) => (
-    unit?.type === type && unit.owner === playerId && !unit.id && unit.moved
-      ? sum + positive(unit.quantity)
-      : sum
-  ), 0);
+  const already = stacks.reduce((sum, unit) => {
+    if (!(unit?.type === type && unit.owner === playerId && !unit.id && unit.moved)) return sum;
+    if (spent != null && stackSpent(unit) > 0 && stackSpent(unit) !== spent) return sum;
+    return sum + positive(unit.quantity);
+  }, 0);
   let need = positive(quantity) - already;
   if (need <= 0) {
     stampSpent();
@@ -771,6 +800,7 @@ function markAirMoved(gameState, territory, type, playerId, quantity, spent = nu
   for (const stack of [...stacks]) {
     if (need <= 0) break;
     if (!stack || stack.type !== type || stack.owner !== playerId || stack.id || stack.moved) continue;
+    if (spent != null && stackSpent(stack) > 0 && stackSpent(stack) !== Math.max(0, spent - 1) && stackSpent(stack) !== spent) continue;
     const have = positive(stack.quantity);
     const take = Math.min(have, need);
     if (take <= 0) continue;

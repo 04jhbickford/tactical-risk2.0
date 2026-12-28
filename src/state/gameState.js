@@ -549,10 +549,13 @@ function restoreGroupedAirRow(fromUnits, ownerId, row, quantity) {
   const used = wantsUsed ? (Number(row.movementUsed) || 0) : 0;
   const moved = !!row.moved;
   const raid = !!row.raid;
+  const wantsFlight = Object.prototype.hasOwnProperty.call(row, 'flightDistance');
+  const flight = wantsFlight ? (Number(row.flightDistance) || 0) : 0;
   const source = fromUnits.find((unit) => {
     if (!unit || unit.id || unit.type !== row.type || unit.owner !== ownerId) return false;
     if (!!unit.moved !== moved || !!unit.raid !== raid) return false;
     if (wantsUsed) return (Number(unit.movementUsed) || 0) === used;
+    if (wantsFlight) return (Number(unit.flightDistance) || 0) === flight;
     return !(Number(unit.movementUsed) > 0);
   });
   if (source) {
@@ -562,6 +565,7 @@ function restoreGroupedAirRow(fromUnits, ownerId, row, quantity) {
   const created = { type: row.type, quantity: qty, owner: ownerId };
   if (moved) created.moved = true;
   if (wantsUsed) created.movementUsed = used;
+  if (wantsFlight && flight > 0) created.flightDistance = flight;
   if (raid) created.raid = true;
   fromUnits.push(created);
 }
@@ -572,12 +576,15 @@ function takeMovedAir(toUnits, ownerId, row) {
   const nextMoved = row?.nextMoved !== false;
   const nextRaid = !!row?.nextRaid;
   const nextParadrop = !!row?.nextParadrop;
+  const wantsFlight = Object.prototype.hasOwnProperty.call(row || {}, 'nextFlightDistance');
+  const nextFlight = wantsFlight ? (Number(row.nextFlightDistance) || 0) : 0;
   return toUnits.find((unit) => {
     if (!unit || unit.id || unit.type !== row.type || unit.owner !== ownerId) return false;
     if (!!unit.moved !== nextMoved) return false;
     if (!!unit.paradropTurn !== nextParadrop) return false;
     if (wantsNext) return !unit.raid && (Number(unit.movementUsed) || 0) === nextUsed;
     if (Number(unit.movementUsed) > 0) return false;
+    if (wantsFlight && (Number(unit.flightDistance) || 0) !== nextFlight) return false;
     return !!unit.raid === nextRaid;
   }) || null;
 }
@@ -2360,12 +2367,13 @@ export class GameState {
 
   _canalDeniedMessage(from, to) {
     const canal = canalForStep(canalsForMap(getMap(this.mapId)), from, to);
-    if (canal?.id === 'suez' || (canal?.lands || []).length > 1) {
-      const sides = (canal?.lands || SUEZ_LAND_SIDES).join(' and ');
-      return `Suez Canal requires control of ${sides}`;
-    }
-    const land = canal?.lands?.[0] || 'Panama';
-    return `Panama Canal requires control of ${land}`;
+    const title = canal?.name
+      || (canal?.id === 'suez' ? 'Suez Canal' : null)
+      || (canal?.id === 'panama' ? 'Panama Canal' : null)
+      || 'Canal';
+    const lands = (canal?.lands || []).filter(Boolean);
+    if (!lands.length) return `${title} requires control of the canal`;
+    return `${title} requires control of ${lands.join(' and ')}`;
   }
 
   _stripDisabledUnitFamilies() {
@@ -4704,7 +4712,9 @@ export class GameState {
       // Only a plotted continuation passes airSpent. A normal combat move
       // still spends the catalog range from the territory it starts in.
       if (options.plotCourseStep) {
-        const spent = Math.max(0, Number(options.airSpent?.[airUnit.type]) || 0);
+        const spent = airUnit.movementUsed != null
+          ? Math.max(0, Number(airUnit.movementUsed) || 0)
+          : Math.max(0, Number(options.airSpent?.[airUnit.type]) || 0);
         movementRange = Math.max(0, catalogRange - spent);
       } else {
         // The territory origin belongs to stacks that already flew. An
@@ -4975,7 +4985,9 @@ export class GameState {
       if (options.plotCourseStep) {
         const spentKey = unitDef.isAir ? 'airSpent' : (unitDef.isSea ? 'seaSpent' : (tracksLand ? 'landSpent' : null));
         if (spentKey) {
-          const spent = Math.max(0, Number(options[spentKey]?.[moveUnit.type]) || 0);
+          const spent = moveUnit.movementUsed != null
+            ? Math.max(0, Number(moveUnit.movementUsed) || 0)
+            : Math.max(0, Number(options[spentKey]?.[moveUnit.type]) || 0);
           sourceStacks = sourceStacks.filter((unit) => (Number(unit.movementUsed) || 0) === spent);
         }
       } else if (unitDef.isAir && (moveUnit.remaining != null || moveUnit.movementUsed != null)) {
@@ -5072,6 +5084,9 @@ export class GameState {
           if (Object.prototype.hasOwnProperty.call(sourceUnit, 'movementUsed')) {
             row.movementUsed = Number(sourceUnit.movementUsed) || 0;
           }
+          if (Object.prototype.hasOwnProperty.call(sourceUnit, 'flightDistance')) {
+            row.flightDistance = Number(sourceUnit.flightDistance) || 0;
+          }
           // Plot Course clears moved only while it takes the stack. Movement
           // already spent means this stack had moved before this step.
           if ((Number(row.movementUsed) || 0) > 0) row.moved = true;
@@ -5141,6 +5156,8 @@ export class GameState {
           if (plain) {
             row.nextHasUsed = false;
             row.nextRaid = !!(raid && moveUnit.type === 'bomber');
+            const priorFlight = Number(row.flightDistance) || 0;
+            row.nextFlightDistance = priorFlight + hop;
           } else {
             row.nextHasUsed = true;
             row.nextMovementUsed = Math.min(maxAir, src + hop);
@@ -5572,7 +5589,9 @@ export class GameState {
           // A plotted step records the steps this click spent, not a
           // distance already stored for a different stack of the same type.
           if (options.plotCourseStep) {
-            const spent = Math.max(0, Number(options.airSpent?.[moveUnit.type]) || 0);
+            const spent = moveUnit.movementUsed != null
+              ? Math.max(0, Number(moveUnit.movementUsed) || 0)
+              : Math.max(0, Number(options.airSpent?.[moveUnit.type]) || 0);
             const hop = distance >= 999 ? 1 : distance;
             const written = this.airUnitOrigins[toTerritory][moveUnit.type];
             this.airUnitOrigins[toTerritory][moveUnit.type] = {

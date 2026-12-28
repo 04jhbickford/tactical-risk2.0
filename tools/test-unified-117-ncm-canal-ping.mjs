@@ -412,6 +412,168 @@ console.log('=== C ping lists every opponent since last turn start ===');
     rebound);
 }
 
+console.log('=== FIX-1 undo, plot, drag, save ===');
+{
+  const { createPlotSession, applyPlotStep } = await import(pathToFileURL(join(root, 'src/ui/plotCourse.js')).href);
+  const { selectionIncludesHitUnit } = await import(pathToFileURL(join(root, 'src/ui/mapPointer.js')).href);
+  const { classifyDragSelection, dragMovementRoute } = await import(pathToFileURL(join(root, 'src/map/dragPath.js')).href);
+  const fighterQty = (gs, name) => (gs.units[name] || [])
+    .filter((unit) => unit.type === 'fighter' && unit.owner === 'ger')
+    .reduce((sum, unit) => sum + (Number(unit.quantity) || 0), 0);
+  function flightBoard() {
+    const gs = classicGame();
+    gs.players = [
+      { id: 'ger', name: 'Germans', isAI: false },
+      { id: 'rus', name: 'Russians', isAI: false },
+    ];
+    gs.currentPlayerIndex = 0;
+    gs.playerState = { ger: { ipcs: 20 }, rus: { ipcs: 20 } };
+    for (const t of territories) gs.territoryState[t.name] = { owner: t.isWater ? null : 'ger' };
+    gs.territoryState.Russia = { owner: 'rus' };
+    gs.units = {
+      Germany: [{ type: 'fighter', owner: 'ger', quantity: 2 }],
+      'Karelia S.S.R.': [{ type: 'fighter', owner: 'ger', quantity: 4 }],
+      Russia: [{ type: 'infantry', owner: 'rus', quantity: 1 }],
+    };
+    gs._initFriendlyTerritoriesAtTurnStart();
+    return gs;
+  }
+  {
+    const gs = flightBoard();
+    gs.moveUnits('Germany', 'Russia', [{ type: 'fighter', quantity: 2 }], unitDefs);
+    gs.moveUnits('Karelia S.S.R.', 'Russia', [{ type: 'fighter', quantity: 4 }], unitDefs);
+    gs.undoLastMove();
+    check('undo returns all 4 Karelia fighters and leaves the Germany pair in Russia',
+      fighterQty(gs, 'Karelia S.S.R.') === 4 && fighterQty(gs, 'Germany') === 0 && fighterQty(gs, 'Russia') === 2,
+      { karelia: fighterQty(gs, 'Karelia S.S.R.'), russia: gs.units.Russia });
+  }
+  {
+    const gs = flightBoard();
+    gs.moveUnits('Karelia S.S.R.', 'Russia', [{ type: 'fighter', quantity: 4 }], unitDefs);
+    gs.moveUnits('Germany', 'Russia', [{ type: 'fighter', quantity: 2 }], unitDefs);
+    gs.undoLastMove();
+    const russiaLeft = (gs.units.Russia || []).filter((unit) => unit.type === 'fighter' && unit.owner === 'ger');
+    check('undo in the other order returns the Germany pair and leaves the Karelia stack',
+      fighterQty(gs, 'Germany') === 2
+        && fighterQty(gs, 'Karelia S.S.R.') === 0
+        && russiaLeft.length === 1
+        && russiaLeft[0].quantity === 4
+        && Number(russiaLeft[0].flightDistance) === 1,
+      { germany: fighterQty(gs, 'Germany'), russia: russiaLeft });
+  }
+  {
+    const gs = flightBoard();
+    gs.moveUnits('Germany', 'Russia', [{ type: 'fighter', quantity: 2 }], unitDefs);
+    gs.moveUnits('Karelia S.S.R.', 'Russia', [{ type: 'fighter', quantity: 4 }], unitDefs);
+    const saved = gs.toJSON();
+    const loaded = classicGame();
+    loaded.loadFromJSON(saved);
+    quiet(loaded);
+    loaded.undoLastMove();
+    check('undo after save/reload still returns the Karelia stack',
+      fighterQty(loaded, 'Karelia S.S.R.') === 4 && fighterQty(loaded, 'Russia') === 2,
+      { karelia: fighterQty(loaded, 'Karelia S.S.R.'), russia: loaded.units.Russia });
+    check('save keeps flightDistance on the remaining combat stack',
+      (saved.units.Russia || []).some((unit) => unit.type === 'fighter' && Number(unit.flightDistance) > 0),
+      saved.units.Russia);
+  }
+
+  function ncmSplit() {
+    const gs = classicGame();
+    gs.players = [{ id: 'ger', name: 'Germans', isAI: false }];
+    gs.playerState = { ger: { ipcs: 20 } };
+    gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+    for (const t of territories) gs.territoryState[t.name] = { owner: t.isWater ? null : 'ger' };
+    gs.units = {
+      Russia: [
+        { type: 'bomber', owner: 'ger', quantity: 2, movementUsed: 3 },
+        { type: 'fighter', owner: 'ger', quantity: 2, movementUsed: 3 },
+        { type: 'fighter', owner: 'ger', quantity: 4, movementUsed: 1 },
+      ],
+    };
+    gs._initFriendlyTerritoriesAtTurnStart();
+    return gs;
+  }
+  {
+    const gs = ncmSplit();
+    const session = createPlotSession({
+      from: 'Russia', selection: { 'fighter@1': 2 }, unitDefs, gameState: gs,
+    });
+    check('plot baseline for the 1-left fighters is their own spend',
+      session.baseline['fighter@1'] === 3, session.baseline);
+    const step = await applyPlotStep(gs, session, 'Karelia S.S.R.', unitDefs);
+    const left = (gs.units.Russia || []).filter((unit) => unit.type === 'fighter');
+    const arrived = (gs.units['Karelia S.S.R.'] || []).filter((unit) => unit.type === 'fighter');
+    check('plot moves only the 1-left fighters',
+      step.success === true
+        && left.length === 1 && left[0].quantity === 4 && (Number(left[0].movementUsed) || 0) === 1
+        && arrived.length === 1 && arrived[0].quantity === 2,
+      { step, left, arrived });
+    gs.undoLastMove();
+    const back = (gs.units.Russia || []).filter((unit) => unit.type === 'fighter');
+    check('undo of the plot step restores the 1-left group',
+      back.some((unit) => unit.quantity === 2 && (Number(unit.movementUsed) || 0) === 3)
+        && back.some((unit) => unit.quantity === 4 && (Number(unit.movementUsed) || 0) === 1),
+      back);
+  }
+  {
+    const gs = ncmSplit();
+    const session = createPlotSession({
+      from: 'Russia', selection: { 'fighter@3': 4 }, unitDefs, gameState: gs,
+    });
+    const step = await applyPlotStep(gs, session, 'Karelia S.S.R.', unitDefs);
+    const left = (gs.units.Russia || []).filter((unit) => unit.type === 'fighter');
+    check('plot of the 3-left fighters leaves the 1-left pair in Russia',
+      step.success === true && left.length === 1 && left[0].quantity === 2 && (Number(left[0].movementUsed) || 0) === 3,
+      { step, left });
+  }
+  {
+    const gs = ncmSplit();
+    const session = createPlotSession({
+      from: 'Russia',
+      selection: { 'fighter@1': 2, 'fighter@3': 4 },
+      unitDefs,
+      gameState: gs,
+    });
+    const step = await applyPlotStep(gs, session, 'Karelia S.S.R.', unitDefs);
+    const arrived = (gs.units['Karelia S.S.R.'] || []).filter((unit) => unit.type === 'fighter');
+    check('plot of both fighter groups keeps the two spends separate',
+      step.success === true
+        && arrived.some((unit) => unit.quantity === 2 && (Number(unit.movementUsed) || 0) === 4)
+        && arrived.some((unit) => unit.quantity === 4 && (Number(unit.movementUsed) || 0) === 2),
+      { step, arrived });
+  }
+  {
+    const gs = ncmSplit();
+    const sel = { 'fighter@1': 2 };
+    check('a split fighter selection starts a drag',
+      selectionIncludesHitUnit(sel, { unitType: 'fighter' }) === true);
+    const grouped = classifyDragSelection(sel, unitDefs);
+    check('drag classifies the split key as fighters with 1 left',
+      grouped.air.length === 1 && grouped.air[0].quantity === 2 && grouped.air[0].remaining === 1,
+      grouped.air);
+    const route = dragMovementRoute(gs, {
+      from: 'Russia', to: 'Karelia S.S.R.', playerId: 'ger', isCombatMove: false, selection: sel, unitDefs,
+    });
+    check('drag path for the 1-left group reaches Karelia',
+      route?.names?.[0] === 'Russia' && route?.names?.includes('Karelia S.S.R.'),
+      route);
+  }
+  {
+    const gs = classicGame();
+    gs.turnPingWindowStart = { usa: 4, ger: 1 };
+    const saved = gs.toJSON();
+    check('turn ping windows serialize',
+      saved.turnPingWindowStart?.usa === 4 && saved.turnPingWindowStart?.ger === 1,
+      saved.turnPingWindowStart);
+    const loaded = classicGame();
+    loaded.loadFromJSON(saved);
+    check('turn ping windows reload',
+      loaded.turnPingWindowStart?.usa === 4 && loaded.turnPingWindowStart?.ger === 1,
+      loaded.turnPingWindowStart);
+  }
+}
+
 if (failures) {
   console.error(`\n${failures} failed`);
   process.exit(1);

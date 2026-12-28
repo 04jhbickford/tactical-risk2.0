@@ -5,6 +5,7 @@
 export const CLASSIC_CANALS = Object.freeze([
   Object.freeze({
     id: 'panama',
+    name: 'Panama Canal',
     style: 'panama',
     lands: Object.freeze(['Panama']),
     seas: Object.freeze(['West Panama Sea Zone', 'Carribean Sea Zone']),
@@ -14,6 +15,7 @@ export const CLASSIC_CANALS = Object.freeze([
   }),
   Object.freeze({
     id: 'suez',
+    name: 'Suez Canal',
     style: 'suez',
     lands: Object.freeze(['Anglo Sudan Egypt', 'Syria Jordan']),
     seas: Object.freeze(['Red Sea Zone', 'East Mediteranean Sea Zone']),
@@ -56,6 +58,10 @@ export function canalForStep(canals, from, to) {
 }
 
 export function canalsForMap(map) {
-  if (Array.isArray(map?.canals)) return map.canals;
-  return CLASSIC_CANALS;
+  // A loaded map owns its canal list. An empty list means that map has none.
+  // Only a missing map falls back to Classic, so an old caller without a
+  // map id still sees Panama and Suez.
+  if (!map) return CLASSIC_CANALS;
+  if (Array.isArray(map.canals)) return map.canals;
+  return [];
 }
