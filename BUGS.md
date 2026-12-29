@@ -14,6 +14,8 @@ Reports 1587185809277194343, 1587246453611299001, and 1587246651544699006 (robfo
 
 Receipt: `node tools/test-unified-118-move-confirm.mjs` and `node tools/test-unified-118-cruiser-transports.mjs`.
 
+FIX-1: On a phone, with units selected, a tap on an unreachable own land or sea zone keeps the source and the unit selection. It does not switch the tray to that territory. Unreachable enemy land was already a no-op. A reachable highlighted dest still stages `Confirm move <name>?`. No refusal text.
+
 ## 12.28.26 — NCM air groups by movement left, Panama-style canal, turn-ping losses since last turn start
 
 Stamp `V2.81.57-unified.117`. Schema stays 13. `turnPingWindowStart` is additive; old saves omit it.

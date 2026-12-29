@@ -7141,11 +7141,8 @@ export class PlayerPanel {
       )) {
         return this.stagePendingMoveDest(territory.name);
       }
-      const owner = this.gameState.getOwner?.(territory.name);
-      const ownLand = !territory.isWater && owner === player.id;
-      if (territory.name !== this.selectedTerritory.name && (ownLand || territory.isWater)) {
-        return false;
-      }
+      // Unreachable own land, sea zone, or enemy land: keep the source and
+      // the unit selection. No refusal text.
       return true;
     }
 

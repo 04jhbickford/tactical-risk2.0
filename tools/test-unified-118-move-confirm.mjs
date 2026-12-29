@@ -197,6 +197,60 @@ console.log('=== unreachable dest is a no-op ===');
   check('a dest every selected unit can reach is legal', mixed === true);
 }
 
+console.log('=== phone tap on an unreachable dest keeps the selection ===');
+{
+  const wasMobile = document.documentElement.classList?.contains?.bind(document.documentElement.classList);
+  document.documentElement.classList = document.documentElement.classList || {};
+  document.documentElement.classList.contains = (name) => name === 'mobile-shell' || (wasMobile ? wasMobile(name) : false);
+
+  function phoneTap(phase, destName, selected) {
+    const gs = board(phase);
+    const panel = panelFor(gs);
+    panel.selectedTerritory = gs.territoryByName.Home;
+    panel.moveSelectedUnits = { ...selected };
+    panel.moveRefusal = '';
+    const handled = panel.handleMapDestinationClick(gs.territoryByName[destName]);
+    return { gs, panel, handled };
+  }
+
+  const own = phoneTap(TURN_PHASES.NON_COMBAT_MOVE, 'Far', { infantry: 2 });
+  check('phone tap on unreachable own land is handled and keeps the selection',
+    own.handled === true
+    && own.panel.selectedTerritory?.name === 'Home'
+    && own.panel.moveSelectedUnits.infantry === 2
+    && own.panel.movePendingDest == null
+    && !own.panel.moveRefusal,
+    { handled: own.handled, from: own.panel.selectedTerritory?.name, selected: own.panel.moveSelectedUnits, dest: own.panel.movePendingDest, refusal: own.panel.moveRefusal });
+
+  const sea = phoneTap(TURN_PHASES.NON_COMBAT_MOVE, 'Sea', { infantry: 2 });
+  check('phone tap on an unreachable sea zone is handled and keeps the selection',
+    sea.handled === true
+    && sea.panel.selectedTerritory?.name === 'Home'
+    && sea.panel.moveSelectedUnits.infantry === 2
+    && sea.panel.movePendingDest == null
+    && !sea.panel.moveRefusal,
+    { handled: sea.handled, from: sea.panel.selectedTerritory?.name, selected: sea.panel.moveSelectedUnits, dest: sea.panel.movePendingDest, refusal: sea.panel.moveRefusal });
+
+  const enemy = phoneTap(TURN_PHASES.COMBAT_MOVE, 'Far', { infantry: 1 });
+  check('phone tap on unreachable enemy land is handled and keeps the selection',
+    enemy.handled === true
+    && enemy.panel.selectedTerritory?.name === 'Home'
+    && enemy.panel.moveSelectedUnits.infantry === 1
+    && enemy.panel.movePendingDest == null
+    && !enemy.panel.moveRefusal,
+    { handled: enemy.handled, from: enemy.panel.selectedTerritory?.name, selected: enemy.panel.moveSelectedUnits, dest: enemy.panel.movePendingDest });
+
+  const reach = phoneTap(TURN_PHASES.NON_COMBAT_MOVE, 'Mid', { infantry: 1 });
+  check('phone tap on a reachable dest still stages the pending move',
+    reach.handled === true
+    && reach.panel.selectedTerritory?.name === 'Home'
+    && reach.panel.moveSelectedUnits.infantry === 1
+    && reach.panel.movePendingDest === 'Mid',
+    { handled: reach.handled, dest: reach.panel.movePendingDest, from: reach.panel.selectedTerritory?.name });
+
+  if (wasMobile) document.documentElement.classList.contains = wasMobile;
+}
+
 console.log('=== Esc / Cancel revert and deselect ===');
 {
   const gs = board(TURN_PHASES.NON_COMBAT_MOVE);
