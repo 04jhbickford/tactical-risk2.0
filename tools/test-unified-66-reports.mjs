@@ -165,7 +165,8 @@ console.log('=== 1. sea units cannot be written onto land ===');
   const water = legalMoveForDestination(gs, sea, atlantic, { 'ship:battleship_uk': 1 }, unitDefs);
   check('the same hull can still enter a sea zone', water.shipIds.includes('battleship_uk'));
   const mainSrc = readFileSync(join(root, 'src/main.js'), 'utf8');
-  check('the map drop uses the sea-legal ship ids', mainSrc.includes('{ shipIds: legal.shipIds }') && !mainSrc.includes('picked.shipIds'));
+  const panelSrc = readFileSync(join(root, 'src/ui/playerPanel.js'), 'utf8');
+  check('the map drop uses the sea-legal ship ids', panelSrc.includes('shipIds: legal.shipIds') && !mainSrc.includes('picked.shipIds'));
 
   gs.phase = GAME_PHASES.UNIT_PLACEMENT;
   gs.unitsPlacedThisRound = 0;

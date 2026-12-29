@@ -245,7 +245,7 @@ console.log('=== 9.22.26.01-UX and 9.22.26.09 gestures ===');
   check('drag does not start on empty map', pointerStartsUnitDrag({
     button: 0, turnPhase: 'combat_move', unitHit: null, selectedUnits: { infantry: 1 }, currentPlayerId: 'uk',
   }) === false);
-  check('main wires contextmenu to confirm-move', mainSrc.includes("action: 'confirm-move'") && mainSrc.includes('contextmenu'));
+  check('main wires contextmenu to a pending dest', mainSrc.includes('stagePendingMoveDest') && mainSrc.includes('contextmenu'));
   check('main starts unit drag only from pointerStartsUnitDrag', mainSrc.includes('pointerStartsUnitDrag'));
 }
 

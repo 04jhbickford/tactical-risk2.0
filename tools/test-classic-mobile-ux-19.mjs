@@ -29,8 +29,7 @@ assert.match(css, /\.lobby-phone-footer-opts/);
 assert.match(css, /\.hud-map-tools-btn\s*\{[\s\S]*?display:\s*none\s*!important/);
 
 const panel = readFileSync(join(root, 'src/ui/playerPanel.js'), 'utf8');
-assert.match(panel, /Attack \$\{destName\}/);
-assert.match(panel, /Confirm: Move to \$\{destName\}/);
+assert.match(panel, /confirmMoveLabel/);
 assert.match(panel, /Confirm: Capital in \$\{name\}/);
 assert.match(panel, /Confirm: Deploy in \$\{landName\}/);
 assert.match(panel, /End Phase · \$\{/);

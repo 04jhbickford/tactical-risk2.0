@@ -152,6 +152,11 @@ import {
   sharedMoveDestinations,
   territoryHasMovableUnits,
 } from '../state/combatMoveEligibility.js';
+import {
+  confirmMoveLabel,
+  everySelectedUnitCanReach,
+  previewUnitsForPendingMove,
+} from '../state/pendingMovePreview.js';
 import { airMoveGroupKey, airStackRemaining, combatAirReturnRange, hasLegalAirLandingFrom, parseAirMoveGroupKey, wasFriendlyAtTurnStart } from '../state/airLanding.js';
 import {
   factoriesAdjacentToSeaZone,
@@ -511,7 +516,7 @@ export function resolvePhoneMoveCta({ destName, isAttack = false, selectedSummar
   return {
     action: 'confirm-move',
     // Ready attack names the land. Move keeps the one-line Confirm: Move to X.
-    label: isAttack ? `Attack ${destName}` : `Confirm: Move to ${destName}`,
+    label: confirmMoveLabel(destName),
     disabled: !ready,
     selectUnits: !ready,
     primary: true,
@@ -1079,8 +1084,13 @@ export class PlayerPanel {
         this.plotCourseTo(name);
         return;
       }
-      this.movePendingDest = name || null;
-      this._scheduleRender();
+      if (!name) {
+        this.movePendingDest = null;
+        this._scheduleRender();
+        this.requestMapPaint?.();
+        return;
+      }
+      this.stagePendingMoveDest(name);
       return;
     }
     if (e.target.matches('.pp-air-landing-dropdown') && e.target.value && this.isAirLandingActive()) {
@@ -1834,6 +1844,52 @@ export class PlayerPanel {
     this._gestureRestored = false;
     this.clearAirLanding();
     this._scheduleRender();
+  }
+
+  // Esc / Cancel: drop the pending dest, the unit pick, and the source.
+  cancelMoveLoop() {
+    this.resetMovementUi();
+    this.selectedTerritory = null;
+    this._phoneDeployLandName = null;
+    this.selectedUnitType = null;
+    // Drop the saved gesture before publish. resetMovementUi clears
+    // _gestureRestored, and publish would otherwise revive the dest.
+    if (this.gameState) {
+      this.gameState.uiGesture = null;
+      this.gameState.uiGestureActive = false;
+    }
+    this._gestureRestored = true;
+    this._publishMoveGesture();
+    this._scheduleRender();
+  }
+
+  pendingMovePreviewUnits() {
+    if (!this.movePendingDest || !this.selectedTerritory || !this.gameState) return null;
+    return previewUnitsForPendingMove(
+      this.gameState,
+      this.selectedTerritory.name,
+      this.movePendingDest,
+      this.moveSelectedUnits,
+      this.unitDefs,
+    );
+  }
+
+  stagePendingMoveDest(destName) {
+    const from = this.selectedTerritory?.name;
+    if (!from || !destName) return false;
+    if (!everySelectedUnitCanReach(
+      this.gameState,
+      from,
+      destName,
+      this.moveSelectedUnits,
+      this.unitDefs,
+    )) return false;
+    this.movePendingDest = destName;
+    this.moveRefusal = '';
+    this.moveRefusalTarget = '';
+    this._scheduleRender();
+    this.requestMapPaint?.();
+    return true;
   }
 
   flushPeekForPhaseOrSeat({
@@ -2614,6 +2670,12 @@ export class PlayerPanel {
       }
       html += `</div>`;
       html += `<div class="pp-peek-primary-slot">`;
+      if (phaseOwnsMovementConfirm(turnPhase)
+        && (this.selectedTerritory
+          || this.movePendingDest
+          || Object.values(this.moveSelectedUnits || {}).some((qty) => Number(qty) > 0))) {
+        html += `<button type="button" class="pp-peek-max" data-action="cancel-move">Cancel</button>`;
+      }
       const pairLand = resolvePhoneDeployLandName({
         stagedLandName: this._phoneDeployLandName,
         selectedTerritory: this.selectedTerritory,
@@ -5211,7 +5273,13 @@ export class PlayerPanel {
       fromTerritory.name,
       this.moveSelectedUnits,
       this.unitDefs || {},
-    );
+    ).filter((row) => everySelectedUnitCanReach(
+      this.gameState,
+      fromTerritory.name,
+      row.name,
+      this.moveSelectedUnits,
+      this.unitDefs || {},
+    ));
     this._litMoveRows = rows;
     const sig = rows.map((row) => row.name).join('|');
     if (sig !== this._litMoveSig) {
@@ -6459,16 +6527,22 @@ export class PlayerPanel {
         // Handle destination selection
         if (action === 'select-dest') {
           const dest = btn.dataset.dest;
-          this.movePendingDest = dest;
-          this.moveRefusal = '';
-          this.moveRefusalTarget = '';
-          this._scheduleRender();
+          this.stagePendingMoveDest(dest);
           return;
         }
 
         // Handle confirm move
         if (action === 'confirm-move') {
           if (this.onAction && this.movePendingDest && this.selectedTerritory) {
+            if (!everySelectedUnitCanReach(
+              this.gameState,
+              this.selectedTerritory.name,
+              this.movePendingDest,
+              this.moveSelectedUnits,
+              this.unitDefs,
+            )) {
+              return;
+            }
             const legal = legalMoveForDestination(
               this.gameState,
               this.selectedTerritory.name,
@@ -6487,18 +6561,14 @@ export class PlayerPanel {
                 from: this.selectedTerritory.name,
                 to: this.movePendingDest,
                 units,
-                shipIds,
+                shipIds: legal.shipIds,
                 amphibiousShipIds,
                 cargoUnloads,
                 isAmphibiousUnload: legal.isAmphibiousUnload,
               });
               // Reset staged units and dest. Keep the from stack named
               // so the next wave can tap units → dest → Confirm again.
-              this.moveSelectedUnits = {};
-              this.movePendingDest = null;
-              if (this.selectedTerritory?.name) {
-                this._phoneDeployLandName = this.selectedTerritory.name;
-              }
+              this.cancelMoveLoop();
             } else {
               this.moveRefusal = moveRefusalSentence(
                 this.selectedTerritory.name,
@@ -6519,9 +6589,8 @@ export class PlayerPanel {
 
         // Handle cancel move
         if (action === 'cancel-move') {
-          this.moveSelectedUnits = {};
-          this.movePendingDest = null;
-          this._scheduleRender();
+          this.cancelMoveLoop();
+          this.requestMapPaint?.();
           return;
         }
 
@@ -7060,36 +7129,23 @@ export class PlayerPanel {
       destIsLegal: !!(phonePair && isValidDest),
     })) return false;
 
-    if (isValidDest) {
-      this.movePendingDest = territory.name;
-      this.moveRefusal = '';
-      this.moveRefusalTarget = '';
-      this._scheduleRender();
-      return true;
-    }
-
-    if (totalSelected > 0 && territory?.name && territory.name !== this.selectedTerritory.name) {
-      this.moveRefusalTarget = territory.name;
-      this.moveRefusal = largeTransportRefusal(
+    // Desktop left-click selects a source. Touch tap on a reachable dest
+    // stages the pending move. Unreachable dests do nothing.
+    if (isMobileShell() && totalSelected > 0) {
+      if (everySelectedUnitCanReach(
         this.gameState,
         this.selectedTerritory.name,
+        territory.name,
         this.moveSelectedUnits,
         this.unitDefs,
-        territory.name,
-      ) || moveRefusalSentence(
-        this.selectedTerritory.name,
-        this.moveSelectedUnits,
-        this.unitDefs,
-        territory.name,
-      );
-      this._moveRefusalKey = `${this.selectedTerritory.name}|${JSON.stringify(this.moveSelectedUnits || {})}`;
-      noteMoveRefused(this.gameState, {
-        from: this.selectedTerritory.name,
-        to: territory.name,
-        selection: this.moveSelectedUnits,
-        gate: 'tap',
-      });
-      this._scheduleRender();
+      )) {
+        return this.stagePendingMoveDest(territory.name);
+      }
+      const owner = this.gameState.getOwner?.(territory.name);
+      const ownLand = !territory.isWater && owner === player.id;
+      if (territory.name !== this.selectedTerritory.name && (ownLand || territory.isWater)) {
+        return false;
+      }
       return true;
     }
 

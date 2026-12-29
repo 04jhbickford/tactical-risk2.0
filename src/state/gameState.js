@@ -154,6 +154,7 @@ import {
   cargoLimitsForHull,
   isCargoHull,
   orderedCargoHulls,
+  bombardShotsForShip,
   LARGE_TRANSPORTS,
 } from './techStats.js';
 import {
@@ -7638,17 +7639,20 @@ export class GameState {
         // In A&A, only battleships and cruisers can shore bombard
         if (unit.type === 'battleship' || unit.type === 'cruiser') {
           const bombardValue = def.attack;
+          const shots = bombardShotsForShip(this, unit);
           for (let i = 0; i < unit.quantity; i++) {
-            const roll = this._rollDie({
-              context: 'bombard',
-              side: 'attacker',
-              unit: unit.type,
-              need: bombardValue,
-              playerSeat: attackerId,
-            });
-            const isHit = roll <= bombardValue;
-            rolls.push({ unit: unit.type, roll, hit: isHit, source: connName });
-            if (isHit) hits++;
+            for (let shot = 0; shot < shots; shot++) {
+              const roll = this._rollDie({
+                context: 'bombard',
+                side: 'attacker',
+                unit: unit.type,
+                need: bombardValue,
+                playerSeat: attackerId,
+              });
+              const isHit = roll <= bombardValue;
+              rolls.push({ unit: unit.type, roll, hit: isHit, source: connName });
+              if (isHit) hits++;
+            }
           }
         }
       }

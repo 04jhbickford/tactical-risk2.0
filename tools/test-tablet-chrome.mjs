@@ -2232,7 +2232,7 @@ console.log('=== V2.81.36 sea hairline + tech Confirm + mixed-stack select ===')
       destName: 'West Russia',
       isAttack: true,
       selectedSummary: '4 infantry · 2 tank · 1 fighter',
-    })?.label === 'Attack West Russia'
+    })?.label === 'Confirm move West Russia?'
     && resolvePhonePeekHint(GAME_PHASES.PLAYING, TURN_PHASES.COMBAT_MOVE, 'infantry', {
       territoryName: 'Ukraine S.S.R.',
       destName: 'West Russia',
@@ -2407,14 +2407,14 @@ console.log('=== V2.81.51 combat / fortify purchase-class Confirm ===');
     && remainingUnstagedOfType({ available: 2, staged: 2 }) === 0
     && nextStagedCount({ current: 0, available: 3 }) === 1
     && nextStagedCount({ current: 2, available: 3 }) === 3);
-  check('named Confirm is Confirm: Move to / Attack X; ghost until units stage',
-    resolvePhoneMoveCta({ destName: 'West Russia' })?.label === 'Confirm: Move to West Russia'
+  check('named Confirm is Confirm move N?; ghost until units stage',
+    resolvePhoneMoveCta({ destName: 'West Russia' })?.label === 'Confirm move West Russia?'
     && resolvePhoneMoveCta({ destName: 'West Russia' })?.selectUnits === true
     && resolvePhoneMoveCta({ destName: 'West Russia' })?.disabled === true
     && resolvePhoneMoveCta({
       destName: 'West Russia',
       selectedSummary: '2 infantry',
-    })?.label === 'Confirm: Move to West Russia'
+    })?.label === 'Confirm move West Russia?'
     && resolvePhoneMoveCta({
       destName: 'West Russia',
       selectedSummary: '2 infantry',
@@ -2423,13 +2423,12 @@ console.log('=== V2.81.51 combat / fortify purchase-class Confirm ===');
       destName: 'West Russia',
       isAttack: true,
       selectedSummary: '2 infantry · 1 tank',
-    })?.label === 'Attack West Russia'
+    })?.label === 'Confirm move West Russia?'
     && resolvePhoneMoveCta({}) === null);
   check('phone move icon path stages instead of execute-move',
     /shouldStagePhoneMoveIcon/.test(panelSrc)
     && /remainingUnstagedOfType/.test(panelSrc)
-    && /Confirm: Move to \$\{destName\}/.test(panelSrc)
-    && /Attack \$\{destName\}/.test(panelSrc));
+    && /confirmMoveLabel/.test(panelSrc));
 }
 
 if (failures) {

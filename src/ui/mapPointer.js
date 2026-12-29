@@ -1,7 +1,8 @@
 // Desktop map gestures during combat move and non-combat move.
-// Left-click selects a territory. Right-click confirms the selected units'
-// move. A unit drag starts only when the pointer goes down on a unit that
-// is already selected; everything else pans the map.
+// Left-click selects a territory. Right-click stages a pending destination
+// for the selected units; Confirm commits. A unit drag starts only when
+// the pointer goes down on a unit that is already selected; everything
+// else pans the map.
 
 const MOVE_PHASES = new Set(['combat_move', 'non_combat_move']);
 
@@ -56,6 +57,24 @@ export function rightClickConfirmsMove({
   destLegal = false,
 } = {}) {
   if (button !== 2) return false;
+  if (!isMovementTurnPhase(turnPhase)) return false;
+  return !!hasSelection && !!destLegal;
+}
+
+// Right-click now stages the pending dest. Confirm commits it.
+export function rightClickStagesMove(opts = {}) {
+  return rightClickConfirmsMove(opts);
+}
+
+// Touch has no right-click. A tap on a highlighted reachable dest while
+// units are selected stages the same pending move.
+export function tapStagesMove({
+  turnPhase = null,
+  hasSelection = false,
+  destLegal = false,
+  touch = false,
+} = {}) {
+  if (!touch) return false;
   if (!isMovementTurnPhase(turnPhase)) return false;
   return !!hasSelection && !!destLegal;
 }
