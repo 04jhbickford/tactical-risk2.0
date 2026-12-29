@@ -53,7 +53,7 @@ import {
   garrisonHitAllowed,
 } from '../state/garrison.js';
 import { battleBoardStat, formatBattleBoardStat, rollCombatSide } from '../state/combatRoll.js';
-import { artillerySupportPerGun } from '../state/techStats.js';
+import { artillerySupportPerGun, bombardShotsForShip } from '../state/techStats.js';
 import { defendingAaNeed } from '../state/radioDeception.js';
 
 export {
@@ -866,14 +866,17 @@ export class CombatUI {
 
         // Ships that can bombard: battleships (attack 4) and cruisers (attack 3)
         if (unit.type === 'battleship' || unit.type === 'cruiser') {
+          const shots = bombardShotsForShip(this.gameState, unit);
           for (let i = 0; i < unit.quantity; i++) {
-            rolls.push({
-              unit: unit.type,
-              source: connName,
-              attackValue: def.attack,
-              roll: null,  // Will be set when fired
-              hit: null
-            });
+            for (let shot = 0; shot < shots; shot++) {
+              rolls.push({
+                unit: unit.type,
+                source: connName,
+                attackValue: def.attack,
+                roll: null,  // Will be set when fired
+                hit: null
+              });
+            }
           }
         }
       }

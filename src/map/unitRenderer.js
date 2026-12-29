@@ -46,6 +46,8 @@ export class UnitRenderer {
 
     // Phone tray selection — gold halo on matching stacks. Desktop unused.
     this.highlightUnitType = null;
+    // Local pending-move preview. Null means draw the live board.
+    this.previewUnits = null;
 
     // Load unit images per faction
     this.factionUnitImages = {}; // factionId -> { unitType -> Image }
@@ -98,7 +100,7 @@ export class UnitRenderer {
     const spacingY = iconSize + 8;
 
     for (const territory of this._unitTerritoryNames()) {
-      const placements = this.gameState.units[territory] || [];
+      const placements = this._placementsAt(territory);
       const t = this.territoryByName[territory];
       if (!t) continue;
 
@@ -146,8 +148,14 @@ export class UnitRenderer {
     }
   }
 
+  _placementsAt(territory) {
+    const source = this.previewUnits || this.gameState?.units || {};
+    return source[territory] || [];
+  }
+
   _unitTerritoryNames() {
-    const names = new Set(Object.keys(this.gameState?.units || {}));
+    const source = this.previewUnits || this.gameState?.units || {};
+    const names = new Set(Object.keys(source));
     for (const row of Object.values(this.gameState?.radioDeception || {})) {
       if (row?.territory) names.add(row.territory);
     }

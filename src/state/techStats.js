@@ -23,8 +23,8 @@ export const BATTLE_SPHERE_STAT_TECH = Object.freeze({
     description: 'Transports carry 3 units if one is infantry',
   }),
   [CRUISER_TRANSPORTS]: Object.freeze({
-    name: 'Cruiser Transports',
-    description: 'Each cruiser carries 1 ground unit',
+    name: 'Advanced Cruiser Transports',
+    description: 'Each cruiser can now transport 1x ground unit (AA gun, tank, infantry, or artillery), and functions the same as a transport and follows all rules for transports. The cruiser still retains all abilities of a cruiser including shore bombardment, and acting as a combat naval unit. Cruisers now get two bombardment shots in each shore bombardment.',
   }),
   [ADVANCED_ARTILLERY]: Object.freeze({
     name: 'Advanced Artillery',
@@ -79,12 +79,25 @@ export function transportCargoLimits(gameState, ownerId) {
     : { maxUnits: 2, maxNonInfantry: 1 };
 }
 
-// Transports always. A cruiser only while its owner has Cruiser Transports.
+// Transports always. A cruiser only while its owner has Advanced Cruiser Transports.
 // Large Transports does not change that cruiser's one slot.
 export function isCargoHull(unit, gameState) {
   if (!unit) return false;
   if (unit.type === 'transport') return true;
   return unit.type === 'cruiser' && playerHasTech(gameState, unit.owner, CRUISER_TRANSPORTS);
+}
+
+// Cruisers fire one shore-bombardment shot. Advanced Cruiser Transports
+// gives each cruiser a second shot at the same attack value. Battleships stay at one.
+export function cruiserBombardShots(gameState, ownerId) {
+  return playerHasTech(gameState, ownerId, CRUISER_TRANSPORTS) ? 2 : 1;
+}
+
+export function bombardShotsForShip(gameState, unit) {
+  if (!unit) return 0;
+  if (unit.type === 'battleship') return 1;
+  if (unit.type === 'cruiser') return cruiserBombardShots(gameState, unit.owner);
+  return 0;
 }
 
 export function cargoLimitsForHull(gameState, unit) {

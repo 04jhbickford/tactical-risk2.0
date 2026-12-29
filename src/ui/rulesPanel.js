@@ -48,7 +48,7 @@ export const BATTLE_SPHERE_TECH_GROUPS = Object.freeze([
     techs: Object.freeze([
       { id: 'superSubs', name: 'Super Submarines', text: 'Submarines attack 1 higher.' },
       { id: 'advancedNavalRange', name: 'Advanced Naval Range', text: 'Naval units, including transports and submarines, move 1 farther.' },
-      { id: 'cruiserTransports', name: 'Cruiser Transports', text: 'Each cruiser carries 1 ground unit of any type a transport can carry. The cruiser still fights as a cruiser. If it is sunk, the cargo is lost.' },
+      { id: 'cruiserTransports', name: 'Advanced Cruiser Transports', text: 'Each cruiser can now transport 1x ground unit (AA gun, tank, infantry, or artillery), and functions the same as a transport and follows all rules for transports. The cruiser still retains all abilities of a cruiser including shore bombardment, and acting as a combat naval unit. Cruisers now get two bombardment shots in each shore bombardment.' },
       { id: 'expandedCarriers', name: 'Expanded Carriers', text: 'Carriers carry 3 aircraft.' },
       { id: 'largeTransports', name: 'Large Transports', text: 'Transports carry 3 units, and at most 2 of them may be units other than infantry.' },
     ]),

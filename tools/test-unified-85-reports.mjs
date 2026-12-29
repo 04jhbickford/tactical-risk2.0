@@ -608,13 +608,19 @@ console.log('=== G. phone peek refusal and destination cache ===');
   panel.territories = gs.territoryByName;
   panel.selectedTerritory = gs.territoryByName.Persia;
   panel.moveSelectedUnits = { armour: 1 };
+  const wasMobile = document.documentElement.classList.contains;
+  document.documentElement.classList.contains = (name) => name === 'mobile-shell' || wasMobile(name);
   const tapped = panel.handleMapDestinationClick(gs.territoryByName['Anglo Sudan Egypt']);
+  document.documentElement.classList.contains = wasMobile;
   const peek = panel._renderPhonePeekRow(gs.currentPlayer, gs.phase, gs.turnPhase);
   check('a tap on a dark land is handled', tapped === true);
+  check('an unreachable dest does not stage a pending move',
+    panel.movePendingDest == null
+    && panel.selectedTerritory?.name === 'Persia',
+    { tapped, dest: panel.movePendingDest });
   check('the phone peek status shows the refusal',
-    peek.includes('role="status"')
-    && peek.includes("Tank in Persia can't reach Anglo Sudan Egypt")
-    && !peek.includes('Tap a highlighted land'),
+    !peek.includes("can't reach")
+    && panel.moveRefusal === '',
     peek);
   panel.moveSelectedUnits = {};
   const cleared = panel._renderPhonePeekRow(gs.currentPlayer, gs.phase, gs.turnPhase);

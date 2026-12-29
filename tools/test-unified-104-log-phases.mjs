@@ -1,4 +1,4 @@
-// V2.81.57-unified.117 — right-pane Log keeps every phase across save, sync, and reload.
+// V2.81.57-unified.118 — right-pane Log keeps every phase across save, sync, and reload.
 // Run: node tools/test-unified-104-log-phases.mjs
 
 import { readFileSync } from 'node:fs';
@@ -46,7 +46,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } = await import(pathToFileURL(join(
 const { ActionLog, buildLogDisclosure, lossSectionsForLog, panelLogView } = await import(pathToFileURL(join(root, 'src/ui/actionLog.js')).href);
 const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')).href);
 
-const STAMP = 'V2.81.57-unified.117';
+const STAMP = 'V2.81.57-unified.118';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -174,14 +174,14 @@ function observerTree(saved) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.117', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.118', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .104', [
-    'name="tr-game-version" content="V2.81.57-unified.117"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.117'",
-    "var LOCKED = 'V2.81.57-unified.117'",
-    'style.css?v=V2.81.57-unified.117',
-    'src/main.js?v=V2.81.57-unified.117',
+    'name="tr-game-version" content="V2.81.57-unified.118"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.118'",
+    "var LOCKED = 'V2.81.57-unified.118'",
+    'style.css?v=V2.81.57-unified.118',
+    'src/main.js?v=V2.81.57-unified.118',
   ].every((pin) => html.includes(pin)));
   check('no .104 pin remains', !html.includes('unified.103'));
 }

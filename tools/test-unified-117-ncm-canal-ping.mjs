@@ -1,4 +1,4 @@
-// V2.81.57-unified.117 — NCM air groups by movement left, Panama-style
+// V2.81.57-unified.118 — NCM air groups by movement left, Panama-style
 // canal hops, turn ping losses since the last turn started.
 // Run: node tools/test-unified-117-ncm-canal-ping.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.117';
+const STAMP = 'V2.81.57-unified.118';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -101,7 +101,7 @@ function classicGame() {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.117', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.118', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .117', [
     `name="tr-game-version" content="${STAMP}"`,

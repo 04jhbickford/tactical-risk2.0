@@ -1,4 +1,4 @@
-// V2.81.57-unified.117 — Cruiser Transports and Start with Random Tech.
+// V2.81.57-unified.118 — Cruiser Transports and Start with Random Tech.
 // Run: node tools/test-unified-95-cruiser-transports-random-tech.mjs
 
 import { readFileSync } from 'fs';
@@ -129,14 +129,14 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.117', GAME_VERSION === 'V2.81.57-unified.117');
+  check('display stamp is V2.81.57-unified.118', GAME_VERSION === 'V2.81.57-unified.118');
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .97', [
-    'name="tr-game-version" content="V2.81.57-unified.117"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.117'",
-    "var LOCKED = 'V2.81.57-unified.117'",
-    'style.css?v=V2.81.57-unified.117',
-    'src/main.js?v=V2.81.57-unified.117',
+    'name="tr-game-version" content="V2.81.57-unified.118"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.118'",
+    "var LOCKED = 'V2.81.57-unified.118'",
+    'style.css?v=V2.81.57-unified.118',
+    'src/main.js?v=V2.81.57-unified.118',
   ].every((pin) => html.includes(pin)));
   check('no .94 pin remains', !html.includes('unified.94') && !versionFile.includes('unified.94'));
   const live = battleSphereResearchIds();
@@ -146,9 +146,10 @@ console.log('=== stamp ===');
     && !researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'classic' }).includes('cruiserTransports')
     && !researchableTechIds(Object.keys(TECHNOLOGIES), { techSet: 'expanded' }).includes('cruiserTransports'));
   const info = resolveTechInfo('cruiserTransports', TECHNOLOGIES, { techSet: 'battleSphere' });
-  check('one-line tech description',
-    info?.name === 'Cruiser Transports'
-    && info.description === 'Each cruiser carries 1 ground unit'
+  check('Advanced Cruiser Transports copy',
+    info?.name === 'Advanced Cruiser Transports'
+    && info.description.includes('two bombardment shots')
+    && info.description.includes('1x ground unit')
     && !info.description.includes('\n')
     && !/[<>]/.test(info.description));
   check('unit costs and cruiser stats are unchanged',

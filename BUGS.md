@@ -2,6 +2,20 @@
 
 ---
 
+## 12.29.26 — Pending move confirm, Advanced Cruiser Transports
+
+Stamp `V2.81.57-unified.118`. Schema stays 13.
+
+Combat Move and Non-Combat Move use a pending loop: left-click selects the source, the player picks units, right-click (or a phone tap on a highlighted dest) stages the dest and shows those units there on the map, then `Confirm move <name>?` commits. The live board and online state stay unchanged until Confirm. An unreachable dest does nothing. Escape and Cancel revert the pending dest and deselect the source and units. Undo, Plot Course, drag-to-stage, and NCM aircraft groups by movement left stay on this loop.
+
+Battle Sphere Naval tech Cruiser Transports is now Advanced Cruiser Transports. The id `cruiserTransports` is unchanged so old saves still resolve. Each cruiser still carries one ground unit under transport rules. With the tech, each cruiser fires two shore-bombardment shots; without it, one. Battleships stay at one.
+
+Reports 1587185809277194343, 1587246453611299001, and 1587246651544699006 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-118-move-confirm.mjs` and `node tools/test-unified-118-cruiser-transports.mjs`.
+
+FIX-1: On a phone, with units selected, a tap on an unreachable own land or sea zone keeps the source and the unit selection. It does not switch the tray to that territory. Unreachable enemy land was already a no-op. A reachable highlighted dest still stages `Confirm move <name>?`. No refusal text.
+
 ## 12.28.26 — NCM air groups by movement left, Panama-style canal, turn-ping losses since last turn start
 
 Stamp `V2.81.57-unified.117`. Schema stays 13. `turnPingWindowStart` is additive; old saves omit it.

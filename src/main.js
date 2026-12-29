@@ -51,7 +51,8 @@ import {
 import { TerritoryTooltip } from './ui/territoryTooltip.js';
 import { PurchasePopup } from './ui/purchasePopup.js';
 import { MovementUI } from './ui/movementUI.js';
-import { pointerStartsUnitDrag, rightClickConfirmsMove, unitGestureSource } from './ui/mapPointer.js';
+import { pointerStartsUnitDrag, rightClickStagesMove, unitGestureSource } from './ui/mapPointer.js';
+import { everySelectedUnitCanReach } from './state/pendingMovePreview.js';
 import { applyRemoteMovementReset } from './ui/movementReset.js';
 import { dragMovementRoute } from './map/dragPath.js';
 import { plotCurrentName, plotDragSteps } from './ui/plotCourse.js';
@@ -3402,8 +3403,8 @@ async function init() {
     }
   });
 
-  // Desktop combat / non-combat: right-click a legal destination confirms
-  // the selected units. Left-click only selects the territory.
+  // Desktop combat / non-combat: right-click a legal destination stages
+  // the pending move. Confirm commits. Unreachable dests do nothing.
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     if (!gameState || gameState.currentPlayer?.isAI) return;
@@ -3412,31 +3413,18 @@ async function init() {
     const hasSelection = Object.values(selected).some((qty) => Number(qty) > 0);
     const hit = territoryUnderPointer(e.clientX, e.clientY);
     const from = playerPanel.selectedTerritory;
-    const isCombatMove = gameState.turnPhase === TURN_PHASES.COMBAT_MOVE;
-    const dests = (hit && from)
-      ? playerPanel._getValidDestinations(from, gameState.currentPlayer, isCombatMove)
-      : [];
-    const destLegal = !!(hit && dests.some((d) => d.name === hit.name));
-    if (!rightClickConfirmsMove({
+    const destLegal = !!(hit && from && everySelectedUnitCanReach(
+      gameState, from.name, hit.name, selected, unitDefs,
+    ));
+    if (!rightClickStagesMove({
       button: 2,
       turnPhase: gameState.turnPhase,
       hasSelection,
       destLegal,
     })) {
-      if (hasSelection && from && hit && !destLegal) {
-        playerPanel.refuseMove(hit.name);
-        noteMoveRefused(gameState, {
-          from: from.name,
-          to: hit.name,
-          selection: selected,
-          gate: 'right_click',
-        });
-        playerPanel._scheduleRender?.();
-      }
       return;
     }
-    playerPanel.movePendingDest = hit.name;
-    playerPanel._dispatchAction({ dataset: { action: 'confirm-move' } });
+    playerPanel.stagePendingMoveDest(hit.name);
     camera.dirty = true;
   });
 
@@ -3650,6 +3638,11 @@ async function init() {
   });
 
   canvas.addEventListener('mouseup', async (e) => {
+    if (e.button === 2) {
+      camera.onMouseUp();
+      canvas.classList.remove('panning');
+      return;
+    }
     const wasDrag = camera.onMouseUp();
     canvas.classList.remove('panning');
     canvas.classList.remove('dragging-units');
@@ -3685,75 +3678,8 @@ async function init() {
       }
 
       if (validDest) {
-        // Execute the move
-        playerPanel.movePendingDest = hit.name;
-
-        // Confirm the move. Ship ids are the ones that can enter this sea
-        // zone, so an empty carrier still sails and a hull cannot land. Unit
-        // stacks are the ones that can actually enter this hex, so a bomber
-        // is not blocked by infantry that was selected with it.
-        const legal = legalMoveForDestination(
-          gameState,
-          dragSourceTerritory.name,
-          hit.name,
-          playerPanel.moveSelectedUnits || {},
-          unitDefs,
-        );
-        const amphibious = legal.isAmphibiousUnload;
-        if (amphibious && playerPanel.onAction) {
-          playerPanel.onAction('execute-move', {
-            from: dragSourceTerritory.name,
-            to: hit.name,
-            units: legal.units,
-            shipIds: [],
-            amphibiousShipIds: legal.amphibiousShipIds,
-            cargoUnloads: legal.cargoUnloads,
-            isAmphibiousUnload: true,
-          });
-        }
-        const result = amphibious ? { success: false } : await moveUnitsWithRaidPrompt(
-          gameState,
-          dragSourceTerritory.name,
-          hit.name,
-          legal.units,
-          unitDefs,
-          { shipIds: legal.shipIds },
-        );
-
-        if (result.success) {
-          actionLog.logMove(
-            dragSourceTerritory.name,
-            hit.name,
-            legal.units,
-            gameState.currentPlayer,
-          );
-          for (const line of result.paradropLines || []) {
-            actionLog.log('paradrop', { message: line, color: gameState.currentPlayer?.color });
-          }
-          if (result.paradropLines?.length) hud._renderClarity?.();
-          syncManager?.pushStateNow?.();
-          playerPanel.moveSelectedUnits = {};
-          playerPanel.movePendingDest = null;
-          playerPanel.moveRefusal = '';
-        } else if (!amphibious) {
-          playerPanel.refuseMove(hit.name);
-          noteMoveRefused(gameState, {
-            from: dragSourceTerritory.name,
-            to: hit.name,
-            selection: playerPanel.moveSelectedUnits,
-            gate: 'move_units',
-          });
-          playerPanel._scheduleRender?.();
-        }
-      } else if (hit && dragSourceTerritory) {
-        playerPanel.refuseMove(hit.name);
-        noteMoveRefused(gameState, {
-          from: dragSourceTerritory.name,
-          to: hit.name,
-          selection: playerPanel.moveSelectedUnits,
-          gate: 'drag',
-        });
-        playerPanel._scheduleRender?.();
+        // Drag stages the same pending dest as a right-click. Confirm commits.
+        playerPanel.stagePendingMoveDest(hit.name);
       }
 
       // Clear drag state
@@ -4089,7 +4015,7 @@ async function init() {
 
     if (e.key === 'Escape') {
       selectedTerritory = null;
-      playerPanel.setSelectedTerritory(null);
+      playerPanel.cancelMoveLoop();
       camera.dirty = true;
     }
 
@@ -4360,6 +4286,7 @@ async function init() {
 
         // Units
         if (unitRenderer) {
+          unitRenderer.previewUnits = playerPanel.pendingMovePreviewUnits?.() || null;
           unitRenderer.render(ctx, camera.zoom);
         }
 
