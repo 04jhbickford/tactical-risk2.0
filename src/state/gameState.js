@@ -20,6 +20,8 @@ import {
   applyAirLandingPlan,
   buildLandingPlan,
   clearPendingLandingDestinations,
+  airStackRemaining,
+  airStackSpent,
   combatAirReturnRange,
   hasLegalAirLandingFrom,
   looseAirOverWater,
@@ -93,6 +95,7 @@ import {
   resolveMapId,
   UNKNOWN_MAP_MESSAGE,
 } from '../map/mapRegistry.js';
+import { canalForStep, canalsForMap } from './canals.js';
 import { landBridgeSeaZoneOverride, landBridgeStrokeSeaZones } from '../map/landBridges.js';
 import { getBoard } from '../map/boardCatalog.js';
 import { applyPacificRoundVictory } from '../map/pacificVictory.js';
@@ -432,39 +435,14 @@ export const LAND_BRIDGES = CLASSIC_LAND_BRIDGES;
 // never block.
 const BRIDGE_BLOCKING_SHIPS = new Set(['submarine', 'destroyer', 'cruiser', 'battleship', 'carrier']);
 
-// Panama canal. The map spells the eastern zone "Carribean". Both spellings
-// are the same gate. The two sea zones stay separate and adjacent; the hop
-// costs one naval movement and requires control of Panama.
-const PANAMA_CANAL_STEPS = Object.freeze([
-  Object.freeze(['Carribean Sea Zone', 'West Panama Sea Zone']),
-  Object.freeze(['Caribbean Sea Zone', 'West Panama Sea Zone']),
-]);
-
-function isPanamaCanalStep(from, to) {
-  return PANAMA_CANAL_STEPS.some(([a, b]) => (
-    (a === from && b === to) || (b === from && a === to)
-  ));
-}
-
-// Suez. The classic map spells the northern zone "East Mediteranean"
-// (one r). The other spelling is the same gate if a caller uses it.
-// The two sea zones are already adjacent on the classic map. This gate
-// does not add a new border. Pacific has neither zone.
+// Suez land sides stay adjacent for land movement. Canal hops themselves
+// come from the map's canal list (Panama-style: one land; Suez: two lands).
 const SUEZ_RED_SEA = 'Red Sea Zone';
-const SUEZ_EAST_MED = 'East Mediteranean Sea Zone';
-const SUEZ_CANAL_STEPS = Object.freeze([
-  Object.freeze([SUEZ_RED_SEA, SUEZ_EAST_MED]),
-  Object.freeze([SUEZ_RED_SEA, 'East Mediterranean Sea Zone']),
-]);
 const SUEZ_LAND_SIDES = Object.freeze(['Anglo Sudan Egypt', 'Syria Jordan']);
 const RED_SEA_ARABIA_BRIDGE = Object.freeze(['Italian East Africa', 'Saudi Arabia']);
 
 function isSamePair(from, to, a, b) {
   return (from === a && to === b) || (from === b && to === a);
-}
-
-function isSuezCanalStep(from, to) {
-  return SUEZ_CANAL_STEPS.some(([a, b]) => isSamePair(from, to, a, b));
 }
 
 function isSuezLandPair(from, to) {
@@ -571,10 +549,13 @@ function restoreGroupedAirRow(fromUnits, ownerId, row, quantity) {
   const used = wantsUsed ? (Number(row.movementUsed) || 0) : 0;
   const moved = !!row.moved;
   const raid = !!row.raid;
+  const wantsFlight = Object.prototype.hasOwnProperty.call(row, 'flightDistance');
+  const flight = wantsFlight ? (Number(row.flightDistance) || 0) : 0;
   const source = fromUnits.find((unit) => {
     if (!unit || unit.id || unit.type !== row.type || unit.owner !== ownerId) return false;
     if (!!unit.moved !== moved || !!unit.raid !== raid) return false;
     if (wantsUsed) return (Number(unit.movementUsed) || 0) === used;
+    if (wantsFlight) return (Number(unit.flightDistance) || 0) === flight;
     return !(Number(unit.movementUsed) > 0);
   });
   if (source) {
@@ -584,6 +565,7 @@ function restoreGroupedAirRow(fromUnits, ownerId, row, quantity) {
   const created = { type: row.type, quantity: qty, owner: ownerId };
   if (moved) created.moved = true;
   if (wantsUsed) created.movementUsed = used;
+  if (wantsFlight && flight > 0) created.flightDistance = flight;
   if (raid) created.raid = true;
   fromUnits.push(created);
 }
@@ -594,12 +576,15 @@ function takeMovedAir(toUnits, ownerId, row) {
   const nextMoved = row?.nextMoved !== false;
   const nextRaid = !!row?.nextRaid;
   const nextParadrop = !!row?.nextParadrop;
+  const wantsFlight = Object.prototype.hasOwnProperty.call(row || {}, 'nextFlightDistance');
+  const nextFlight = wantsFlight ? (Number(row.nextFlightDistance) || 0) : 0;
   return toUnits.find((unit) => {
     if (!unit || unit.id || unit.type !== row.type || unit.owner !== ownerId) return false;
     if (!!unit.moved !== nextMoved) return false;
     if (!!unit.paradropTurn !== nextParadrop) return false;
     if (wantsNext) return !unit.raid && (Number(unit.movementUsed) || 0) === nextUsed;
     if (Number(unit.movementUsed) > 0) return false;
+    if (wantsFlight && (Number(unit.flightDistance) || 0) !== nextFlight) return false;
     return !!unit.raid === nextRaid;
   }) || null;
 }
@@ -806,6 +791,9 @@ export class GameState {
     // Turn events for turn summary modal (multiplayer)
     // Tracks battles, territory captures, etc. for showing what happened during other players' turns
     this.turnEvents = [];
+    // Per-seat turnEvents index at the start of that seat's current/last turn.
+    // Additive. Old saves omit it; the ping bind then seeds from the live count.
+    this.turnPingWindowStart = {};
     // Whole-match log in turn-ping shape, one section per player turn.
     this.matchLog = [];
     // Additive. Right-pane phase lines for every seat. Old saves omit it.
@@ -1774,7 +1762,7 @@ export class GameState {
 
   // Get valid landing territories for air unit after combat
   // IMPORTANT: Air units can ONLY land in territories that were friendly at the START of the turn
-  getAirLandingOptions(territory, unitType, unitDefs, { allowFreshMove = false } = {}) {
+  getAirLandingOptions(territory, unitType, unitDefs, { allowFreshMove = false, remainingMovement: remainingOverride = null, movementUsed = null } = {}) {
     const player = this.currentPlayer;
     if (!player) return [];
 
@@ -1786,12 +1774,23 @@ export class GameState {
     // A failed path search stores 999. Treating that as "already flew the
     // whole map" left fighters with 0 landing range over open water.
     const rawDistance = originInfo?.distance || 0;
-    const distanceTraveled = rawDistance >= 999 ? 0 : rawDistance;
+    let distanceTraveled = rawDistance >= 999 ? 0 : rawDistance;
+    const stacks = (this.units[territory] || []).filter((unit) => (
+      unit?.type === unitType && unit.owner === player.id && !unit.id && (Number(unit.quantity) || 0) > 0
+    ));
+    if (movementUsed != null && Number.isFinite(Number(movementUsed))) {
+      distanceTraveled = Math.max(0, Number(movementUsed) || 0);
+    } else if (stacks.length) {
+      const spent = stacks.map((unit) => airStackSpent(unit, distanceTraveled)).filter((n) => n > 0);
+      if (spent.length) distanceTraveled = Math.min(...spent);
+    }
     // Apply Long Range Aircraft tech bonus (+2 movement for fighters and bombers)
     const hasLongRange = this.hasTech(player.id, 'longRangeAircraft');
     const baseMovement = unitDef.movement || 4;
     const totalMovement = hasLongRange ? baseMovement + 2 : baseMovement;
-    const remainingMovement = Math.max(0, totalMovement - distanceTraveled);
+    const remainingMovement = remainingOverride != null && Number.isFinite(Number(remainingOverride))
+      ? Math.max(0, Number(remainingOverride))
+      : Math.max(0, totalMovement - distanceTraveled);
     const movedWithoutOrigin = !originInfo && (this.units[territory] || []).some((unit) => (
       unit.type === unitType && unit.owner === player.id && unit.moved
     ));
@@ -2352,9 +2351,9 @@ export class GameState {
   // Suez is the existing Red Sea–East Mediteranean hop. Both land sides
   // must be held by the mover or by that mover's team.
   canalTransitAllowed(from, to, playerId = this.currentPlayer?.id) {
-    if (isPanamaCanalStep(from, to)) return this._canalLandsHeld(playerId, ['Panama']);
-    if (isSuezCanalStep(from, to)) return this._canalLandsHeld(playerId, SUEZ_LAND_SIDES);
-    return true;
+    const canal = canalForStep(canalsForMap(getMap(this.mapId)), from, to);
+    if (!canal) return true;
+    return this._canalLandsHeld(playerId, canal.lands || []);
   }
 
   _canalLandsHeld(playerId, names) {
@@ -2367,10 +2366,14 @@ export class GameState {
   }
 
   _canalDeniedMessage(from, to) {
-    if (isSuezCanalStep(from, to)) {
-      return 'Suez Canal requires control of Anglo Sudan Egypt and Syria Jordan';
-    }
-    return 'Panama Canal requires control of Panama';
+    const canal = canalForStep(canalsForMap(getMap(this.mapId)), from, to);
+    const title = canal?.name
+      || (canal?.id === 'suez' ? 'Suez Canal' : null)
+      || (canal?.id === 'panama' ? 'Panama Canal' : null)
+      || 'Canal';
+    const lands = (canal?.lands || []).filter(Boolean);
+    if (!lands.length) return `${title} requires control of the canal`;
+    return `${title} requires control of ${lands.join(' and ')}`;
   }
 
   _stripDisabledUnitFamilies() {
@@ -4700,13 +4703,18 @@ export class GameState {
       }
       // Classic aircraft that fought keep only the movement not already spent.
       if (isNonCombatMove) {
-        const returned = combatAirReturnRange(this, fromTerritory, airUnit.type, catalogRange);
+        const spent = airUnit.remaining != null
+          ? Math.max(0, catalogRange - Number(airUnit.remaining))
+          : (airUnit.movementUsed != null ? Number(airUnit.movementUsed) : null);
+        const returned = combatAirReturnRange(this, fromTerritory, airUnit.type, catalogRange, spent);
         if (returned != null) movementRange = Math.min(movementRange, returned);
       }
       // Only a plotted continuation passes airSpent. A normal combat move
       // still spends the catalog range from the territory it starts in.
       if (options.plotCourseStep) {
-        const spent = Math.max(0, Number(options.airSpent?.[airUnit.type]) || 0);
+        const spent = airUnit.movementUsed != null
+          ? Math.max(0, Number(airUnit.movementUsed) || 0)
+          : Math.max(0, Number(options.airSpent?.[airUnit.type]) || 0);
         movementRange = Math.max(0, catalogRange - spent);
       } else {
         // The territory origin belongs to stacks that already flew. An
@@ -4977,9 +4985,19 @@ export class GameState {
       if (options.plotCourseStep) {
         const spentKey = unitDef.isAir ? 'airSpent' : (unitDef.isSea ? 'seaSpent' : (tracksLand ? 'landSpent' : null));
         if (spentKey) {
-          const spent = Math.max(0, Number(options[spentKey]?.[moveUnit.type]) || 0);
+          const spent = moveUnit.movementUsed != null
+            ? Math.max(0, Number(moveUnit.movementUsed) || 0)
+            : Math.max(0, Number(options[spentKey]?.[moveUnit.type]) || 0);
           sourceStacks = sourceStacks.filter((unit) => (Number(unit.movementUsed) || 0) === spent);
         }
+      } else if (unitDef.isAir && (moveUnit.remaining != null || moveUnit.movementUsed != null)) {
+        const catalog = (unitDef.movement || 0) + (this.hasTech(player.id, 'longRangeAircraft') ? 2 : 0);
+        sourceStacks = sourceStacks.filter((unit) => {
+          const left = airStackRemaining(this, unit, moveUnit.type, unitDefs, fromTerritory);
+          if (moveUnit.remaining != null) return left === Number(moveUnit.remaining);
+          return airStackSpent(unit, 0) === (Number(moveUnit.movementUsed) || 0)
+            || (catalog - left) === (Number(moveUnit.movementUsed) || 0);
+        });
       }
 
       // Calculate total available
@@ -5066,6 +5084,9 @@ export class GameState {
           if (Object.prototype.hasOwnProperty.call(sourceUnit, 'movementUsed')) {
             row.movementUsed = Number(sourceUnit.movementUsed) || 0;
           }
+          if (Object.prototype.hasOwnProperty.call(sourceUnit, 'flightDistance')) {
+            row.flightDistance = Number(sourceUnit.flightDistance) || 0;
+          }
           // Plot Course clears moved only while it takes the stack. Movement
           // already spent means this stack had moved before this step.
           if ((Number(row.movementUsed) || 0) > 0) row.moved = true;
@@ -5135,6 +5156,8 @@ export class GameState {
           if (plain) {
             row.nextHasUsed = false;
             row.nextRaid = !!(raid && moveUnit.type === 'bomber');
+            const priorFlight = Number(row.flightDistance) || 0;
+            row.nextFlightDistance = priorFlight + hop;
           } else {
             row.nextHasUsed = true;
             row.nextMovementUsed = Math.min(maxAir, src + hop);
@@ -5268,6 +5291,7 @@ export class GameState {
                 && unit.moved
                 && !!unit.raid === assignRaid
                 && !(Number(unit.movementUsed) > 0)
+                && (Number(unit.flightDistance) || hop) === hop
               ));
               if (plain) plain.quantity += quantity;
               else {
@@ -5276,6 +5300,7 @@ export class GameState {
                   quantity,
                   owner: player.id,
                   moved: true,
+                  flightDistance: hop,
                   ...(assignRaid ? { raid: true } : {}),
                 });
               }
@@ -5342,6 +5367,16 @@ export class GameState {
           // the same territory does not absorb them.
           const assignRaid = raid && moveUnit.type === 'bomber';
           const assignParadrop = carrying && (moveUnit.type === 'bomber' || moveUnit.type === 'infantry');
+          const airHopRaw = unitDef.isAir
+            ? ((carrying && moveUnit.type === 'bomber' && Number.isFinite(drop.distance))
+              ? drop.distance
+              : this._calculateAirDistance(fromTerritory, toTerritory))
+            : 0;
+          const airHop = unitDef.isAir ? (airHopRaw >= 999 ? 1 : Math.max(1, airHopRaw)) : 0;
+          const priorSpent = unitDef.isAir && airRows.length
+            ? Math.max(0, ...airRows.map((row) => Number(row.movementUsed) || 0))
+            : 0;
+          const flightDistance = unitDef.isAir ? priorSpent + airHop : 0;
           const destUnit = toUnits.find(u => (
             u.type === moveUnit.type
             && u.owner === player.id
@@ -5349,10 +5384,12 @@ export class GameState {
             && !!u.raid === assignRaid
             && !!u.paradropTurn === assignParadrop
             && !(unitDef.isAir && Number(u.movementUsed) > 0)
+            && !(unitDef.isAir && (Number(u.flightDistance) || flightDistance) !== flightDistance)
           ));
           if (destUnit) {
-            // Merge with existing moved stack of the same drop flag.
+            // Merge with existing moved stack of the same drop flag and flight.
             destUnit.quantity += moveUnit.quantity;
+            if (unitDef.isAir && flightDistance > 0) destUnit.flightDistance = flightDistance;
           } else {
             // Create new moved stack (separate from any unmoved units in territory)
             toUnits.push({
@@ -5360,6 +5397,7 @@ export class GameState {
               quantity: moveUnit.quantity,
               owner: player.id,
               moved: true,
+              ...(unitDef.isAir && flightDistance > 0 ? { flightDistance } : {}),
               ...(assignRaid ? { raid: true } : {}),
               ...(assignParadrop ? { paradropTurn: true } : {}),
             });
@@ -5519,11 +5557,17 @@ export class GameState {
 
           // Track origin - if moving again, keep original origin
           const existingOrigin = this.airUnitOrigins[fromTerritory]?.[moveUnit.type];
+          const arriving = existingOrigin
+            ? existingOrigin.distance + distance
+            : distance;
+          const already = this.airUnitOrigins[toTerritory][moveUnit.type];
           if (existingOrigin) {
             // Already moved once, update destination but keep original origin
             this.airUnitOrigins[toTerritory][moveUnit.type] = {
               origin: existingOrigin.origin,
-              distance: existingOrigin.distance + distance,
+              distance: already && already.distance !== arriving
+                ? Math.max(already.distance, arriving)
+                : arriving,
               movement: def.movement,
             };
             // Remove from old location tracking
@@ -5536,14 +5580,18 @@ export class GameState {
             // First move - record origin
             this.airUnitOrigins[toTerritory][moveUnit.type] = {
               origin: fromTerritory,
-              distance: distance,
+              distance: already && already.distance !== distance
+                ? Math.max(already.distance, distance)
+                : distance,
               movement: def.movement,
             };
           }
           // A plotted step records the steps this click spent, not a
           // distance already stored for a different stack of the same type.
           if (options.plotCourseStep) {
-            const spent = Math.max(0, Number(options.airSpent?.[moveUnit.type]) || 0);
+            const spent = moveUnit.movementUsed != null
+              ? Math.max(0, Number(moveUnit.movementUsed) || 0)
+              : Math.max(0, Number(options.airSpent?.[moveUnit.type]) || 0);
             const hop = distance >= 999 ? 1 : distance;
             const written = this.airUnitOrigins[toTerritory][moveUnit.type];
             this.airUnitOrigins[toTerritory][moveUnit.type] = {
@@ -10476,6 +10524,11 @@ export class GameState {
       for (const unit of stacks || []) {
         if (unit?.owner !== player.id || !isAirUnitType(unit.type, unitDefs)) continue;
         if (!unit.moved) continue;
+        const originRaw = Number(this.airUnitOrigins?.[name]?.[unit.type]?.distance) || 0;
+        const origin = originRaw >= 999 ? 0 : originRaw;
+        const spent = airStackSpent(unit, origin);
+        if (spent > 0 && !(Number(unit.movementUsed) > 0)) unit.movementUsed = spent;
+        delete unit.flightDistance;
         delete unit.moved;
       }
     }
@@ -10498,13 +10551,17 @@ export class GameState {
         if (unit?.owner !== player.id || !isAirUnitType(unit.type, unitDefs)) continue;
         const quantity = Number(unit.quantity) || 0;
         if (quantity <= 0) continue;
-        groups.push({ type: unit.type, quantity });
+        const remaining = airStackRemaining(this, unit, unit.type, unitDefs, name);
+        groups.push({ type: unit.type, quantity, remaining, movementUsed: airStackSpent(unit, 0) });
       }
       for (const group of groups) {
         let left = group.quantity;
         let guard = 0;
         while (left > 0 && guard++ < 80) {
-          const options = (this.getAirLandingOptions(name, group.type, unitDefs) || [])
+          const options = (this.getAirLandingOptions(name, group.type, unitDefs, {
+            remainingMovement: group.remaining,
+            movementUsed: group.movementUsed,
+          }) || [])
             .filter((opt) => opt?.territory && (opt.territory !== name || opt.isCarrier));
           const choice = preferAirLandingOption(options);
           if (!choice?.territory) break;
@@ -10518,6 +10575,7 @@ export class GameState {
               type: group.type,
               quantity: 1,
               destination: choice.territory,
+              movementUsed: group.movementUsed,
             }],
             unitDefs,
             gameState: this,
@@ -10802,6 +10860,9 @@ export class GameState {
       factoriesAtTurnStart: Array.from(this.factoriesAtTurnStart || []),
       // v11: Turn events for turn summary modal (multiplayer)
       turnEvents: this.turnEvents,
+      turnPingWindowStart: this.turnPingWindowStart && Object.keys(this.turnPingWindowStart).length
+        ? { ...this.turnPingWindowStart }
+        : undefined,
       // v12: whole-match log, income guard, and the open combat round.
       matchLog: (this.matchLog || []).map((section) => ({
         ...section,
@@ -11082,6 +11143,9 @@ export class GameState {
 
     // v11: Restore turn events for turn summary modal
     this.turnEvents = data.turnEvents || [];
+    this.turnPingWindowStart = data.turnPingWindowStart && typeof data.turnPingWindowStart === 'object'
+      ? { ...data.turnPingWindowStart }
+      : (this.turnPingWindowStart || {});
     this.matchLog = Array.isArray(data.matchLog)
       ? data.matchLog.map((section) => ({
         ...section,

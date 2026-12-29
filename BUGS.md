@@ -2,6 +2,22 @@
 
 ---
 
+## 12.28.26 — NCM air groups by movement left, Panama-style canal, turn-ping losses since last turn start
+
+Stamp `V2.81.57-unified.117`. Schema stays 13. `turnPingWindowStart` is additive; old saves omit it.
+
+Non-Combat Move lists aircraft by unit type and movement left. Two fighters that flew different distances stay two groups, each with its own landing spots. Landing one group leaves the other where it is. Combat Move uses the same grouping when a shared helper lists the stacks.
+
+Panama is a Panama-style canal on the Classic map data: the canal land plus West Panama Sea Zone and Carribean Sea Zone. Holding Panama (or a teammate holding it) is unchanged. Enemy occupation of Panama blocks only the hop between those two sea zones. Ships in West Panama Sea Zone still sail to Mexico Sea Zone and Peru Sea Zone. Ships in Carribean Sea Zone still sail to their other neighbouring sea zones. Suez stays the two-land canal.
+
+When a player's turn comes up, the Discord turn ping lists every territory and unit that player lost since the start of their own previous turn, from every opponent in between. The window is stored per seat so a reload still has it. Mentions, game code, deep link, single-player skip, and one ping per turn are unchanged. Tests do not post to Discord.
+
+Reports 1587185137215471650 and 1587196443393789973 (robfox007) and 1587197343894339646 (crusader_bastion). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-117-ncm-canal-ping.mjs`.
+
+FIX-1: Undo of a combat flight matches the stack by flight distance, so a later undo returns the stack that actually moved. Plot Course and drag use the selected group's own remaining movement, including `fighter@N` keys. A phone Plot Course of one split group keeps that group's budget. The tester West Panama fleet (carriers, cruisers, battleships, submarines, enemy Panama and Columbia) could already leave for Mexico on `15ea597`; that lockout was not reproduced. Canal deny text now comes from the map canal record.
+
 ## 12.28.26 — Defending-sub sneak shot, turn-ping mention, Classic-Beta sea split, land-bridge inspect
 
 Stamp `V2.81.57-unified.116`. Schema stays 13. Classic-Beta adds Antarctica Sea Zone at load; old saves keep units in New Zealand Sea Zone.

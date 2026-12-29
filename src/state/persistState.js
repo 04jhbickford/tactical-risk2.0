@@ -63,6 +63,7 @@ export function persistableUnit(unit, extras = {}) {
   };
   if (extras.moved || unit.moved) out.moved = true;
   if (unit.movementUsed) out.movementUsed = unit.movementUsed;
+  if (unit.flightDistance) out.flightDistance = unit.flightDistance;
   if (unit.id) out.id = unit.id;
   if (unit.damaged) out.damaged = true;
   if (unit.damagedCount) out.damagedCount = unit.damagedCount;

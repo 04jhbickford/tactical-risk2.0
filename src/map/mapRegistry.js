@@ -3,6 +3,7 @@
 // this table is refused.
 
 import { PACIFIC_VICTORY_CITIES } from './pacificVictory.js';
+import { CLASSIC_CANALS } from '../state/canals.js';
 
 export const CLASSIC_MAP_ID = 'classic';
 export const CLASSIC_BETA_MAP_ID = 'classic-beta';
@@ -107,6 +108,7 @@ const CLASSIC = Object.freeze({
   height: 2000,
   scrollWrapX: true,
   landBridges: CLASSIC_LAND_BRIDGES,
+  canals: CLASSIC_CANALS,
   islandCapitalHints: CLASSIC_ISLAND_CAPITAL_HINTS,
   nationNames: CLASSIC_NATION_NAMES,
   factionHomes: CLASSIC_FACTION_HOMES,
@@ -231,6 +233,7 @@ const PACIFIC = Object.freeze({
   height: 3213,
   scrollWrapX: false,
   landBridges: PACIFIC_LAND_BRIDGES,
+  canals: Object.freeze([]),
   islandCapitalHints: PACIFIC_ISLAND_CAPITAL_HINTS,
   nationNames: PACIFIC_NATION_NAMES,
   factionHomes: PACIFIC_FACTION_HOMES,

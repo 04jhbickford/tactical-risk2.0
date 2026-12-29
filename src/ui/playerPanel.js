@@ -152,7 +152,7 @@ import {
   sharedMoveDestinations,
   territoryHasMovableUnits,
 } from '../state/combatMoveEligibility.js';
-import { combatAirReturnRange, hasLegalAirLandingFrom, wasFriendlyAtTurnStart } from '../state/airLanding.js';
+import { airMoveGroupKey, airStackRemaining, combatAirReturnRange, hasLegalAirLandingFrom, parseAirMoveGroupKey, wasFriendlyAtTurnStart } from '../state/airLanding.js';
 import {
   factoriesAdjacentToSeaZone,
   factoryProductionUsed,
@@ -480,8 +480,10 @@ export function formatPhoneMoveSelectionSummary(selected, { formatName = formatU
     if (key.startsWith('ship:')) type = 'ship';
     else if (key.startsWith('cargo:')) type = key.split(':')[2] || 'cargo';
     else if (key.startsWith('aircraft:')) type = key.split(':').pop();
+    else if (key.includes('@')) type = key.slice(0, key.lastIndexOf('@'));
     const name = String(formatName(type) || type).toLowerCase();
-    const left = movesLeftByType?.[type];
+    const groupedLeft = key.includes('@') ? Number(key.slice(key.lastIndexOf('@') + 1)) : null;
+    const left = groupedLeft != null && Number.isFinite(groupedLeft) ? groupedLeft : movesLeftByType?.[key] ?? movesLeftByType?.[type];
     parts.push(left == null ? `${n} ${name}` : `${n} ${name} (${left} left)`);
   }
   return parts.join(' · ');
@@ -1489,7 +1491,15 @@ export class PlayerPanel {
     } else if (String(unitKey).startsWith('aircraft:')) {
       units.push({ type: airSelectionType(unitKey), quantity: count });
     } else {
-      units.push({ type: unit.type || unitKey, quantity: count });
+      const type = airSelectionType(unit.type || unitKey);
+      const grouped = String(unitKey).includes('@')
+        ? Number(String(unitKey).slice(String(unitKey).lastIndexOf('@') + 1))
+        : (unit.remaining != null ? Number(unit.remaining) : null);
+      units.push({
+        type,
+        quantity: count,
+        ...(grouped != null && Number.isFinite(grouped) ? { remaining: grouped } : {}),
+      });
     }
     if (units.length === 0 && shipIds.length === 0 && cargoUnloads.length === 0) return;
     const fromTerritory = this.territories?.[from.name];
@@ -1638,8 +1648,8 @@ export class PlayerPanel {
     const movable = from && player ? this._getMovableUnits(from, player) : [];
     for (const unit of movable) {
       if (!this.unitDefs?.[unit.type]?.isAir) continue;
-      const badge = listedAircraftMoveLabel(this.gameState, from.name, unit.type, this.unitDefs);
-      if (badge) movesLeftByType[unit.type] = badge.remaining;
+      const badge = listedAircraftMoveLabel(this.gameState, from.name, unit.type, this.unitDefs, unit);
+      if (badge) movesLeftByType[moveUnitKey(unit) || unit.type] = badge.remaining;
     }
     return formatPhoneMoveSelectionSummary(this.moveSelectedUnits, { movesLeftByType });
   }
@@ -4446,7 +4456,7 @@ export class PlayerPanel {
         const staged = Number(this.moveSelectedUnits?.[unitKey]) || 0;
         const have = remainingEligibleOfType({ available: unit.quantity });
         const moveBadge = this.unitDefs?.[unit.type]?.isAir
-          ? listedAircraftMoveLabel(this.gameState, from?.name, unit.type, this.unitDefs)
+          ? listedAircraftMoveLabel(this.gameState, from?.name, unit.type, this.unitDefs, unit)
           : null;
         chips += this._phonePeekTileHtml({
           unitType: unit.type,
@@ -4456,7 +4466,7 @@ export class PlayerPanel {
           have,
           selected: staged > 0
             || this.selectedUnitType === unitKey
-            || this.selectedUnitType === unit.type,
+            || (this.selectedUnitType === unit.type && !String(unitKey).includes('@')),
           selectAction: 'phone-select-unit',
           stepAction: 'move-unit',
           minusOff: staged <= 0,
@@ -4982,6 +4992,10 @@ export class PlayerPanel {
         const used = Number(u.movementUsed) || 0;
         if (!(def.isAir && used > 0 && used < airTotal)) continue;
       }
+      if (def.isAir) {
+        const left = airStackRemaining(this.gameState, u, u.type, this.unitDefs, territory.name);
+        if (left <= 0) continue;
+      }
 
       // Individual ships (transports/carriers with cargo) are tracked separately
       if (u.id) {
@@ -5026,10 +5040,54 @@ export class PlayerPanel {
         continue;
       }
 
+      if (def.isAir) {
+        const remaining = airStackRemaining(this.gameState, u, u.type, this.unitDefs, territory.name);
+        const groupKey = airMoveGroupKey(u.type, remaining);
+        if (!movable[groupKey]) {
+          movable[groupKey] = {
+            type: u.type,
+            quantity: 0,
+            remaining,
+            movementUsed: Math.max(0, (Number(this.unitDefs?.[u.type]?.movement) || 0)
+              + (this.gameState?.hasTech?.(player.id, 'longRangeAircraft') ? 2 : 0)
+              - remaining),
+            groupKey,
+          };
+        }
+        movable[groupKey].quantity += u.quantity || 1;
+        continue;
+      }
+
       if (!movable[u.type]) {
         movable[u.type] = { type: u.type, quantity: 0 };
       }
       movable[u.type].quantity += u.quantity || 1;
+    }
+
+    // A type with one remaining-movement group keeps the bare type key so
+    // older callers that select "fighter" still match. Split groups keep
+    // fighter@N so each remaining value moves on its own.
+    const airByType = new Map();
+    for (const row of Object.values(movable)) {
+      if (!row?.groupKey) continue;
+      if (!airByType.has(row.type)) airByType.set(row.type, []);
+      airByType.get(row.type).push(row);
+    }
+    for (const rows of airByType.values()) {
+      if (rows.length !== 1) continue;
+      const row = rows[0];
+      const boardRemainders = new Set();
+      for (const unit of this.gameState?.units?.[territory.name] || []) {
+        if (!unit || unit.type !== row.type || unit.owner !== player.id || unit.id) continue;
+        if ((Number(unit.quantity) || 0) <= 0) continue;
+        boardRemainders.add(airStackRemaining(this.gameState, unit, unit.type, this.unitDefs, territory.name));
+      }
+      // Keep fighter@N whenever the hex holds more than one remaining value,
+      // even if only one of those stacks is movable right now.
+      if (boardRemainders.size > 1) continue;
+      delete movable[row.groupKey];
+      delete row.groupKey;
+      movable[row.type] = row;
     }
 
     // Combine: aggregated units first, then individual ships, then cargo/aircraft
@@ -5088,9 +5146,16 @@ export class PlayerPanel {
         const def = this.unitDefs?.[type];
         if (def) selectedUnits.push({ type, quantity: qty, def });
       } else {
-        const def = this.unitDefs?.[key];
+        const type = airSelectionType(key);
+        const def = this.unitDefs?.[type];
         if (def) {
-          selectedUnits.push({ type: key, quantity: qty, def });
+          const grouped = key.includes('@') ? Number(key.slice(key.lastIndexOf('@') + 1)) : null;
+          selectedUnits.push({
+            type,
+            quantity: qty,
+            def,
+            ...(grouped != null && Number.isFinite(grouped) ? { remaining: grouped } : {}),
+          });
         }
       }
     }
@@ -5123,6 +5188,8 @@ export class PlayerPanel {
         if (!conn) continue;
         if (isCombatMove && conn.isWater && preview.landOnly) continue;
         if (isCombatMove && conn.isWater && !preview.airInclusive && !preview.sea) continue;
+        if (conn.isWater && typeof this.gameState.canalTransitAllowed === 'function'
+          && !this.gameState.canalTransitAllowed(fromTerritory.name, connName, player.id)) continue;
         // For sea zones, check for enemy units; for land, check ownership
         let isEnemy = false;
         if (conn.isWater) {
@@ -5277,7 +5344,7 @@ export class PlayerPanel {
       // Get unit stats for hover tooltip (not inline display)
       const unitDef = this.unitDefs?.[unit.type];
       const moveBadge = unitDef?.isAir
-        ? listedAircraftMoveLabel(this.gameState, this.selectedTerritory?.name, unit.type, this.unitDefs)
+        ? listedAircraftMoveLabel(this.gameState, this.selectedTerritory?.name, unit.type, this.unitDefs, unit)
         : null;
       let statsTooltip = '';
       if (unitDef) {
@@ -5364,7 +5431,7 @@ export class PlayerPanel {
           const selectedAirUnits = [];
           for (const [unitKey, qty] of Object.entries(this.moveSelectedUnits)) {
             if (qty <= 0) continue;
-            const unit = regularUnits.find(u => (u.isIndividual ? `ship:${u.id}` : u.type) === unitKey);
+            const unit = regularUnits.find(u => moveUnitKey(u) === unitKey);
             if (unit && this.unitDefs[unit.type]?.isAir) {
               selectedAirUnits.push(unit);
             }
@@ -6806,9 +6873,18 @@ export class PlayerPanel {
         : this.selectedTerritory?.name;
       const next = {};
       for (const [key, qty] of Object.entries(session.moving)) {
-        const there = unitsOfKeyAt(this.gameState, land, key, this.unitDefs);
         const want = Number(qty) || 0;
-        if (there > 0 && want > 0) next[key] = Math.min(want, there);
+        let lookup = key;
+        const grouped = parseAirMoveGroupKey(key);
+        if (grouped) {
+          const def = this.unitDefs?.[grouped.type];
+          const total = (Number(def?.movement) || 0)
+            + (this.gameState?.hasTech?.(this.gameState.currentPlayer?.id, 'longRangeAircraft') ? 2 : 0);
+          const spent = (Number(session.baseline?.[key]) || 0) + (session.steps?.length || 0);
+          lookup = airMoveGroupKey(grouped.type, Math.max(0, total - spent));
+        }
+        const there = unitsOfKeyAt(this.gameState, land, lookup, this.unitDefs);
+        if (there > 0 && want > 0) next[lookup] = Math.min(want, there);
       }
       this.moveSelectedUnits = next;
     }

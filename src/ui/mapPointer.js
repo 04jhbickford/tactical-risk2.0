@@ -17,6 +17,7 @@ export function selectionIncludesHitUnit(selectedUnits, unitHit) {
   return Object.entries(picked).some(([key, qty]) => {
     if (!(Number(qty) > 0)) return false;
     if (key === type) return true;
+    if (key.startsWith(`${type}@`)) return true;
     if (key.startsWith('aircraft:') && key.endsWith(`:${type}`)) return true;
     if (key.startsWith('cargo:') && key.endsWith(`:${type}`)) return true;
     if (key.startsWith('ship:') && (unitHit.unitDef?.isSea || unitHit.isFlying === false)) {

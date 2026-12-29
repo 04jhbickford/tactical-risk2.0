@@ -4,7 +4,7 @@ import { getUnitIconPath } from '../utils/unitIcons.js';
 import { formatUnitName } from '../utils/unitNames.js';
 import { isMobileShell, setShellFlag } from './mobileShell.js';
 import { syncBottomSurfaces } from './bottomSurface.js';
-import { airLandsDuringNonCombat, mergeLiveCarrierLoads, remainingAirLandingsToAssign } from '../state/airLanding.js';
+import { airLandsDuringNonCombat, airStackSpent, mergeLiveCarrierLoads, remainingAirLandingsToAssign } from '../state/airLanding.js';
 import {
   getEnemyCombatUnits,
   getFriendlyCombatUnits,
@@ -553,7 +553,11 @@ export class CombatUI {
       if (carrier.aircraft && carrier.aircraft.length > 0) {
         for (const aircraft of carrier.aircraft) {
           // Find if we already have this type of aircraft in attackers
-          const existing = attackers.find(u => u.type === aircraft.type && u.owner === aircraft.owner);
+          const existing = attackers.find(u => (
+            u.type === aircraft.type
+            && u.owner === aircraft.owner
+            && airStackSpent(u, 0) === airStackSpent(aircraft, 0)
+          ));
           if (existing) {
             existing.quantity = (existing.quantity || 1) + 1;
           } else {
@@ -576,7 +580,11 @@ export class CombatUI {
     for (const carrier of defenderCarriers) {
       if (carrier.aircraft && carrier.aircraft.length > 0) {
         for (const aircraft of carrier.aircraft) {
-          const existing = defenders.find(u => u.type === aircraft.type && u.owner === aircraft.owner);
+          const existing = defenders.find(u => (
+            u.type === aircraft.type
+            && u.owner === aircraft.owner
+            && airStackSpent(u, 0) === airStackSpent(aircraft, 0)
+          ));
           if (existing) {
             existing.quantity = (existing.quantity || 1) + 1;
           } else {

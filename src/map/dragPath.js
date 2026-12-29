@@ -4,7 +4,8 @@
 // legal hover, and the dash buffers are reused so a frame does not
 // allocate a new path.
 
-import { combatAirReturnRange } from '../state/airLanding.js';
+import { airSelectionType } from '../state/combatMoveEligibility.js';
+import { combatAirReturnRange, parseAirMoveGroupKey } from '../state/airLanding.js';
 import { landBlitzOptions } from '../state/mechanizedInfantry.js';
 import { sharedMoveDestinations } from '../state/combatMoveEligibility.js';
 import {
@@ -47,10 +48,11 @@ export function classifyDragSelection(selection, unitDefs = {}) {
       cargo.push(key);
       continue;
     }
-    const type = key.startsWith('aircraft:') ? airType(key) : key;
+    const grouped = parseAirMoveGroupKey(key);
+    const type = key.startsWith('aircraft:') ? airType(key) : (grouped ? grouped.type : airSelectionType(key));
     const def = unitDefs?.[type];
     if (!def) continue;
-    const row = { type, quantity, def };
+    const row = { type, quantity, def, ...(grouped ? { remaining: grouped.remaining } : {}) };
     if (def.isAir || key.startsWith('aircraft:')) air.push(row);
     else if (def.isLand) land.push(row);
     else if (def.isSea) sea.push(row);
@@ -146,6 +148,9 @@ function airRoute(gameState, from, to, playerId, isCombatMove, air) {
   const minMovement = Math.min(...air.map((unit) => {
     const base = unit.def.movement || 4;
     const total = hasLongRange ? base + 2 : base;
+    if (unit.remaining != null && Number.isFinite(Number(unit.remaining))) {
+      return Math.max(0, Math.min(total, Number(unit.remaining)));
+    }
     const returned = combatAirReturnRange(gameState, from, unit.type, total);
     return returned == null ? total : returned;
   }));
