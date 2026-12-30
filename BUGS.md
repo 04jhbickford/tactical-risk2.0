@@ -2,6 +2,18 @@
 
 ---
 
+## 12.30.26 — In-Game AI core strategies, capital defence at setup
+
+Stamp `V2.81.57-unified.119`. Schema stays 13.
+
+Main Menu In-Game AI lists six Core In-Game AI Gameplay Strategies. Point 1 is new: during initial setup the AI places enough units in the capital to survive opponents' first-turn attacks from nearby territories. The previous five points follow as 2–6. Factory repair is now point 6.
+
+Every difficulty (Easier, Medium, Harder, Hardest) applies all six core strategies on top of its primary and secondary specialization strategies. Setup placement fills the capital until its defence is above a first-turn threat estimate (land units in movement reach, air that can fly there, adjacent naval strike). Maps with fixed starting units and no setup placement apply the same check on the opening purchase.
+
+Reports 1587638700773343243 and 1587639426861768908 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-119-ai-core-strategies.mjs`.
+
 ## 12.29.26 — Pending move confirm, Advanced Cruiser Transports
 
 Stamp `V2.81.57-unified.118`. Schema stays 13.

@@ -1,4 +1,4 @@
-// V2.81.57-unified.118 — Defensive / Balanced labels, Defensive AI,
+// V2.81.57-unified.119 — Defensive / Balanced labels, Defensive AI,
 // factory repair for five units, and the Classic - Beta map.
 // Run: node tools/test-unified-110-defensive-ai-repair-map.mjs
 
@@ -70,7 +70,7 @@ const {
 } = await import(pathToFileURL(join(root, 'src/map/mapRegistry.js')).href);
 const { renderGameOptionsPanel } = await import(pathToFileURL(join(root, 'src/ui/gameOptionsPanel.js')).href);
 
-const STAMP = 'V2.81.57-unified.118';
+const STAMP = 'V2.81.57-unified.119';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -91,14 +91,14 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.118', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.119', GAME_VERSION === STAMP);
 check('schema stays 13', SCHEMA_VERSION === 13);
 check('index.html pins .110', [
-  'name="tr-game-version" content="V2.81.57-unified.118"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.118'",
-  "var LOCKED = 'V2.81.57-unified.118'",
-  'style.css?v=V2.81.57-unified.118',
-  'src/main.js?v=V2.81.57-unified.118',
+  'name="tr-game-version" content="V2.81.57-unified.119"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.119'",
+  "var LOCKED = 'V2.81.57-unified.119'",
+  'style.css?v=V2.81.57-unified.119',
+  'src/main.js?v=V2.81.57-unified.119',
 ].every((pin) => html.includes(pin)));
 
 console.log('=== labels and legacy ids ===');
@@ -140,9 +140,9 @@ check('Defensive rules are written verbatim',
 check('Balanced stays unwritten',
   model.specializations.find((row) => row.id === 'general')?.name === 'Balanced'
   && model.specializations.find((row) => row.id === 'general')?.rules === RULES_NOT_WRITTEN);
-check('core strategy 5 is the factory repair line',
-  CORE_IN_GAME_AI_STRATEGIES[4] === 'Repair factories enough to the level that combat units can be placed there.'
-  && panel.includes('Repair factories enough to the level that combat units can be placed there.'));
+check('core strategy 6 is the factory repair line',
+  CORE_IN_GAME_AI_STRATEGIES[5] === 'Repair factories enough to the level that a combat units can be placed there.'
+  && panel.includes('Repair factories enough to the level that a combat units can be placed there.'));
 
 console.log('=== Defensive purchase and tech ===');
 const tilted = tiltPurchasePriorities(

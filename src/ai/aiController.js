@@ -71,6 +71,7 @@ import {
 import {
   capitalApproachThreats,
   capitalIsLost,
+  capitalNeedsSetupDefense,
   pickStrafeTarget,
   strafeIsLegal,
 } from './coreStrategies.js';
@@ -491,7 +492,7 @@ export class AIController {
 
       // One illegal sea must not abandon the land still in the pool.
       // Try every open destination, then the next unit type.
-      const pool = this.gameState.getUnitsToPlace(player.id);
+      const pool = this._setupPlacementPool(player.id);
       let placed = false;
       for (const unit of pool) {
         if (!(unit.quantity > 0) || placed) continue;
@@ -716,7 +717,9 @@ export class AIController {
     this._updateStatus(`${player.name} purchasing units...`);
     await this._delay(this._getActionDelay());
 
-    this.gameState.repairIfNothingCanBePlaced?.(player.id);
+    if (this._seatKnobs(player).repairFactories !== false) {
+      this.gameState.repairIfNothingCanBePlaced?.(player.id);
+    }
     const ipcs = this.gameState.getIPCs(player.id);
     if (ipcs <= 0 || !this.unitDefs) {
       this._advancePhase(player);
@@ -1066,9 +1069,9 @@ export class AIController {
     const myCapital = this.gameState.playerState[player.id]?.capitalTerritory;
     this._strafeBattle = null;
     let attacksMade = 0;
-    if (strategy.capitalLost && myCapital) {
+    if (strategy.capitalLost && myCapital && knobs.recaptureCapital !== false) {
       attacksMade += await this._recaptureCapital(player, myCapital);
-    } else {
+    } else if (knobs.defendCapital !== false) {
       attacksMade += await this._maybeStrafeCapital(player, strategy, myCapital);
     }
 
@@ -1269,6 +1272,24 @@ export class AIController {
       strategy.capitalDefenseNeeded = strategy.capitalLost
         ? 0
         : Math.max(0, pressure * multiplier - myDefense);
+
+      // Opening turn, including maps with fixed starting units and no
+      // setup placement: buy the capital above the first-turn threat.
+      const opening = (Number(this.gameState.round) || 1) <= 1;
+      if (!strategy.capitalLost && opening && difficultyKnobs(difficulty).setupCapitalDefense !== false) {
+        const setup = capitalNeedsSetupDefense(
+          this.gameState, playerId, myCapital, this.unitDefs,
+        );
+        if (setup.needed) {
+          strategy.threatenedCapital = true;
+          // Keep the existing "match the force next door" gap when that
+          // rule already asked for defenders. Fill only when it missed a
+          // first-turn threat (air, 2-step tanks, opening thin capital).
+          if (strategy.capitalDefenseNeeded <= 0) {
+            strategy.capitalDefenseNeeded = Math.max(1, setup.threat - setup.defense);
+          }
+        }
+      }
     }
 
     return strategy;
@@ -1278,7 +1299,7 @@ export class AIController {
   _evaluateAttackTargets(playerId, difficulty, strategy, denial = null) {
     const targets = [];
     const level = normalizeAiDifficulty(difficulty);
-    const finish = difficultyKnobs(level).walkContinent
+    const finish = difficultyKnobs(level).walkContinent && difficultyKnobs(level).claimContinents !== false
       ? this._finishableContinent(playerId, level)
       : null;
 
@@ -1573,17 +1594,17 @@ export class AIController {
     const denial = knobs.denyContinent ? this._denialTarget(player.id) : null;
     const hold = denial?.ownedByUs ? denial.territory : null;
 
-    if (strategy.capitalLost && myCapital) {
+    if (strategy.capitalLost && myCapital && knobs.recaptureCapital !== false) {
       await this._walkTowardLostCapital(player.id, myCapital);
     }
 
     // Priority 1: Reinforce capital if threatened
-    if (strategy.threatenedCapital && myCapital) {
+    if (strategy.threatenedCapital && myCapital && knobs.defendCapital !== false) {
       await this._reinforceCapital(player.id, myCapital, strategy, hold);
     }
 
     // Harder and Hardest walk one step toward a continent they can finish.
-    if (knobs.walkContinent) {
+    if (knobs.walkContinent && knobs.claimContinents !== false) {
       await this._walkTowardContinent(player.id, level);
     }
 
@@ -2178,8 +2199,35 @@ export class AIController {
   }
 
 
+  _setupPlacementPool(playerId) {
+    const pool = [...(this.gameState.getUnitsToPlace(playerId) || [])];
+    const capital = this.gameState.playerState?.[playerId]?.capitalTerritory;
+    const player = this.gameState.getPlayer?.(playerId);
+    if (!capital || this._seatKnobs(player).setupCapitalDefense === false) return pool;
+    const need = capitalNeedsSetupDefense(this.gameState, playerId, capital, this.unitDefs);
+    if (!need.needed) return pool;
+    return pool.sort((a, b) => {
+      const da = this.unitDefs?.[a.type];
+      const db = this.unitDefs?.[b.type];
+      const seaA = da?.isSea ? 1 : 0;
+      const seaB = db?.isSea ? 1 : 0;
+      if (seaA !== seaB) return seaA - seaB;
+      return (Number(db?.defense) || 0) - (Number(da?.defense) || 0);
+    });
+  }
+
   _pickPlacementTerritory(territories, playerId, difficulty) {
     const myCapital = this.gameState.playerState[playerId]?.capitalTerritory;
+    const player = this.gameState.getPlayer?.(playerId)
+      || this.gameState.players?.find((row) => row.id === playerId);
+    if (
+      myCapital
+      && territories.includes(myCapital)
+      && this._seatKnobs(player).setupCapitalDefense !== false
+    ) {
+      const need = capitalNeedsSetupDefense(this.gameState, playerId, myCapital, this.unitDefs);
+      if (need.needed) return myCapital;
+    }
 
     // Score each territory based on strategic value
     const scored = territories.map(t => {
