@@ -8,11 +8,12 @@ import { CORE_STRATEGY_FOLLOW_LINE } from './coreStrategies.js';
 export const CORE_IN_GAME_AI_STRATEGIES_TITLE = 'Core In-Game AI Gameplay Strategies';
 
 export const CORE_IN_GAME_AI_STRATEGIES = Object.freeze([
+  'During initial set up, place enough units in the capital to defend it from being taken first turn by opponents with their first turn units in nearby territories.',
   'Defend capital - if an enemy with a large force is one or two territories away from the capital, prioritize purchasing units for the capital for defense and counter attack. If a large enemy force is adjacent to your capital, consider a ‘Strafing Attack’ where you use all forces in the capital to attack, but retreat back to the capital after one round.',
   'If capital is taken, use all forces with in range to attempt to take it back. All other territory attacks are secondary to recapture of the capital.',
   'Attempt to claim full continents whenever possible.',
   'Deny opponents claiming continents by taking at least one territory from a player who owns a continent whenever possible.',
-  'Repair factories enough to the level that combat units can be placed there.',
+  'Repair factories enough to the level that a combat units can be placed there.',
 ]);
 
 export const RULES_NOT_WRITTEN = 'Rules not written';
