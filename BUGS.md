@@ -2,6 +2,18 @@
 
 ---
 
+## 12.31.26 — AI stack screens, East Indies–Australia and Australia–New Zealand bridges
+
+Stamp `V2.81.57-unified.122`. Schema stays 13.
+
+Main Menu In-Game AI lists a seventh Core In-Game AI Gameplay Strategy: expensive land and naval units keep cheap screens. Every difficulty follows it. During non-combat the AI moves infantry onto a land stack that has air, armour, or artillery and no infantry, and moves a destroyer or submarine onto a fleet that has a carrier, battleship, cruiser, or transport and no cheap escort. Combat moves keep the last infantry or escort behind. AI air prefers a landing hex that already has infantry. Capital defence at setup stays first.
+
+On Classic and Classic-Beta, the East Indies–Australia land bridge is drawn from the south coast of East Indies into north-west Australia and uses only East Indies Sea Zone and West Australia Sea Zone. The Australia–New Zealand bridge is drawn from Australia’s south-east coast to the south tip of New Zealand and uses only South Australia Sea Zone and New Zealand Sea Zone. Hover text follows those zones. The two territories stay connected. Other bridges are unchanged.
+
+Reports 1587984939004207266, 1587986067301343446, and 1587986424307916974 (robfox007). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-122-ai-stack-protection.mjs`, `node tools/test-unified-122-land-bridges.mjs`.
+
 ## 12.31.26 — Online saves, right-click move, owned tech, Purchase starting tech
 
 Stamp `V2.81.57-unified.121`. Schema stays 13.

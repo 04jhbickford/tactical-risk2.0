@@ -72,7 +72,10 @@ import {
   capitalApproachThreats,
   capitalIsLost,
   capitalNeedsSetupDefense,
+  filterMovesThatUnprotect,
+  orderPlacementSpots,
   pickStrafeTarget,
+  planProtectExpensiveStacks,
   strafeIsLegal,
 } from './coreStrategies.js';
 
@@ -502,9 +505,19 @@ export class AIController {
           ? ownedSeas.filter((sea) => this._setupSeaIsOpen(sea, player.id))
           : ownedLand;
         if (spots.length === 0) continue;
+        const screened = this._seatKnobs(player).protectExpensiveUnits !== false
+          ? orderPlacementSpots(this.gameState, player.id, unit.type, spots)
+          : spots;
+        const capital = this.gameState.playerState?.[player.id]?.capitalTerritory;
+        const capitalNeedsDefense = !def.isSea
+          && capital
+          && this._seatKnobs(player).setupCapitalDefense !== false
+          && capitalNeedsSetupDefense(this.gameState, player.id, capital, this.unitDefs).needed;
         const ordered = def.isSea
-          ? spots
-          : [this._pickPlacementTerritory(spots, player.id, this._placementTier(aiPlayer, player)), ...spots];
+          ? screened
+          : (capitalNeedsDefense
+            ? [capital, ...screened]
+            : [this._pickPlacementTerritory(screened, player.id, this._placementTier(aiPlayer, player)), ...screened]);
         for (const territory of ordered) {
           if (!territory) continue;
           const result = this.gameState.placeInitialUnit(territory, unit.type, this.unitDefs);
@@ -1139,6 +1152,12 @@ export class AIController {
           );
           unitsCommitted = unitsToMove.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
         }
+        if (knobs.protectExpensiveUnits !== false) {
+          unitsToMove = filterMovesThatUnprotect(
+            this.gameState, player.id, target.source, unitsToMove,
+          );
+          unitsCommitted = unitsToMove.reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
+        }
 
         if (knobs.specialization === 'blitzkrieg' && !target.isEnemyCapital) {
           const remaining = attackTargets.filter((row) => (
@@ -1622,8 +1641,35 @@ export class AIController {
     // Island navy that still has cargo sails one sea toward an enemy coast.
     await this._projectIslandNavy(player, 'noncombat');
 
+    if (knobs.protectExpensiveUnits !== false) {
+      await this._protectExpensiveStacks(player, strategy, myCapital);
+    }
+
     this._notifyAction('nonCombatMove', {});
     this._advancePhase(player);
+  }
+
+  async _protectExpensiveStacks(player, strategy, capital) {
+    const threatened = !!(strategy?.threatenedCapital && capital);
+    let guard = 0;
+    while (guard++ < 24) {
+      const plan = planProtectExpensiveStacks(this.gameState, player.id, {
+        capital,
+        capitalThreatened: threatened,
+      });
+      if (!plan.length) break;
+      let movedAny = false;
+      for (const step of plan) {
+        const moved = this.gameState.moveUnits(step.from, step.to, step.units, this.unitDefs);
+        if (moved && moved.success !== false) {
+          this._logMove(player, 'ncm', step.from, step.to, step.units, 'moved');
+          movedAny = true;
+          break;
+        }
+      }
+      if (!movedAny) break;
+      await this._delay(20);
+    }
   }
 
   // Reinforce capital with nearby units
@@ -2139,14 +2185,23 @@ export class AIController {
       ? [...started]
       : (this.gameState._getFactoryTerritories?.(player.id) || []);
     if (def.isSea) {
-      if (row.territory && seas.includes(row.territory)) return [row.territory, ...seas.filter((name) => name !== row.territory)];
-      return seas;
+      const ordered = row.territory && seas.includes(row.territory)
+        ? [row.territory, ...seas.filter((name) => name !== row.territory)]
+        : seas;
+      return this._seatKnobs(player).protectExpensiveUnits !== false
+        ? orderPlacementSpots(this.gameState, player.id, row.type, ordered)
+        : ordered;
     }
     if (def.isBuilding) return row.territory ? [row.territory] : [];
     const preferred = (row.territory && landFactories.includes(row.territory))
       ? row.territory
       : (landFactories.includes(capital) ? capital : landFactories[0]);
-    return preferred ? [preferred] : [];
+    const spots = preferred
+      ? [preferred, ...landFactories.filter((name) => name !== preferred)]
+      : landFactories;
+    return this._seatKnobs(player).protectExpensiveUnits !== false
+      ? orderPlacementSpots(this.gameState, player.id, row.type, spots)
+      : (preferred ? [preferred] : []);
   }
 
   async _handleMobilize(aiPlayer, player) {
@@ -2160,7 +2215,7 @@ export class AIController {
     for (const row of pending) {
       const qty = row.quantity || 0;
       for (let i = 0; i < qty; i++) {
-        const choices = this._mobilizeWhere(player, row);
+        const choices = this._mobilizeWhere(player, row) || [];
         let placed = null;
         for (const where of choices) {
           placed = this.gameState.mobilizeUnit(row.type, where, this.unitDefs);

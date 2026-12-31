@@ -32,6 +32,7 @@ const KNOBS = Object.freeze({
     claimContinents: true,
     denyContinents: true,
     repairFactories: true,
+    protectExpensiveUnits: true,
   }),
   medium: Object.freeze({
     attackRatio: 1,
@@ -49,6 +50,7 @@ const KNOBS = Object.freeze({
     claimContinents: true,
     denyContinents: true,
     repairFactories: true,
+    protectExpensiveUnits: true,
   }),
   hard: Object.freeze({
     attackRatio: 1.2,
@@ -66,6 +68,7 @@ const KNOBS = Object.freeze({
     claimContinents: true,
     denyContinents: true,
     repairFactories: true,
+    protectExpensiveUnits: true,
   }),
   hardest: Object.freeze({
     attackRatio: 1.2,
@@ -83,6 +86,7 @@ const KNOBS = Object.freeze({
     claimContinents: true,
     denyContinents: true,
     repairFactories: true,
+    protectExpensiveUnits: true,
   }),
 });
 

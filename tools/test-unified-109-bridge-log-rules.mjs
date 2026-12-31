@@ -1,4 +1,4 @@
-// V2.81.57-unified.121 — Wake Island–Midway land-bridge blocking, starting-tech
+// V2.81.57-unified.122 — Wake Island–Midway land-bridge blocking, starting-tech
 // log lines, tech display names, and Game Rules copy.
 // Run: node tools/test-unified-109-bridge-log-rules.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.121';
+const STAMP = 'V2.81.57-unified.122';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -109,7 +109,7 @@ function sectionHtml(html, id) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.121', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.122', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .109', [
     `name="tr-game-version" content="${STAMP}"`,
@@ -134,9 +134,10 @@ console.log('=== (1) Wake Island -> Midway with a sub in Hawaii Sea Zone ===');
     !zones.includes('Hawaii Sea Zone'), zones);
   check('Wake Island–Hawaiian Islands still uses Hawaii Sea Zone',
     gs.landBridgeSeaZones('Wake Island', 'Hawaiian Islands').includes('Hawaii Sea Zone'));
-  check('East Indies–Australia still lists both Australia sea zones',
-    gs.landBridgeSeaZones('East Indies', 'Australia').includes('North Australia Sea Zone')
-    && gs.landBridgeSeaZones('East Indies', 'Australia').includes('West Australia Sea Zone'));
+  check('East Indies–Australia lists East Indies and West Australia sea zones only',
+    gs.landBridgeSeaZones('East Indies', 'Australia').includes('East Indies Sea Zone')
+    && gs.landBridgeSeaZones('East Indies', 'Australia').includes('West Australia Sea Zone')
+    && !gs.landBridgeSeaZones('East Indies', 'Australia').includes('North Australia Sea Zone'));
   check('Suez land pair still lists East Mediterranean and Red Sea',
     gs.landBridgeSeaZones('Syria Jordan', 'Anglo Sudan Egypt').includes('East Mediteranean Sea Zone')
     && gs.landBridgeSeaZones('Syria Jordan', 'Anglo Sudan Egypt').includes('Red Sea Zone'));

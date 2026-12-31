@@ -1,4 +1,4 @@
-// V2.81.57-unified.121 — Bombardier rename, Random specialization,
+// V2.81.57-unified.122 — Bombardier rename, Random specialization,
 // Main Menu In-Game AI rules, and Core In-Game AI Gameplay Strategies.
 // Run: node tools/test-unified-105-in-game-ai.mjs
 
@@ -62,7 +62,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } =
   await import(pathToFileURL(join(root, 'src/state/gameState.js')).href);
 const gameOptions = await import(pathToFileURL(join(root, 'src/gameOptions.js')).href);
 
-const STAMP = 'V2.81.57-unified.121';
+const STAMP = 'V2.81.57-unified.122';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -82,14 +82,14 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.121', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.122', GAME_VERSION === STAMP);
 check('schema stays 13', SCHEMA_VERSION === 13);
 check('index.html pins .106', [
-  'name="tr-game-version" content="V2.81.57-unified.121"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.121'",
-  "var LOCKED = 'V2.81.57-unified.121'",
-  'style.css?v=V2.81.57-unified.121',
-  'src/main.js?v=V2.81.57-unified.121',
+  'name="tr-game-version" content="V2.81.57-unified.122"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.122'",
+  "var LOCKED = 'V2.81.57-unified.122'",
+  'style.css?v=V2.81.57-unified.122',
+  'src/main.js?v=V2.81.57-unified.122',
 ].every((pin) => html.includes(pin)));
 check('no .104 pin remains', !html.includes('unified.104'));
 
@@ -122,8 +122,8 @@ const model = inGameAiRulesModel();
 const panel = inGameAiPanelHtml(model);
 check('core title is present', model.coreTitle === CORE_IN_GAME_AI_STRATEGIES_TITLE
   && panel.includes(CORE_IN_GAME_AI_STRATEGIES_TITLE));
-check('six core strategies are verbatim',
-  CORE_IN_GAME_AI_STRATEGIES.length === 6
+check('seven core strategies are verbatim',
+  CORE_IN_GAME_AI_STRATEGIES.length === 7
   && CORE_IN_GAME_AI_STRATEGIES.every((line) => panel.includes(line)));
 check('four difficulties follow the core strategies',
   ['Easier', 'Medium', 'Harder', 'Hardest'].every((name) => panel.includes(name))

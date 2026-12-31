@@ -20,6 +20,14 @@ export const LAND_BRIDGE_SEA_ZONES = Object.freeze({
     'Hawaii Sea Zone',
     'West US Sea Zone',
   ]),
+  [pairKey('East Indies', 'Australia')]: Object.freeze([
+    'East Indies Sea Zone',
+    'West Australia Sea Zone',
+  ]),
+  [pairKey('Australia', 'New Zealand')]: Object.freeze([
+    'South Australia Sea Zone',
+    'New Zealand Sea Zone',
+  ]),
 });
 
 // Drawn yellow dotted paths in map pixels. Other bridges still use the
@@ -35,6 +43,18 @@ export const LAND_BRIDGE_PATHS = Object.freeze({
     Object.freeze([3020, 1028]),
     Object.freeze([3094, 801]),
     Object.freeze([3131, 715]),
+  ]),
+  // South coast of East Indies straight into north-west Australia.
+  // The stroke stays in East Indies Sea Zone and West Australia Sea Zone.
+  [pairKey('East Indies', 'Australia')]: Object.freeze([
+    Object.freeze([2100, 1437]),
+    Object.freeze([2108, 1591]),
+  ]),
+  // South-east coast of Australia to the south tip of New Zealand.
+  // The stroke stays in South Australia Sea Zone and New Zealand Sea Zone.
+  [pairKey('Australia', 'New Zealand')]: Object.freeze([
+    Object.freeze([2499, 1932]),
+    Object.freeze([2748, 1932]),
   ]),
 });
 

@@ -14,6 +14,7 @@ export const CORE_IN_GAME_AI_STRATEGIES = Object.freeze([
   'Attempt to claim full continents whenever possible.',
   'Deny opponents claiming continents by taking at least one territory from a player who owns a continent whenever possible.',
   'Repair factories enough to the level that a combat units can be placed there.',
+  'Do not leave more expensive units without the protection of inexpensive units for both ground and naval units. e.g. Base air units along with infantry to defend them.',
 ]);
 
 export const RULES_NOT_WRITTEN = 'Rules not written';

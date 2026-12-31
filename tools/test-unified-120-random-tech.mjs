@@ -1,4 +1,4 @@
-// V2.81.57-unified.121 — Start with Random Tech grants at game start,
+// V2.81.57-unified.122 — Start with Random Tech grants at game start,
 // including Battle Sphere, after the opening turn-order roll.
 // Run: node tools/test-unified-120-random-tech.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.121';
+const STAMP = 'V2.81.57-unified.122';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -125,7 +125,7 @@ function effectActive(gs, playerId, techId) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.121', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.122', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .120', [
     `name="tr-game-version" content="${STAMP}"`,

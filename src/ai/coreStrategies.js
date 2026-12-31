@@ -10,6 +10,7 @@ export const CORE_STRATEGY_IDS = Object.freeze([
   'claimContinents',
   'denyContinents',
   'repairFactories',
+  'protectExpensiveUnits',
 ]);
 
 export const LARGE_FORCE_POWER = 6;
@@ -327,4 +328,206 @@ export function capitalNeedsSetupDefense(gameState, playerId, capital, unitDefs)
     defense,
     needed: threat.attackPower > 0 && defense <= threat.attackPower,
   };
+}
+
+// Strategy 7. Expensive stacks keep cheap fodder: infantry on land,
+// destroyers or submarines at sea. Capital defence still runs first.
+export const CHEAP_LAND_FODDER = Object.freeze(['infantry']);
+export const EXPENSIVE_LAND_UNITS = Object.freeze([
+  'armour', 'artillery', 'mechanizedInfantry', 'fighter', 'bomber', 'tacticalBomber',
+]);
+export const CHEAP_SEA_ESCORTS = Object.freeze(['destroyer', 'submarine']);
+export const EXPENSIVE_SEA_UNITS = Object.freeze([
+  'carrier', 'battleship', 'cruiser', 'transport',
+]);
+
+function ownedQuantity(gameState, name, playerId, types) {
+  const wanted = new Set(types);
+  let total = 0;
+  for (const unit of gameState?.units?.[name] || []) {
+    if (unit?.owner !== playerId || !wanted.has(unit.type)) continue;
+    total += unitQty(unit);
+  }
+  return total;
+}
+
+export function landStackNeedsScreen(gameState, name, playerId) {
+  return ownedQuantity(gameState, name, playerId, EXPENSIVE_LAND_UNITS) > 0
+    && ownedQuantity(gameState, name, playerId, CHEAP_LAND_FODDER) < 1;
+}
+
+export function seaStackNeedsEscort(gameState, name, playerId) {
+  return ownedQuantity(gameState, name, playerId, EXPENSIVE_SEA_UNITS) > 0
+    && ownedQuantity(gameState, name, playerId, CHEAP_SEA_ESCORTS) < 1;
+}
+
+function spareInfantry(gameState, name, playerId, capital, capitalThreatened) {
+  const infantry = ownedQuantity(gameState, name, playerId, CHEAP_LAND_FODDER);
+  if (infantry < 1) return 0;
+  let keep = landStackNeedsScreen(gameState, name, playerId)
+    || ownedQuantity(gameState, name, playerId, EXPENSIVE_LAND_UNITS) > 0
+    ? 1 : 0;
+  if (capitalThreatened && name === capital) keep = Math.max(keep, 1);
+  return Math.max(0, infantry - keep);
+}
+
+function spareEscort(gameState, name, playerId) {
+  const escort = ownedQuantity(gameState, name, playerId, CHEAP_SEA_ESCORTS);
+  if (escort < 1) return 0;
+  const keep = ownedQuantity(gameState, name, playerId, EXPENSIVE_SEA_UNITS) > 0 ? 1 : 0;
+  return Math.max(0, escort - keep);
+}
+
+function connectionNames(gameState, name) {
+  return gameState?.getConnections?.(name)
+    || gameState?.territoryByName?.[name]?.connections
+    || [];
+}
+
+// Moves that put cheap screens back with expensive stacks. Capital
+// infantry stays put while the capital still needs defence.
+export function planProtectExpensiveStacks(gameState, playerId, {
+  capital = null,
+  capitalThreatened = false,
+} = {}) {
+  const moves = [];
+  if (!gameState || !playerId) return moves;
+
+  for (const territory of gameState.territories || []) {
+    if (!territory || territory.isWater) continue;
+    if (gameState.getOwner?.(territory.name) !== playerId) continue;
+    if (!landStackNeedsScreen(gameState, territory.name, playerId)) continue;
+
+    let screened = false;
+    for (const from of connectionNames(gameState, territory.name)) {
+      const info = territoryInfo(gameState, from);
+      if (!info || info.isWater) continue;
+      if (gameState.getOwner?.(from) !== playerId) continue;
+      if (spareInfantry(gameState, from, playerId, capital, capitalThreatened) < 1) continue;
+      moves.push({
+        from,
+        to: territory.name,
+        units: [{ type: 'infantry', quantity: 1 }],
+      });
+      screened = true;
+      break;
+    }
+    if (screened) continue;
+
+    const airHere = ownedQuantity(gameState, territory.name, playerId, ['fighter', 'bomber', 'tacticalBomber']);
+    if (airHere < 1) continue;
+    for (const dest of gameState.territories || []) {
+      if (!dest || dest.isWater || dest.name === territory.name) continue;
+      if (gameState.getOwner?.(dest.name) !== playerId) continue;
+      if (ownedQuantity(gameState, dest.name, playerId, CHEAP_LAND_FODDER) < 1) continue;
+      const flyType = ['fighter', 'bomber', 'tacticalBomber'].find((type) => (
+        ownedQuantity(gameState, territory.name, playerId, [type]) > 0
+      ));
+      if (!flyType) break;
+      const range = 6;
+      const canFly = typeof gameState.canAirUnitReach === 'function'
+        ? gameState.canAirUnitReach(territory.name, dest.name, range)
+        : connectionNames(gameState, territory.name).includes(dest.name);
+      if (!canFly) continue;
+      moves.push({
+        from: territory.name,
+        to: dest.name,
+        units: [{ type: flyType, quantity: 1 }],
+      });
+      break;
+    }
+  }
+
+  for (const territory of gameState.territories || []) {
+    if (!territory?.isWater) continue;
+    if (!seaStackNeedsEscort(gameState, territory.name, playerId)) continue;
+    for (const from of connectionNames(gameState, territory.name)) {
+      const info = territoryInfo(gameState, from);
+      if (!info?.isWater) continue;
+      const escortType = CHEAP_SEA_ESCORTS.find((type) => (
+        ownedQuantity(gameState, from, playerId, [type]) > 0
+        && spareEscort(gameState, from, playerId) > 0
+      ));
+      if (!escortType) continue;
+      moves.push({
+        from,
+        to: territory.name,
+        units: [{ type: escortType, quantity: 1 }],
+      });
+      break;
+    }
+  }
+  return moves;
+}
+
+// Drop a combat or non-combat batch that would strip the last cheap screen
+// off expensive units left behind.
+export function filterMovesThatUnprotect(gameState, playerId, source, unitsToMove) {
+  const moving = (unitsToMove || []).map((row) => ({ ...row }));
+  if (!moving.length) return moving;
+  const info = territoryInfo(gameState, source);
+  if (!info) return moving;
+
+  if (!info.isWater) {
+    const infantryHere = ownedQuantity(gameState, source, playerId, CHEAP_LAND_FODDER);
+    const movingInfantry = moving.filter((row) => row.type === 'infantry')
+      .reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
+    const expensiveLeft = EXPENSIVE_LAND_UNITS.reduce((sum, type) => {
+      const have = ownedQuantity(gameState, source, playerId, [type]);
+      const sent = moving.filter((row) => row.type === type)
+        .reduce((n, row) => n + (Number(row.quantity) || 0), 0);
+      return sum + Math.max(0, have - sent);
+    }, 0);
+    if (expensiveLeft > 0 && infantryHere - movingInfantry < 1 && infantryHere > 0) {
+      const infantry = moving.find((row) => row.type === 'infantry');
+      if (infantry) infantry.quantity = Math.max(0, infantryHere - 1);
+      return moving.filter((row) => (Number(row.quantity) || 0) > 0);
+    }
+    return moving;
+  }
+
+  const escortHere = ownedQuantity(gameState, source, playerId, CHEAP_SEA_ESCORTS);
+  const movingEscort = moving.filter((row) => CHEAP_SEA_ESCORTS.includes(row.type))
+    .reduce((sum, row) => sum + (Number(row.quantity) || 0), 0);
+  const expensiveLeft = EXPENSIVE_SEA_UNITS.reduce((sum, type) => {
+    const have = ownedQuantity(gameState, source, playerId, [type]);
+    const sent = moving.filter((row) => row.type === type)
+      .reduce((n, row) => n + (Number(row.quantity) || 0), 0);
+    return sum + Math.max(0, have - sent);
+  }, 0);
+  if (expensiveLeft > 0 && escortHere - movingEscort < 1 && escortHere > 0) {
+    let keep = 1;
+    return moving.map((row) => {
+      if (!CHEAP_SEA_ESCORTS.includes(row.type) || keep <= 0) return row;
+      const drop = Math.min(keep, Number(row.quantity) || 0);
+      keep -= drop;
+      return { ...row, quantity: (Number(row.quantity) || 0) - drop };
+    }).filter((row) => (Number(row.quantity) || 0) > 0);
+  }
+  return moving;
+}
+
+export function orderPlacementSpots(gameState, playerId, unitType, spots) {
+  const list = [...(spots || [])];
+  if (!list.length) return list;
+  const expensiveLand = EXPENSIVE_LAND_UNITS.includes(unitType);
+  const cheapLand = CHEAP_LAND_FODDER.includes(unitType);
+  const expensiveSea = EXPENSIVE_SEA_UNITS.includes(unitType);
+  const cheapSea = CHEAP_SEA_ESCORTS.includes(unitType);
+  const score = (name) => {
+    if (expensiveLand) {
+      return ownedQuantity(gameState, name, playerId, CHEAP_LAND_FODDER) > 0 ? 2 : 0;
+    }
+    if (cheapLand) {
+      return landStackNeedsScreen(gameState, name, playerId) ? 2 : 0;
+    }
+    if (expensiveSea) {
+      return ownedQuantity(gameState, name, playerId, CHEAP_SEA_ESCORTS) > 0 ? 2 : 0;
+    }
+    if (cheapSea) {
+      return seaStackNeedsEscort(gameState, name, playerId) ? 2 : 0;
+    }
+    return 0;
+  };
+  return list.sort((a, b) => score(b) - score(a));
 }

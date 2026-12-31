@@ -462,6 +462,26 @@ export function preferAirLandingOption(options = []) {
     || null;
 }
 
+function territoryHasOwnInfantry(gameState, name, playerId) {
+  return (gameState?.units?.[name] || []).some((unit) => (
+    unit?.owner === playerId
+    && unit.type === 'infantry'
+    && (Number(unit.quantity) || 0) > 0
+  ));
+}
+
+// AI landing: a legal land hex with own infantry beats an empty land hex,
+// and land still beats a carrier. Humans keep the original nearest-land pick.
+export function preferProtectedAirLandingOption(options = [], gameState, playerId) {
+  const list = options || [];
+  const screened = list.find((opt) => (
+    opt?.territory
+    && !opt.isCarrier
+    && territoryHasOwnInfantry(gameState, opt.territory, playerId)
+  ));
+  return screened || preferAirLandingOption(list);
+}
+
 // Land that was friendly when the turn began. A territory taken this turn
 // is not a legal air landing, even after the owner flag flips.
 export function wasFriendlyAtTurnStart(gameState, name, playerId) {
