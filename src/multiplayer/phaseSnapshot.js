@@ -58,7 +58,7 @@ export async function buildPhaseSnapshot(gameState, {
   const pendingAir = cloneJson(gameState?.pendingAirLandings || []);
   const playerState = cloneJson(gameState?.playerState || {});
   const ipcs = ipcMapFromState(gameState);
-  const turn = Number(gameState?.round) || 1;
+  const turn = Math.max(0, Math.floor(Number(gameState?.round) || 1));
   const phase = snapshotPhaseSlug(gameState?.turnPhase || gameState?.phase || 'unknown');
   const state = { units, pendingAir, playerState, ipcs };
   const checksum = await sha256Hex(canonicalJson(state));
@@ -71,7 +71,7 @@ export async function buildPhaseSnapshot(gameState, {
     id,
     turn,
     phase,
-    seq: Number(seq) || 1,
+    seq: Math.max(1, Math.floor(Number(seq) || 1)),
     units,
     pendingAir,
     playerState,
@@ -85,8 +85,16 @@ export async function buildPhaseSnapshot(gameState, {
 }
 
 export function isSnapshotAlreadyExists(err) {
+  const code = String(err?.code || err?.cause?.code || '');
+  if (code === 'already-exists' || code === 'already_exists') return true;
+  return /snapshot exists|already[- ]exists/i.test(String(err?.message || ''));
+}
+
+export function snapshotWriteNeedsAuthRefresh(err) {
   const code = String(err?.code || '');
-  return code === 'already-exists' || code === 'already_exists';
+  return code === 'unauthenticated'
+    || code === 'permission-denied'
+    || /auth|token|unauthenticated|permission-denied/i.test(String(err?.message || ''));
 }
 
 export async function writeSnapshotWithRetry({
@@ -110,7 +118,12 @@ export async function writeSnapshotWithRetry({
         current = await bumpSeq(current);
         continue;
       }
-      if (attempt < tries) await wait(attempt);
+      if (attempt < tries) {
+        if (snapshotWriteNeedsAuthRefresh(err) && typeof write?.refreshAuth === 'function') {
+          try { await write.refreshAuth(); } catch { /* retry still runs */ }
+        }
+        await wait(attempt);
+      }
     }
   }
   const failure = {
@@ -176,7 +189,7 @@ export function notePhaseSnapshot(gameState) {
 }
 
 function defaultWait(attempt) {
-  const ms = 150 * attempt;
+  const ms = 200 * Math.pow(2, Math.max(0, attempt - 1));
   return new Promise((resolve) => { setTimeout(resolve, ms); });
 }
 
@@ -202,6 +215,8 @@ export function createFirestoreSnapshotWriter({
     const ref = doc(db, 'games', gameId, 'snapshots', snapshot.id);
     const body = { ...snapshot };
     delete body.id;
+    body.turn = Math.max(0, Math.floor(Number(body.turn) || 0));
+    body.seq = Math.max(1, Math.floor(Number(body.seq) || 1));
     await runTransaction(db, async (tx) => {
       const existing = await tx.get(ref);
       if (existing.exists()) {

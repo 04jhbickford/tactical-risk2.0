@@ -647,7 +647,7 @@ export class AIController {
         const next = this.gameState.getAvailableTechs?.(player.id) || [];
         if (next.length === 0) break;
         const pick = preferredTechId(player?.aiSpecialization, next, this.gameState?.gameOptions) || next[0];
-        this.gameState.unlockTech(player.id, pick);
+        if (!this.gameState.hasTech?.(player.id, pick)) this.gameState.unlockTech(player.id, pick);
         const techName = techDisplayName(pick, this.gameState?.gameOptions);
         this._logAction('tech', {
           message: `${player.name} unlocked ${techName}`,
@@ -667,7 +667,7 @@ export class AIController {
           const next = this.gameState.getAvailableTechs?.(player.id) || [];
           if (!next.length) break;
           const pick = preferredTechId(player?.aiSpecialization, next, this.gameState?.gameOptions) || next[0];
-          this.gameState.unlockTech(player.id, pick);
+          if (!this.gameState.hasTech?.(player.id, pick)) this.gameState.unlockTech(player.id, pick);
           extra -= 1;
         }
       }

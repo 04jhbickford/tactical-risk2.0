@@ -1,4 +1,4 @@
-// V2.81.57-unified.120 — Battle Sphere tech rules, carried dice, one roll, Game Rules.
+// V2.81.57-unified.121 — Battle Sphere tech rules, carried dice, one roll, Game Rules.
 // Run: node tools/test-unified-99-battlesphere-tech.mjs
 
 import { readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.120';
+const STAMP = 'V2.81.57-unified.121';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -119,7 +119,7 @@ function panelFor(gs) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.120', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.121', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .99', [
     `name="tr-game-version" content="${STAMP}"`,
@@ -136,6 +136,7 @@ console.log('=== (a) Start with Random Tech ===');
     const gs = boardGame({ techSet, startWithRandomTech: true });
     gs.phase = GAME_PHASES.CAPITAL_PLACEMENT;
     gs._beginPlayFromPlacement();
+    gs._grantStartingTechs();
     const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
     const german = gs.playerTechs.Germans.unlockedTechs || [];
     const british = gs.playerTechs.British.unlockedTechs || [];

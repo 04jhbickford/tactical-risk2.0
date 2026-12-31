@@ -1,4 +1,4 @@
-// V2.81.57-unified.120 — Cruiser Transports and Start with Random Tech.
+// V2.81.57-unified.121 — Cruiser Transports and Start with Random Tech.
 // Run: node tools/test-unified-95-cruiser-transports-random-tech.mjs
 
 import { readFileSync } from 'fs';
@@ -129,14 +129,14 @@ console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
   const versionFile = readFileSync(join(root, 'src/version.js'), 'utf8');
-  check('display stamp is V2.81.57-unified.120', GAME_VERSION === 'V2.81.57-unified.120');
+  check('display stamp is V2.81.57-unified.121', GAME_VERSION === 'V2.81.57-unified.121');
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .97', [
-    'name="tr-game-version" content="V2.81.57-unified.120"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.120'",
-    "var LOCKED = 'V2.81.57-unified.120'",
-    'style.css?v=V2.81.57-unified.120',
-    'src/main.js?v=V2.81.57-unified.120',
+    'name="tr-game-version" content="V2.81.57-unified.121"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.121'",
+    "var LOCKED = 'V2.81.57-unified.121'",
+    'style.css?v=V2.81.57-unified.121',
+    'src/main.js?v=V2.81.57-unified.121',
   ].every((pin) => html.includes(pin)));
   check('no .94 pin remains', !html.includes('unified.94') && !versionFile.includes('unified.94'));
   const live = battleSphereResearchIds();
@@ -398,6 +398,7 @@ console.log('=== Start with Random Tech ===');
   for (const techSet of ['classic', 'expanded', 'battleSphere']) {
     const gs = seated(techSet, true, techSet === 'classic' ? '<img src=x onerror=alert(1)>' : 'Robert');
     gs._beginPlayFromPlacement();
+    gs._grantStartingTechs();
     const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
     const german = gs.playerTechs.Germans.unlockedTechs;
     const british = gs.playerTechs.British.unlockedTechs;
@@ -436,6 +437,7 @@ console.log('=== Start with Random Tech ===');
 
   const fresh = seated('classic', true);
   fresh._beginPlayFromPlacement();
+  fresh._grantStartingTechs();
   const saved = fresh.toJSON();
   delete saved.gameOptions.startWithRandomTech;
   delete saved.startingTechRolled;
@@ -488,8 +490,10 @@ console.log('=== uniform starting draw ===');
     gs._rollDie = () => nextFace();
     for (let i = 0; i < games; i += 1) {
       gs.startingTechRolled = false;
+      gs.startingTechGranted = {};
       gs.playerTechs.Germans.unlockedTechs = [];
       gs.playerTechs.British.unlockedTechs = [];
+      gs.turnEvents = [];
       gs._grantStartingTechs();
       for (const id of gs.playerTechs.Germans.unlockedTechs) seen.add(id);
       for (const id of gs.playerTechs.British.unlockedTechs) seen.add(id);

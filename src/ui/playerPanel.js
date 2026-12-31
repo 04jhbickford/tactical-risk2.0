@@ -1887,6 +1887,7 @@ export class PlayerPanel {
     this.movePendingDest = destName;
     this.moveRefusal = '';
     this.moveRefusalTarget = '';
+    this.activeTab = 'actions';
     this._scheduleRender();
     this.requestMapPaint?.();
     return true;
@@ -2370,7 +2371,7 @@ export class PlayerPanel {
           disabled: false,
         };
       }
-    } else if (phaseOwnsMovementConfirm(turnPhase) && this.movePendingDest && (this.activeTab === 'actions' || isMobileShell())) {
+    } else if (phaseOwnsMovementConfirm(turnPhase) && this.movePendingDest) {
       const destOwner = this.gameState.getOwner(this.movePendingDest);
       const destWater = !!this.territories?.[this.movePendingDest]?.isWater;
       const seaAttack = destWater && seaZoneHasEnemyForAirAttack(
