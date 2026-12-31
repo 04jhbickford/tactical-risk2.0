@@ -76,6 +76,7 @@ import {
   orderPlacementSpots,
   pickStrafeTarget,
   planProtectExpensiveStacks,
+  protectionMoveKey,
   strafeIsLegal,
 } from './coreStrategies.js';
 
@@ -1651,11 +1652,13 @@ export class AIController {
 
   async _protectExpensiveStacks(player, strategy, capital) {
     const threatened = !!(strategy?.threatenedCapital && capital);
+    const refused = new Set();
     let guard = 0;
-    while (guard++ < 24) {
+    while (guard++ < 32) {
       const plan = planProtectExpensiveStacks(this.gameState, player.id, {
         capital,
         capitalThreatened: threatened,
+        exclude: refused,
       });
       if (!plan.length) break;
       let movedAny = false;
@@ -1666,8 +1669,10 @@ export class AIController {
           movedAny = true;
           break;
         }
+        refused.add(protectionMoveKey(step));
       }
-      if (!movedAny) break;
+      if (!movedAny && !plan.length) break;
+      if (!movedAny && refused.size === 0) break;
       await this._delay(20);
     }
   }

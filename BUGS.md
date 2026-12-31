@@ -14,6 +14,8 @@ Reports 1587984939004207266, 1587986067301343446, and 1587986424307916974 (robfo
 
 Receipt: `node tools/test-unified-122-ai-stack-protection.mjs`, `node tools/test-unified-122-land-bridges.mjs`.
 
+FIX-1: strategy 7 counted infantry and escorts that had already moved, then stopped when that screen was refused. Non-combat now sends only cheap units that can still move, and a refused screen tries the next adjacent source. A threatened capital still keeps its last infantry.
+
 ## 12.31.26 — Online saves, right-click move, owned tech, Purchase starting tech
 
 Stamp `V2.81.57-unified.121`. Schema stays 13.

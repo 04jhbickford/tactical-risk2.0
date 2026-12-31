@@ -351,6 +351,25 @@ function ownedQuantity(gameState, name, playerId, types) {
   return total;
 }
 
+// Non-Combat Move can send a cheap unit only when it still has movement.
+// A combat hop sets moved, and moveUnits then refuses that stack.
+function unitCanStillMove(unit) {
+  if (!unit || unitQty(unit) <= 0) return false;
+  if (unit.moved) return false;
+  return true;
+}
+
+function movableQuantity(gameState, name, playerId, types) {
+  const wanted = new Set(types);
+  let total = 0;
+  for (const unit of gameState?.units?.[name] || []) {
+    if (unit?.owner !== playerId || !wanted.has(unit.type)) continue;
+    if (!unitCanStillMove(unit)) continue;
+    total += unitQty(unit);
+  }
+  return total;
+}
+
 export function landStackNeedsScreen(gameState, name, playerId) {
   return ownedQuantity(gameState, name, playerId, EXPENSIVE_LAND_UNITS) > 0
     && ownedQuantity(gameState, name, playerId, CHEAP_LAND_FODDER) < 1;
@@ -363,19 +382,24 @@ export function seaStackNeedsEscort(gameState, name, playerId) {
 
 function spareInfantry(gameState, name, playerId, capital, capitalThreatened) {
   const infantry = ownedQuantity(gameState, name, playerId, CHEAP_LAND_FODDER);
-  if (infantry < 1) return 0;
-  let keep = landStackNeedsScreen(gameState, name, playerId)
-    || ownedQuantity(gameState, name, playerId, EXPENSIVE_LAND_UNITS) > 0
-    ? 1 : 0;
+  const movable = movableQuantity(gameState, name, playerId, CHEAP_LAND_FODDER);
+  if (movable < 1) return 0;
+  let keep = ownedQuantity(gameState, name, playerId, EXPENSIVE_LAND_UNITS) > 0 ? 1 : 0;
   if (capitalThreatened && name === capital) keep = Math.max(keep, 1);
-  return Math.max(0, infantry - keep);
+  return Math.max(0, Math.min(movable, infantry - keep));
 }
 
 function spareEscort(gameState, name, playerId) {
   const escort = ownedQuantity(gameState, name, playerId, CHEAP_SEA_ESCORTS);
-  if (escort < 1) return 0;
+  const movable = movableQuantity(gameState, name, playerId, CHEAP_SEA_ESCORTS);
+  if (movable < 1) return 0;
   const keep = ownedQuantity(gameState, name, playerId, EXPENSIVE_SEA_UNITS) > 0 ? 1 : 0;
-  return Math.max(0, escort - keep);
+  return Math.max(0, Math.min(movable, escort - keep));
+}
+
+function moveKey(step) {
+  const unit = step?.units?.[0] || {};
+  return `${step?.from || ''}|${step?.to || ''}|${unit.type || ''}`;
 }
 
 function connectionNames(gameState, name) {
@@ -389,9 +413,11 @@ function connectionNames(gameState, name) {
 export function planProtectExpensiveStacks(gameState, playerId, {
   capital = null,
   capitalThreatened = false,
+  exclude = null,
 } = {}) {
   const moves = [];
   if (!gameState || !playerId) return moves;
+  const blocked = exclude instanceof Set ? exclude : new Set(exclude || []);
 
   for (const territory of gameState.territories || []) {
     if (!territory || territory.isWater) continue;
@@ -404,24 +430,26 @@ export function planProtectExpensiveStacks(gameState, playerId, {
       if (!info || info.isWater) continue;
       if (gameState.getOwner?.(from) !== playerId) continue;
       if (spareInfantry(gameState, from, playerId, capital, capitalThreatened) < 1) continue;
-      moves.push({
+      const step = {
         from,
         to: territory.name,
         units: [{ type: 'infantry', quantity: 1 }],
-      });
+      };
+      if (blocked.has(moveKey(step))) continue;
+      moves.push(step);
       screened = true;
       break;
     }
     if (screened) continue;
 
-    const airHere = ownedQuantity(gameState, territory.name, playerId, ['fighter', 'bomber', 'tacticalBomber']);
+    const airHere = movableQuantity(gameState, territory.name, playerId, ['fighter', 'bomber', 'tacticalBomber']);
     if (airHere < 1) continue;
     for (const dest of gameState.territories || []) {
       if (!dest || dest.isWater || dest.name === territory.name) continue;
       if (gameState.getOwner?.(dest.name) !== playerId) continue;
       if (ownedQuantity(gameState, dest.name, playerId, CHEAP_LAND_FODDER) < 1) continue;
       const flyType = ['fighter', 'bomber', 'tacticalBomber'].find((type) => (
-        ownedQuantity(gameState, territory.name, playerId, [type]) > 0
+        movableQuantity(gameState, territory.name, playerId, [type]) > 0
       ));
       if (!flyType) break;
       const range = 6;
@@ -429,11 +457,13 @@ export function planProtectExpensiveStacks(gameState, playerId, {
         ? gameState.canAirUnitReach(territory.name, dest.name, range)
         : connectionNames(gameState, territory.name).includes(dest.name);
       if (!canFly) continue;
-      moves.push({
+      const step = {
         from: territory.name,
         to: dest.name,
         units: [{ type: flyType, quantity: 1 }],
-      });
+      };
+      if (blocked.has(moveKey(step))) continue;
+      moves.push(step);
       break;
     }
   }
@@ -445,19 +475,25 @@ export function planProtectExpensiveStacks(gameState, playerId, {
       const info = territoryInfo(gameState, from);
       if (!info?.isWater) continue;
       const escortType = CHEAP_SEA_ESCORTS.find((type) => (
-        ownedQuantity(gameState, from, playerId, [type]) > 0
-        && spareEscort(gameState, from, playerId) > 0
+        spareEscort(gameState, from, playerId) > 0
+        && movableQuantity(gameState, from, playerId, [type]) > 0
       ));
       if (!escortType) continue;
-      moves.push({
+      const step = {
         from,
         to: territory.name,
         units: [{ type: escortType, quantity: 1 }],
-      });
+      };
+      if (blocked.has(moveKey(step))) continue;
+      moves.push(step);
       break;
     }
   }
   return moves;
+}
+
+export function protectionMoveKey(step) {
+  return moveKey(step);
 }
 
 // Drop a combat or non-combat batch that would strip the last cheap screen

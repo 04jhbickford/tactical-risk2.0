@@ -311,6 +311,109 @@ console.log('=== air lands with infantry ===');
   check('protected landing prefers the hex with infantry', pick?.territory === 'Screen', pick);
 }
 
+console.log('=== spent neighbour does not block a later screen ===');
+{
+  const territories = link([
+    ['Nest', 'Spent'],
+    ['Nest', 'Ready'],
+    ['Home', 'Ready'],
+    ['Home', 'Near'],
+    ['Near', 'Far'],
+  ]);
+  const gs = new GameState({ risk: { factions: [] } }, territories, []);
+  gs.mapId = 'classic';
+  gs.players = [
+    { id: 'usa', name: 'USA', isAI: true, aiDifficulty: 'medium', aiSpecialization: 'general', capital: 'Home' },
+    { id: 'ger', name: 'Germany', isAI: false },
+  ];
+  gs.currentPlayerIndex = 0;
+  gs.phase = GAME_PHASES.PLAYING;
+  gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  gs.territoryState = {
+    Home: { owner: 'usa', isCapital: true },
+    Nest: { owner: 'usa', isCapital: false },
+    Spent: { owner: 'usa', isCapital: false },
+    Ready: { owner: 'usa', isCapital: false },
+    Near: { owner: 'ger', isCapital: false },
+    Far: { owner: 'ger', isCapital: true },
+  };
+  gs.playerState = {
+    usa: { ipcs: 10, hasPlacedCapital: true, capitalTerritory: 'Home' },
+    ger: { ipcs: 10, hasPlacedCapital: true, capitalTerritory: 'Far' },
+  };
+  gs.units = {
+    Home: [{ type: 'factory', quantity: 1, owner: 'usa' }, { type: 'infantry', quantity: 2, owner: 'usa' }],
+    Nest: [{ type: 'armour', quantity: 1, owner: 'usa' }, { type: 'artillery', quantity: 1, owner: 'usa' }],
+    Spent: [{ type: 'infantry', quantity: 6, owner: 'usa', moved: true }],
+    Ready: [{ type: 'infantry', quantity: 4, owner: 'usa' }],
+    Near: [{ type: 'infantry', quantity: 1, owner: 'ger' }],
+    Far: [{ type: 'infantry', quantity: 1, owner: 'ger' }],
+  };
+  gs.unitDefs = unitDefs;
+  gs.gameOptions = gameOptions.normalizeGameOptions({ landBridges: true, techAcquisition: 'none' });
+  gs.friendlyTerritoriesAtTurnStart = new Set(['Home', 'Nest', 'Spent', 'Ready']);
+  gs.factoriesAtTurnStart = new Set(['Home']);
+  const nestLinks = gs.getConnections('Nest');
+  check('spent infantry neighbour is listed before the unmoved neighbour',
+    nestLinks.indexOf('Spent') >= 0 && nestLinks.indexOf('Spent') < nestLinks.indexOf('Ready'),
+    nestLinks);
+  await controller(gs)._handleNonCombatMove({ difficulty: 'medium' }, gs.players[0]);
+  check('non-combat screens the expensive land stack from infantry that can still move',
+    qty(gs, 'Nest', 'infantry') >= 1 && !landStackNeedsScreen(gs, 'Nest', 'usa'),
+    JSON.stringify({ nest: gs.units.Nest, spent: gs.units.Spent, ready: gs.units.Ready }));
+}
+
+{
+  const territories = link([
+    ['Home', 'SeaA'],
+    ['SeaA', 'SeaSpent'],
+    ['SeaA', 'SeaReady'],
+    ['Home', 'Near'],
+    ['Near', 'Far'],
+  ], ['SeaA', 'SeaSpent', 'SeaReady']);
+  const gs = new GameState({ risk: { factions: [] } }, territories, []);
+  gs.mapId = 'classic';
+  gs.players = [
+    { id: 'usa', name: 'USA', isAI: true, aiDifficulty: 'hardest', aiSpecialization: 'general', capital: 'Home' },
+    { id: 'ger', name: 'Germany', isAI: false },
+  ];
+  gs.currentPlayerIndex = 0;
+  gs.phase = GAME_PHASES.PLAYING;
+  gs.turnPhase = TURN_PHASES.NON_COMBAT_MOVE;
+  gs.territoryState = {
+    Home: { owner: 'usa', isCapital: true },
+    SeaA: { owner: null },
+    SeaSpent: { owner: null },
+    SeaReady: { owner: null },
+    Near: { owner: 'ger', isCapital: false },
+    Far: { owner: 'ger', isCapital: true },
+  };
+  gs.playerState = {
+    usa: { ipcs: 10, hasPlacedCapital: true, capitalTerritory: 'Home' },
+    ger: { ipcs: 10, hasPlacedCapital: true, capitalTerritory: 'Far' },
+  };
+  gs.units = {
+    Home: [{ type: 'factory', quantity: 1, owner: 'usa' }, { type: 'infantry', quantity: 2, owner: 'usa' }],
+    SeaA: [{ type: 'carrier', quantity: 1, owner: 'usa' }, { type: 'battleship', quantity: 1, owner: 'usa' }],
+    SeaSpent: [{ type: 'destroyer', quantity: 1, owner: 'usa', moved: true }],
+    SeaReady: [{ type: 'destroyer', quantity: 1, owner: 'usa' }],
+    Near: [{ type: 'infantry', quantity: 1, owner: 'ger' }],
+    Far: [{ type: 'infantry', quantity: 1, owner: 'ger' }],
+  };
+  gs.unitDefs = unitDefs;
+  gs.gameOptions = gameOptions.normalizeGameOptions({ landBridges: true, techAcquisition: 'none', navalUnits: true });
+  gs.friendlyTerritoriesAtTurnStart = new Set(['Home']);
+  gs.factoriesAtTurnStart = new Set(['Home']);
+  const seaLinks = gs.getConnections('SeaA');
+  check('spent escort neighbour is listed before the unmoved escort',
+    seaLinks.indexOf('SeaSpent') >= 0 && seaLinks.indexOf('SeaSpent') < seaLinks.indexOf('SeaReady'),
+    seaLinks);
+  await controller(gs)._handleNonCombatMove({ difficulty: 'hardest' }, gs.players[0]);
+  check('non-combat escorts the expensive fleet from a destroyer that can still move',
+    qty(gs, 'SeaA', 'destroyer') + qty(gs, 'SeaA', 'submarine') >= 1 && !seaStackNeedsEscort(gs, 'SeaA', 'usa'),
+    JSON.stringify({ seaA: gs.units.SeaA, spent: gs.units.SeaSpent, ready: gs.units.SeaReady }));
+}
+
 console.log('=== capital defence still wins setup ===');
 {
   const territories = link([['Home', 'Near'], ['Near', 'Far'], ['Home', 'Rear']]);
