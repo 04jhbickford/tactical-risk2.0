@@ -2,6 +2,16 @@
 
 ---
 
+## 12.30.26 — Start with Random Tech at game start
+
+Stamp `V2.81.57-unified.120`. Schema stays 13.
+
+Start with Random Tech is stored on the lobby and the game, including Battle Sphere. The grant still rolls one technology per player from the selected tree when play begins. Online, that grant ran after the opening turn-order shuffle and called the guarded `unlockTech`. The seat that finished placement was often no longer current, so the unlock was refused. A refused unlock returns `{ success: false }`, which the grant treated as success, wrote `<Player> starts with <Tech>`, and set `startingTechRolled`, so nobody actually owned the technology and a reload did not retry. The grant now unlocks through the same body without the turn guard. Research unlocks stay guarded. Local play already granted. Games already in progress are not repaired.
+
+Report 1587981913916706880 (robfox007), game LRYTF4.
+
+Receipt: `node tools/test-unified-120-random-tech.mjs`.
+
 ## 12.30.26 — In-Game AI core strategies, capital defence at setup
 
 Stamp `V2.81.57-unified.119`. Schema stays 13.

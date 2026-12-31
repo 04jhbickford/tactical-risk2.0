@@ -9273,7 +9273,10 @@ export class GameState {
       if (!player?.id) continue;
       this._ensurePlayerTechs(player.id);
       const techId = pool[this._uniformIndexFromDice(pool.length)] || null;
-      if (!techId || !this.unlockTech(player.id, techId)) continue;
+      // Setup grant, not a turn action. unlockTech is wrapped by the
+      // multiplayer guard, and play-order is rerolled before this runs, so
+      // the seat that finished placement is often no longer current.
+      if (!techId || this._commitTechUnlock(player.id, techId) !== true) continue;
       const techName = techDisplayName(techId, this.gameOptions);
       const message = `${player.name || player.id} starts with ${techName}`;
       lines.push(message);
@@ -9296,6 +9299,13 @@ export class GameState {
 
   // Unlock a specific tech (called after breakthrough)
   unlockTech(playerId, techId, options = {}) {
+    return this._commitTechUnlock(playerId, techId, options);
+  }
+
+  // Shared unlock body. Start with Random Tech calls this directly so the
+  // multiplayer turn guard cannot refuse a grant for a seat that is not
+  // current after the opening turn-order roll.
+  _commitTechUnlock(playerId, techId, options = {}) {
     const techState = this.playerTechs[playerId];
     if (!techState) return false;
 
