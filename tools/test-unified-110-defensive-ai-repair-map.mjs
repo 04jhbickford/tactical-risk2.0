@@ -1,4 +1,4 @@
-// V2.81.57-unified.119 — Defensive / Balanced labels, Defensive AI,
+// V2.81.57-unified.120 — Defensive / Balanced labels, Defensive AI,
 // factory repair for five units, and the Classic - Beta map.
 // Run: node tools/test-unified-110-defensive-ai-repair-map.mjs
 
@@ -70,7 +70,7 @@ const {
 } = await import(pathToFileURL(join(root, 'src/map/mapRegistry.js')).href);
 const { renderGameOptionsPanel } = await import(pathToFileURL(join(root, 'src/ui/gameOptionsPanel.js')).href);
 
-const STAMP = 'V2.81.57-unified.119';
+const STAMP = 'V2.81.57-unified.120';
 let failures = 0;
 const check = (label, cond, extra) => {
   if (!cond) {
@@ -91,14 +91,14 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.119', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.120', GAME_VERSION === STAMP);
 check('schema stays 13', SCHEMA_VERSION === 13);
 check('index.html pins .110', [
-  'name="tr-game-version" content="V2.81.57-unified.119"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.119'",
-  "var LOCKED = 'V2.81.57-unified.119'",
-  'style.css?v=V2.81.57-unified.119',
-  'src/main.js?v=V2.81.57-unified.119',
+  'name="tr-game-version" content="V2.81.57-unified.120"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.120'",
+  "var LOCKED = 'V2.81.57-unified.120'",
+  'style.css?v=V2.81.57-unified.120',
+  'src/main.js?v=V2.81.57-unified.120',
 ].every((pin) => html.includes(pin)));
 
 console.log('=== labels and legacy ids ===');
