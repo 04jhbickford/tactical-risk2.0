@@ -21934,6 +21934,12 @@ html.mobile-shell.tech-active .tech-popup {
   font-size: 12px;
   color: #94a3b8;
 }
+.go-help {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #94a3b8;
+}
 .go-body { display: none; }
 .go-panel.is-open .go-body { display: flex; }
 .go-body {

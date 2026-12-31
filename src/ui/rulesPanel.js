@@ -187,7 +187,7 @@ export class RulesPanel {
               <li><strong>Combat</strong> - Resolve battles in contested territories.</li>
               <li><strong>Non-Combat Movement</strong> - Move remaining units. Load troops onto transports.</li>
               <li><strong>Mobilize</strong> - Place purchased units at factories (capital or built factories).</li>
-              <li><strong>Collect Income</strong> - Gain IPCs from controlled territories + continent bonuses.</li>
+              <li><strong>Collect Income</strong> - Gain IPCs from controlled territories + continent bonuses. In a new game, a continent bonus is that continent's land-territory count times Continent Values for IPC Bonus.</li>
             </ol>
           </section>
 
@@ -258,7 +258,7 @@ export class RulesPanel {
             <ul>
               <li><strong>Capturing:</strong> Only LAND units can capture territory. Air units alone cannot hold ground.</li>
               <li><strong>Capital Bonus:</strong> Capitals make the territories they are in provide additional IPCs, and give the factory in this territory a higher production value.</li>
-              <li><strong>Continent Bonus:</strong> Control all territories in a continent for bonus IPCs.</li>
+              <li><strong>Continent Bonus:</strong> In a new game, holding every land territory of a continent pays that continent's land-territory count multiplied by the Continent Values for IPC Bonus game option (1–5, default 3). Games saved before this option keep their original continent bonuses.</li>
               <li><strong>Risk Cards:</strong> Earn a card when conquering at least one territory per turn. Trade sets for IPCs. A RISK set is three of a kind or one of each kind. RISKs must be traded in after a set number of turns.</li>
             </ul>
           </section>

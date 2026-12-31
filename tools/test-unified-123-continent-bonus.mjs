@@ -10,6 +10,26 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const STAMP = 'V2.81.57-unified.123';
 
+if (typeof globalThis.document === 'undefined') {
+  const mk = () => ({
+    style: {},
+    classList: { add() {}, remove() {}, contains() { return false; }, toggle() {} },
+    appendChild(c) { return c; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    setAttribute() {},
+    removeAttribute() {},
+    innerHTML: '',
+  });
+  globalThis.document = {
+    documentElement: mk(),
+    body: mk(),
+    createElement: mk,
+    getElementById() { return null; },
+  };
+}
+
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
   globalThis.localStorage = {
@@ -30,6 +50,7 @@ const {
   normalizeGameOptions,
 } = await import(pathToFileURL(join(root, 'src/gameOptions.js')).href);
 const { renderGameOptionsPanel, readGameOptionsFrom } = await import(pathToFileURL(join(root, 'src/ui/gameOptionsPanel.js')).href);
+const { RulesPanel } = await import(pathToFileURL(join(root, 'src/ui/rulesPanel.js')).href);
 
 const classicSetup = JSON.parse(readFileSync(join(root, 'data/setup.json'), 'utf8'));
 const classicTerritories = JSON.parse(readFileSync(join(root, 'data/territories.json'), 'utf8'));
@@ -103,6 +124,19 @@ console.log('=== options ===');
   check('one slider, not a duplicate toggle',
     (html.match(/data-go="continentIpcBonus"/g) || []).length === 1
     && !html.includes('data-go="continentBonus"'));
+  check('options panel shows visible help under the slider',
+    html.includes('go-help')
+    && html.includes('land territories times this number')
+    && html.includes('Default 3')
+    && html.includes('original continent bonuses'));
+  const rules = new RulesPanel();
+  const rulesHtml = rules.el?.innerHTML || '';
+  check('How to Play describes the continent slider and default',
+    rulesHtml.includes('Continent Values for IPC Bonus')
+    && rulesHtml.includes('1–5, default 3')
+    && rulesHtml.includes('land-territory count')
+    && rulesHtml.includes('original continent bonuses')
+    && !rulesHtml.includes('Control all territories in a continent for bonus IPCs.'));
 }
 
 console.log('=== per map bonus = territories × N ===');

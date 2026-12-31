@@ -7218,7 +7218,7 @@ export class PlayerPanel {
     } else {
       [...this.syncLog].reverse().forEach(entry => {
         const details = Object.entries(entry)
-          .filter(([k]) => k !== 'time' && k !== 'event')
+          .filter(([k, v]) => k !== 'time' && k !== 'event' && v !== undefined)
           .map(([k, v]) => `${k}=${v}`)
           .join(', ');
         lines.push(`${entry.time} | ${entry.event}${details ? ': ' + details : ''}`);
@@ -7304,7 +7304,7 @@ export class PlayerPanel {
     } else {
       [...this.syncLog].reverse().forEach(entry => {
         const details = Object.entries(entry)
-          .filter(([k]) => k !== 'time' && k !== 'event')
+          .filter(([k, v]) => k !== 'time' && k !== 'event' && v !== undefined)
           .map(([k, v]) => `${k}=${v}`)
           .join(', ');
         html += `

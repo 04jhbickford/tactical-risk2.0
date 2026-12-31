@@ -16,6 +16,7 @@ const {
   confirmedSeatFromPlayer,
   planRejectedSave,
 } = await import(pathToFileURL(join(root, 'src/multiplayer/syncAuthority.js')).href);
+const { syncDebugLogDetails } = await import(pathToFileURL(join(root, 'src/multiplayer/syncDebugLog.js')).href);
 
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -81,23 +82,32 @@ console.log('=== failed push logs real version and active flag ===');
   check('push_exhausted payload carries version and isActivePlayer',
     exhausted.includes('version: this.localVersion')
     && exhausted.includes('isActivePlayer: this.checkIsActivePlayer()'));
-  check('debug log reads version and isActivePlayer, with attemptedVersion fallback',
-    mainSrc.includes('version: data?.version ?? data?.attemptedVersion')
-    && mainSrc.includes('isActivePlayer: data?.isActivePlayer ?? syncManager.checkIsActivePlayer()'));
-
-  const logged = {
-    version: undefined,
-    attemptedVersion: 414,
+  const sync = {
+    localVersion: 2,
+    checkIsActivePlayer() { return false; },
+  };
+  const confirmed = syncDebugLogDetails('seat_push_confirmed', {
+    previousSeatId: 'host',
     currentPlayerId: robert,
-    isActivePlayer: undefined,
-  };
-  const line = {
-    version: logged.version ?? logged.attemptedVersion,
-    currentPlayerId: logged.currentPlayerId,
-    isActivePlayer: logged.isActivePlayer ?? false,
-  };
-  check('a pre-fix payload no longer prints version=undefined',
-    line.version === 414 && line.isActivePlayer === false);
+  }, sync);
+  check('seat_push_confirmed logs the real sync version and waiting flag',
+    confirmed.version === 2 && confirmed.isActivePlayer === false && confirmed.currentPlayerId === robert,
+    confirmed);
+  const zero = syncDebugLogDetails('state_updated', {
+    version: 0,
+    currentPlayerId: robert,
+    isActivePlayer: false,
+  }, { localVersion: 9, checkIsActivePlayer() { return true; } });
+  check('debug log preserves version 0 and isActivePlayer false',
+    zero.version === 0 && zero.isActivePlayer === false, zero);
+  const stale = syncDebugLogDetails('turn_save_blocked', {
+    notice: 'Could not save your turn — the match has moved on.',
+  }, sync);
+  check('an event with no version falls back to the local sync version',
+    stale.version === 2 && stale.isActivePlayer === false, stale);
+  const line = Object.entries(confirmed).map(([k, v]) => `${k}=${v}`).join(', ');
+  check('the debug line never prints version=undefined',
+    line.includes('version=2') && !line.includes('undefined'), line);
 }
 
 console.log('=== exhausted retries stop and stay bounded ===');

@@ -290,6 +290,7 @@ function rowsHtml(options, { editable, teamsToggleId, teamsToggleClass, draftMod
         <span class="go-label">Continent Values for IPC Bonus</span>
         ${shownValue(editable, continentBonusSlider(o.continentIpcBonus, editable), String(o.continentIpcBonus ?? DEFAULT_GAME_OPTIONS.continentIpcBonus))}
       </div>
+      <p class="go-help">New games pay each continent's land territories times this number. Default 3. Games saved before this option keep their original continent bonuses.</p>
     </div>
     <div class="go-group">
       <h3 class="go-group-label">Players</h3>

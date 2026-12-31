@@ -690,6 +690,8 @@ export class SyncManager {
           this._notifyListeners('seat_push_confirmed', {
             previousSeatId: prevConfirmedId,
             currentPlayerId: outcome.currentPlayerId ?? null,
+            version: this.localVersion,
+            isActivePlayer: this.checkIsActivePlayer(),
           });
         }
         return true;

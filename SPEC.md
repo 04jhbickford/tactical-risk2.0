@@ -237,6 +237,8 @@ Turn Income = Sum(controlled territory production values) + Sum(continent bonuse
 
 ### 7.2 Continent Bonus (Risk Mechanic)
 - If a player controls **every land territory** in a continent at the start of their Collect Income phase, they receive the continent's bonus IPCs.
+- In a new game, that bonus is the continent's land-territory count multiplied by the **Continent Values for IPC Bonus** game option (integer 1–5, default 3).
+- Games saved before this option keep their original catalog continent bonuses.
 - Continent bonuses stack (controlling multiple continents = multiple bonuses).
 - This is the primary Risk mechanic layered on top of the A&A economy.
 
