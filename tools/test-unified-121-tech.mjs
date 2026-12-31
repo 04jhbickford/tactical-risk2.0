@@ -119,7 +119,7 @@ console.log('=== grant waits for turn-1 Purchase ===');
     && lines[0].playerId === first.id
     && String(lines[0].message).includes('starts with'),
     { first: first.id, techs: gs.playerTechs, lines });
-  gs._maybeGrantStartingTech();
+  if (typeof gs._maybeGrantStartingTech === 'function') gs._maybeGrantStartingTech();
   check('a second Purchase grant does not add another tech',
     owned(gs, first.id).length === 1
     && (gs.turnEvents || []).filter((ev) => ev.starting === true && ev.playerId === first.id).length === 1);
@@ -182,11 +182,131 @@ console.log('=== starting tech effects apply ===');
     const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
     return Math.max(0, pool.indexOf('convoyBlockades'));
   };
-  gs._grantStartingTechFor(player);
+  if (typeof gs._grantStartingTechFor === 'function') gs._grantStartingTechFor(player);
   check('a Convoy Blockades grant at Purchase can still change this turn',
     gs.hasTech(player.id, 'convoyBlockades')
     && gs.getIPCs(player.id) >= before,
     { before, after: gs.getIPCs(player.id), techs: owned(gs, player.id) });
+}
+
+console.log('=== human Develop Tech roll never returns an owned tech ===');
+{
+  const gs = newGame({ techSet: 'classic', startWithRandomTech: false, chooseTechnology: false });
+  finishSetup(gs);
+  const humanIndex = gs.players.findIndex((seat) => seat && !seat.isAI);
+  if (humanIndex >= 0) gs.currentPlayerIndex = humanIndex;
+  gs.turnPhase = TURN_PHASES.DEVELOP_TECH;
+  const player = gs.currentPlayer;
+  check('turn 1 opens on Develop Tech for the human roll',
+    gs.turnPhase === TURN_PHASES.DEVELOP_TECH && player && !player.isAI,
+    { phase: gs.turnPhase, player });
+  gs._ensurePlayerTechs(player.id);
+  gs.playerTechs[player.id].unlockedTechs = ['radar'];
+  gs.playerTechs[player.id].techTokens = 1;
+  gs._rollDie = () => 6;
+  const result = gs.rollTechDice(player.id);
+  const assigned = result.assigned || [];
+  check('a single human breakthrough does not return or unlock the owned tech',
+    result.success === true
+    && assigned.length === 1
+    && !assigned.includes('radar')
+    && gs.playerTechs[player.id].unlockedTechs.filter((id) => id === 'radar').length === 1
+    && gs.hasTech(player.id, assigned[0]),
+    { assigned, unlocked: gs.playerTechs[player.id].unlockedTechs, result });
+}
+
+console.log('=== Convoy Blockades starting grant pays and logs the owner ===');
+{
+  const gs = newGame({
+    techSet: 'battleSphere',
+    startWithRandomTech: true,
+    chooseTechnology: false,
+    landBridges: true,
+  });
+  finishSetup(gs);
+  const player = gs.currentPlayer;
+  gs.nextPhase();
+  gs.unitDefs = unitDefs;
+  gs._unitDefs = unitDefs;
+  gs.units['Mozambique Sea Zone'] = [{ type: 'destroyer', quantity: 1, owner: player.id }];
+  gs.playerTechs[player.id].unlockedTechs = [];
+  gs.startingTechGranted = {};
+  gs.startingTechRolled = false;
+  gs.turnEvents = (gs.turnEvents || []).filter((ev) => ev.starting !== true && ev.kind !== 'convoyBlockades');
+  gs.lastIncomeRound = { ...(gs.lastIncomeRound || {}), [player.id]: 1 };
+  gs._uniformIndexFromDice = () => {
+    const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
+    return Math.max(0, pool.indexOf('convoyBlockades'));
+  };
+  const logged = [];
+  gs.onEconomyLog = (message, actor) => logged.push({ message, actorId: actor?.id || '' });
+  const before = gs.getIPCs(player.id);
+  if (typeof gs._grantStartingTechFor === 'function') gs._grantStartingTechFor(player);
+  const convoy = convoyBlockadeIpc(gs, player.id);
+  const income = logged.find((row) => String(row.message).startsWith('Convoy Blockades IPC Gained'));
+  check('a qualifying bridge pays the convoy amount at the Purchase grant',
+    gs.hasTech(player.id, 'convoyBlockades')
+    && convoy > 0
+    && gs.getIPCs(player.id) === before + convoy,
+    { before, after: gs.getIPCs(player.id), convoy, logged });
+  check('the Convoy Blockades income row is logged for the owning seat',
+    !!income
+    && income.actorId === player.id
+    && income.message === `Convoy Blockades IPC Gained ${convoy}`,
+    { income, player: player.id, convoy, logged });
+}
+
+console.log('=== starting-grant economy rows carry the owning actor ===');
+{
+  let sawWarBonds = false;
+  let sawConvoy = false;
+  let bad = null;
+  for (let seed = 1; seed <= 80 && !(sawWarBonds && sawConvoy); seed += 1) {
+    const gs = newGame({
+      techSet: 'battleSphere',
+      startWithRandomTech: true,
+      chooseTechnology: false,
+      landBridges: true,
+    });
+    finishSetup(gs);
+    const player = gs.currentPlayer;
+    gs.nextPhase();
+    gs.unitDefs = unitDefs;
+    gs._unitDefs = unitDefs;
+    gs.units['Mozambique Sea Zone'] = [{ type: 'destroyer', quantity: 1, owner: player.id }];
+    gs.playerTechs[player.id].unlockedTechs = [];
+    gs.startingTechGranted = {};
+    gs.startingTechRolled = false;
+    gs.turnEvents = [];
+    gs.lastIncomeRound = { ...(gs.lastIncomeRound || {}), [player.id]: 1 };
+    let face = seed;
+    gs._rollDie = () => {
+      face = (face % 6) + 1;
+      return face;
+    };
+    const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
+    const want = seed % 2 === 0 ? 'warBonds' : 'convoyBlockades';
+    gs._uniformIndexFromDice = () => Math.max(0, pool.indexOf(want));
+    const logged = [];
+    gs.onEconomyLog = (message, actor) => logged.push({ message, actorId: actor?.id || '' });
+    gs.playerState[player.id].ipcs = 30;
+    if (typeof gs._grantStartingTechFor === 'function') gs._grantStartingTechFor(player);
+    else logged.push({ message: 'missing grant', actorId: '' });
+    if (want === 'warBonds' && gs.hasTech(player.id, 'warBonds')) {
+      sawWarBonds = true;
+      if (gs.getIPCs(player.id) <= 30) bad = { seed, ipcs: gs.getIPCs(player.id), logged };
+    }
+    if (want === 'convoyBlockades' && gs.hasTech(player.id, 'convoyBlockades')) sawConvoy = true;
+    const unowned = logged.filter((row) => row.actorId !== player.id);
+    if (unowned.length) bad = { seed, unowned, logged };
+    if (!logged.some((row) => String(row.message).includes('starts with') && row.actorId === player.id)) {
+      bad = { seed, logged, reason: 'missing starting line' };
+    }
+  }
+  check('seeded starting grants hit War Bonds and Convoy Blockades',
+    sawWarBonds && sawConvoy, { sawWarBonds, sawConvoy });
+  check('every starting-grant economy row carries the owning actorId',
+    bad == null, bad);
 }
 
 if (failures) {

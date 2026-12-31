@@ -18,6 +18,8 @@ Reports 1587987615859347652, 1587994259271979050, 1587987809598185513, 158800592
 
 Receipt: `node tools/test-unified-121-save-timeout.mjs`, `node tools/test-unified-121-right-click.mjs`, `node tools/test-unified-121-tech.mjs`.
 
+FIX-1: a War Bonds or Convoy Blockades payout from that Purchase grant now names the owning seat on the economy log. Other economy rows still call `onEconomyLog` with the message only.
+
 ## 12.30.26 — Start with Random Tech at game start
 
 Stamp `V2.81.57-unified.120`. Schema stays 13.

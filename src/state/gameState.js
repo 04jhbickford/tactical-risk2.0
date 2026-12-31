@@ -8033,7 +8033,12 @@ export class GameState {
     this.turnEvents.push(row);
     try { this._rebuildMatchLog(); } catch { /* the log must not block the payout */ }
     if (kind !== 'espionage' && kind !== 'espionage-hit' && kind !== 'espionage-miss') {
-      try { this.onEconomyLog?.(row.message); } catch { /* the panel may be absent */ }
+      // Starting-tech income passes the owning seat. Other economy rows
+      // keep the previous call shape.
+      try {
+        if (extra.actor) this.onEconomyLog?.(row.message, extra.actor);
+        else this.onEconomyLog?.(row.message);
+      } catch { /* the panel may be absent */ }
     }
   }
 
@@ -9371,17 +9376,18 @@ export class GameState {
     const pState = this.playerState?.[playerId];
     if (!pState) return;
     let gained = 0;
+    const actor = this.getPlayer(playerId) || { id: playerId };
     if (this.hasTech(playerId, WAR_BONDS) && !this._economyMarked(playerId, WAR_BONDS)) {
       const bonus = (Number(this._rollDie('warBonds')) || 0) + (Number(this._rollDie('warBonds')) || 0);
       const amount = Math.max(0, Math.floor(bonus));
       gained += amount;
-      this._noteEconomy(playerId, WAR_BONDS, warBondsLogLine(amount));
+      this._noteEconomy(playerId, WAR_BONDS, warBondsLogLine(amount), { actor });
     }
     if (this.hasTech(playerId, CONVOY_BLOCKADES) && !this._economyMarked(playerId, CONVOY_BLOCKADES)) {
       const bonus = convoyBlockadeIpc(this, playerId);
       if (bonus > 0) {
         gained += bonus;
-        this._noteEconomy(playerId, CONVOY_BLOCKADES, convoyLogLine(bonus));
+        this._noteEconomy(playerId, CONVOY_BLOCKADES, convoyLogLine(bonus), { actor });
       }
     }
     if (gained > 0) pState.ipcs += gained;
