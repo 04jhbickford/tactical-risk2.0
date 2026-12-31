@@ -695,6 +695,10 @@ export class SyncManager {
         return true;
       } catch (error) {
         lastError = error;
+        const code = String(error?.code || '');
+        if (code === 'unauthenticated' || code === 'permission-denied' || error?.code === 'push-timeout') {
+          try { await this.authManager?.validateToken?.(); } catch { /* retry still runs */ }
+        }
         // Capture the attempted PAYLOAD, not just the raw error — blind
         // "push_failed: <error>" logging is what stalled the V2.55 diagnosis.
         const plan = planRejectedSave({

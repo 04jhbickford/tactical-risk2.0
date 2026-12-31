@@ -1,4 +1,4 @@
-// V2.81.57-unified.120 — Start with Random Tech grants at game start,
+// V2.81.57-unified.121 — Start with Random Tech grants at game start,
 // including Battle Sphere, after the opening turn-order roll.
 // Run: node tools/test-unified-120-random-tech.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.120';
+const STAMP = 'V2.81.57-unified.121';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -125,7 +125,7 @@ function effectActive(gs, playerId, techId) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.120', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.121', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .120', [
     `name="tr-game-version" content="${STAMP}"`,
@@ -155,6 +155,21 @@ console.log('=== real start, Battle Sphere on ===');
   const gs = newGame({ techSet: 'battleSphere', startWithRandomTech: true, chooseTechnology: false });
   finishSetup(gs);
   const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
+  check('Battle Sphere setup does not grant a tech before Purchase',
+    gs.phase === GAME_PHASES.PLAYING
+    && gs.turnPhase === TURN_PHASES.DEVELOP_TECH
+    && gs.players.every((player) => owned(gs, player.id).length === 0)
+    && !(gs.turnEvents || []).some((ev) => ev.starting === true),
+    { phase: gs.turnPhase, techs: gs.playerTechs });
+  gs.nextPhase();
+  const first = gs.currentPlayer;
+  check('turn-1 Purchase grants the current player one tech',
+    gs.turnPhase === TURN_PHASES.PURCHASE
+    && owned(gs, first.id).length === 1
+    && pool.includes(owned(gs, first.id)[0])
+    && gs.players.filter((player) => player.id !== first.id).every((player) => owned(gs, player.id).length === 0),
+    { current: first?.id, techs: gs.playerTechs });
+  gs._grantStartingTechs();
   const lines = (gs.turnEvents || []).filter((ev) => ev.starting === true);
   check('Battle Sphere start grants each player one tech from that tree',
     gs.phase === GAME_PHASES.PLAYING
@@ -173,6 +188,7 @@ console.log('=== real start, Battle Sphere on ===');
       lines,
     });
 
+  gs.turnPhase = TURN_PHASES.DEVELOP_TECH;
   for (const player of gs.players) {
     const techId = owned(gs, player.id)[0];
     const info = resolveTechInfo(techId, TECHNOLOGIES, gs.gameOptions);
@@ -207,6 +223,7 @@ console.log('=== other tech trees ===');
   for (const techSet of ['classic', 'expanded']) {
     const gs = newGame({ techSet, startWithRandomTech: true, chooseTechnology: false });
     finishSetup(gs);
+    gs._grantStartingTechs();
     const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
     check(`${techSet} start grants each player one tech from that tree`,
       gs.startingTechRolled === true
@@ -237,6 +254,20 @@ console.log('=== online grant after turn-order roll ===');
   };
   finishSetup(gs, asSeat);
   const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
+  check('online setup does not grant before the current seat reaches Purchase',
+    gs.phase === GAME_PHASES.PLAYING
+    && gs.currentPlayer?.oderId === 'guest-uid'
+    && gs.players.every((player) => owned(gs, player.id).length === 0),
+    { current: gs.currentPlayer, techs: gs.playerTechs });
+  asSeat(gs);
+  gs.nextPhase();
+  const guestSeat = gs.players.find((player) => player.oderId === 'guest-uid');
+  check('online turn-1 Purchase grants the current guest through the shared unlock body',
+    gs.turnPhase === TURN_PHASES.PURCHASE
+    && owned(gs, guestSeat.id).length === 1
+    && pool.includes(owned(gs, guestSeat.id)[0]),
+    { techs: gs.playerTechs, phase: gs.turnPhase });
+  gs._grantStartingTechs();
   check('online Battle Sphere start still grants every player after the host is no longer current',
     gs.phase === GAME_PHASES.PLAYING
     && gs.currentPlayer?.oderId === 'guest-uid'

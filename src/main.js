@@ -1552,7 +1552,11 @@ async function init() {
     bindPhaseSnapshots({
       gameId,
       getWriterUid: () => authManager.getUserId?.() || authManager.getUser?.()?.id || null,
-      write: createFirestoreSnapshotWriter({ getDb: getFirebaseDb }),
+      write: (() => {
+        const write = createFirestoreSnapshotWriter({ getDb: getFirebaseDb });
+        write.refreshAuth = () => authManager.validateToken?.();
+        return write;
+      })(),
       onError: (message) => showNotification(message, 8000),
     });
     attachDiagnosticsConsole(gameEventLog);
@@ -1970,10 +1974,11 @@ async function init() {
         const now = Date.now();
         if (shouldShowPushExhaustedNotice({ lastShownAt: lastPushExhaustedToastAt, now })) {
           lastPushExhaustedToastAt = now;
-          showNotification('Could not save — game re-synced to the last confirmed state. Please retry your move.');
+          showNotification('Could not save. You are still on this turn. Retrying…');
         }
         camera.dirty = true;
-        combatUI.syncFromAuthoritativeState();
+        // Local progress stays. Reloading combat here re-opened the battle
+        // and threw the dice again.
         playerPanel.revealActionsAfterResync();
         const flushed = playerPanel.flushPeekForPhaseOrSeat({
           phase: gameState.phase,
@@ -3329,6 +3334,10 @@ async function init() {
 
   // Mouse events
   canvas.addEventListener('mousedown', (e) => {
+    // Right-click must not pan. A pan on button 2 moves the board under
+    // the pointer, so the later contextmenu hit lands on the wrong land
+    // and a reachable dest looks unreachable.
+    if (e.button !== 0) return;
     // B31: Max hover can sit over the map / LOG. A click whose coordinates
     // are inside the deploy panel must never select a territory.
     // Place Capital: a leftover-tall peek box must not swallow the land tap.
@@ -3425,6 +3434,8 @@ async function init() {
       return;
     }
     playerPanel.stagePendingMoveDest(hit.name);
+    playerPanel.activeTab = 'actions';
+    playerPanel._scheduleRender?.();
     camera.dirty = true;
   });
 

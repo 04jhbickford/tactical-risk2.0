@@ -727,6 +727,8 @@ export class GameState {
     this.playTurnOrderLine = '';
     // One starting-tech roll. Omitted from the save until that roll happens.
     this.startingTechRolled = false;
+    // Additive. Seats that already received their turn-1 Purchase grant.
+    this.startingTechGranted = {};
     // Additive. Round in which each seat already rolled research dice.
     // Old saves omit it and load as {}. Schema stays 12.
     this.techRolledRound = {};
@@ -1223,7 +1225,9 @@ export class GameState {
 
     this.phase = GAME_PHASES.PLAYING;
     this.currentPlayerIndex = 0;
-    this._grantStartingTechs();
+    this.turnPhase = TURN_PHASES.DEVELOP_TECH;
+    this.skipDevelopTechIfOff();
+    this._maybeGrantStartingTech();
   }
 
   _ensureBoardTerritorySlots() {
@@ -1323,7 +1327,8 @@ export class GameState {
     this._initFriendlyTerritoriesAtTurnStart();
     // Starting PUs are the opening bank. Do not add territory income on top.
     this._seedOpeningIncomeGuard();
-    this._grantStartingTechs();
+    this.skipDevelopTechIfOff();
+    this._maybeGrantStartingTech();
   }
 
   _initRiskMode(selectedPlayers, options = {}) {
@@ -3892,8 +3897,8 @@ export class GameState {
     this.turnPhase = TURN_PHASES.DEVELOP_TECH;
     this._initFriendlyTerritoriesAtTurnStart();
     this._seedOpeningIncomeGuard();
-    this._grantStartingTechs();
     this.skipDevelopTechIfOff();
+    this._maybeGrantStartingTech();
     notePhaseSnapshot(this);
   }
 
@@ -4036,6 +4041,7 @@ export class GameState {
     this._resolvePendingEspionageFor(this.currentPlayer);
     this.notePhaseLogTurnStart();
     this.skipDevelopTechIfOff();
+    this._maybeGrantStartingTech();
     this._notify();
     this.autoSave(); // Auto-save after each turn
     emitGameEvent('phase', {
@@ -4238,7 +4244,6 @@ export class GameState {
     }
     if (this.turnPhase === TURN_PHASES.DEVELOP_TECH) {
       if (this.skipDevelopTechIfOff()) return;
-      this._grantStartingTechs();
       this._autoPickPendingTech();
       if (this.mustPickTech()) {
         console.warn('Cannot leave Develop Tech until the breakthrough is chosen');
@@ -4371,6 +4376,7 @@ export class GameState {
       if (nextPhase === TURN_PHASES.PURCHASE) {
         grantPurchaseGarrison(this, this.currentPlayer?.id);
         this.notePurchasePhaseLog();
+        this._maybeGrantStartingTech();
       }
       if (leavingPhase === TURN_PHASES.DEVELOP_TECH) this.lastTechNotice = null;
       break;
@@ -8027,7 +8033,12 @@ export class GameState {
     this.turnEvents.push(row);
     try { this._rebuildMatchLog(); } catch { /* the log must not block the payout */ }
     if (kind !== 'espionage' && kind !== 'espionage-hit' && kind !== 'espionage-miss') {
-      try { this.onEconomyLog?.(row.message); } catch { /* the panel may be absent */ }
+      // Starting-tech income passes the owning seat. Other economy rows
+      // keep the previous call shape.
+      try {
+        if (extra.actor) this.onEconomyLog?.(row.message, extra.actor);
+        else this.onEconomyLog?.(row.message);
+      } catch { /* the panel may be absent */ }
     }
   }
 
@@ -9075,7 +9086,8 @@ export class GameState {
       rolls.push(roll);
     }
 
-    const pool = this.getAvailableTechs(playerId, groupId);
+    const pool = this.getAvailableTechs(playerId, groupId)
+      .filter((techId) => !this.hasTech(playerId, techId));
     // Off: any 6 is one breakthrough. On: each 6 is its own pick, capped
     // at the technologies still open in this tree or category.
     const rawPicks = techPicksFromRolls(rolls, {
@@ -9098,6 +9110,7 @@ export class GameState {
           const techId = this._pickFromTechPool(drawPool);
           if (!techId) break;
           drawPool = drawPool.filter((id) => id !== techId);
+          if (this.hasTech(playerId, techId)) continue;
           if (this.unlockTech(playerId, techId)) assigned.push(techId);
           left -= 1;
         }
@@ -9256,45 +9269,129 @@ export class GameState {
     return true;
   }
 
-  // One technology each, rolled once on the client that starts the game.
-  // The ids sit on playerTechs, which already syncs. startingTechRolled
-  // is the only extra field, and only after the roll, so a reload or
-  // another client does not roll again.
+  // Turn-1 Purchase grant for the seat whose Purchase phase just began.
+  // Games already past turn 1 are not repaired. A .120 save that already
+  // rolled at setup keeps those techs and does not grant a second one.
+  _maybeGrantStartingTech() {
+    if (this.phase !== GAME_PHASES.PLAYING) return [];
+    if (this.turnPhase !== TURN_PHASES.PURCHASE) return [];
+    if ((Number(this.round) || 1) !== 1) return [];
+    const player = this.currentPlayer;
+    if (!player?.id) return [];
+    return this._grantStartingTechFor(player);
+  }
+
+  // Direct test seam and the per-seat grant. Production play calls
+  // _maybeGrantStartingTech when that seat's turn-1 Purchase begins.
   _grantStartingTechs() {
-    if (this.startingTechRolled) return [];
     if (this.gameOptions?.techAcquisition === 'none') return [];
     if (this.gameOptions?.startWithRandomTech !== true) return [];
-    const pool = researchableTechIds(Object.keys(TECHNOLOGIES), this.gameOptions);
-    if (!pool.length) return [];
-    this.startingTechRolled = true;
     const lines = [];
-    if (!this.turnEvents) this.turnEvents = [];
     for (const player of this.players || []) {
-      if (!player?.id) continue;
-      this._ensurePlayerTechs(player.id);
-      const techId = pool[this._uniformIndexFromDice(pool.length)] || null;
-      // Setup grant, not a turn action. unlockTech is wrapped by the
-      // multiplayer guard, and play-order is rerolled before this runs, so
-      // the seat that finished placement is often no longer current.
-      if (!techId || this._commitTechUnlock(player.id, techId) !== true) continue;
-      const techName = techDisplayName(techId, this.gameOptions);
-      const message = `${player.name || player.id} starts with ${techName}`;
-      lines.push(message);
-      this.turnEvents.push({
-        type: 'tech',
-        starting: true,
-        playerId: player.id,
-        round: Number(this.round) || 1,
-        turnOwnerId: player.id,
-        timestamp: Date.now(),
-        techId,
-        message,
-      });
-      try { this.onEconomyLog?.(message, player); } catch { /* the log must not block the start */ }
+      lines.push(...this._grantStartingTechFor(player));
     }
-    this.lastTechNotice = lines;
-    try { this._rebuildMatchLog(); } catch { /* the log must not block the start */ }
+    const notices = (this.turnEvents || [])
+      .filter((ev) => ev?.starting === true && typeof ev.message === 'string')
+      .map((ev) => ev.message);
+    this.lastTechNotice = notices.length ? notices : lines;
     return lines;
+  }
+
+  _startingTechAlreadyGranted(playerId) {
+    if (this.startingTechGranted?.[playerId] === true) return true;
+    if ((this.turnEvents || []).some((ev) => ev?.starting === true && ev.playerId === playerId)) {
+      return true;
+    }
+    // A .120 save rolled every seat at setup. Keep those techs. A seat
+    // that was logged and never unlocked can still receive the grant on
+    // its own turn-1 Purchase.
+    if (this.startingTechRolled === true && (this.playerTechs?.[playerId]?.unlockedTechs || []).length > 0) {
+      return true;
+    }
+    return false;
+  }
+
+  _grantStartingTechFor(player) {
+    if (!player?.id) return [];
+    if (this.gameOptions?.techAcquisition === 'none') return [];
+    if (this.gameOptions?.startWithRandomTech !== true) return [];
+    if (this._startingTechAlreadyGranted(player.id)) {
+      if (!this.startingTechGranted) this.startingTechGranted = {};
+      this.startingTechGranted[player.id] = true;
+      return [];
+    }
+    this._ensurePlayerTechs(player.id);
+    const owned = new Set(this.playerTechs[player.id]?.unlockedTechs || []);
+    const pool = researchableTechIds(Object.keys(TECHNOLOGIES), this.gameOptions)
+      .filter((techId) => !owned.has(techId));
+    if (!pool.length) {
+      if (!this.startingTechGranted) this.startingTechGranted = {};
+      this.startingTechGranted[player.id] = true;
+      this._noteStartingTechComplete();
+      return [];
+    }
+    const techId = pool[this._uniformIndexFromDice(pool.length)] || null;
+    // Shared unlock body: the multiplayer turn guard must not refuse a
+    // grant for a seat that is current on its own Purchase phase, and a
+    // reload must not roll again.
+    if (!techId || this.hasTech(player.id, techId) || this._commitTechUnlock(player.id, techId) !== true) {
+      return [];
+    }
+    if (!this.startingTechGranted) this.startingTechGranted = {};
+    this.startingTechGranted[player.id] = true;
+    const techName = techDisplayName(techId, this.gameOptions);
+    const message = `${player.name || player.id} starts with ${techName}`;
+    if (!this.turnEvents) this.turnEvents = [];
+    this.turnEvents.push({
+      type: 'tech',
+      starting: true,
+      playerId: player.id,
+      round: Number(this.round) || 1,
+      turnOwnerId: player.id,
+      timestamp: Date.now(),
+      techId,
+      message,
+    });
+    this.lastTechNotice = [...(Array.isArray(this.lastTechNotice) ? this.lastTechNotice : []), message];
+    try { this.onEconomyLog?.(message, player); } catch { /* the log must not block the grant */ }
+    try { this._rebuildMatchLog(); } catch { /* the log must not block the grant */ }
+    this._applyStartingTechIncome(player.id);
+    this._noteStartingTechComplete();
+    this._notify();
+    return [message];
+  }
+
+  _noteStartingTechComplete() {
+    const seats = (this.players || []).filter((player) => player?.id);
+    if (seats.length && seats.every((player) => this.startingTechGranted?.[player.id] === true)) {
+      this.startingTechRolled = true;
+    }
+  }
+
+  // Income is paid at turn start, before Purchase. A Convoy Blockades or
+  // War Bonds grant at Purchase still has to change this turn's IPCs.
+  _applyStartingTechIncome(playerId) {
+    const round = Number(this.round) || 1;
+    if (this.lastIncomeRound?.[playerId] !== round) return;
+    const pState = this.playerState?.[playerId];
+    if (!pState) return;
+    let gained = 0;
+    const actor = this.getPlayer(playerId) || { id: playerId };
+    const who = actor.name || actor.id || playerId;
+    if (this.hasTech(playerId, WAR_BONDS) && !this._economyMarked(playerId, WAR_BONDS)) {
+      const bonus = (Number(this._rollDie('warBonds')) || 0) + (Number(this._rollDie('warBonds')) || 0);
+      const amount = Math.max(0, Math.floor(bonus));
+      gained += amount;
+      this._noteEconomy(playerId, WAR_BONDS, `${who} ${warBondsLogLine(amount)}`, { actor });
+    }
+    if (this.hasTech(playerId, CONVOY_BLOCKADES) && !this._economyMarked(playerId, CONVOY_BLOCKADES)) {
+      const bonus = convoyBlockadeIpc(this, playerId);
+      if (bonus > 0) {
+        gained += bonus;
+        this._noteEconomy(playerId, CONVOY_BLOCKADES, `${who} ${convoyLogLine(bonus)}`, { actor });
+      }
+    }
+    if (gained > 0) pState.ipcs += gained;
   }
 
   // Unlock a specific tech (called after breakthrough)
@@ -9485,7 +9582,7 @@ export class GameState {
   getAvailableTechs(playerId, groupId = undefined) {
     const unlocked = this.playerTechs[playerId]?.unlockedTechs || [];
     const researchable = researchableTechIds(Object.keys(TECHNOLOGIES), this.gameOptions)
-      .filter((techId) => !unlocked.includes(techId));
+      .filter((techId) => !unlocked.includes(techId) && !this.hasTech(playerId, techId));
     let group = groupId;
     if (group === undefined) {
       const pending = this.pendingTechPick;
@@ -10833,6 +10930,16 @@ export class GameState {
       // Additive (no schema bump). Set only after Start with Random Tech
       // has rolled, so a reload does not roll again. Omitted when off.
       startingTechRolled: this.startingTechRolled === true ? true : undefined,
+      startingTechGranted: (() => {
+        const book = this.startingTechGranted && typeof this.startingTechGranted === 'object'
+          ? this.startingTechGranted
+          : {};
+        const out = {};
+        for (const [id, granted] of Object.entries(book)) {
+          if (id && granted === true) out[id] = true;
+        }
+        return Object.keys(out).length ? out : undefined;
+      })(),
       // Additive (no schema bump). Seat -> round of the research roll
       // already made. Omitted when empty so an old save can still roll.
       techRolledRound: (() => {
@@ -11070,6 +11177,12 @@ export class GameState {
       : null;
     this.playTurnOrderRolled = data.playTurnOrderRolled === true;
     this.startingTechRolled = data.startingTechRolled === true;
+    this.startingTechGranted = {};
+    if (data.startingTechGranted && typeof data.startingTechGranted === 'object') {
+      for (const [id, granted] of Object.entries(data.startingTechGranted)) {
+        if (id && granted === true) this.startingTechGranted[id] = true;
+      }
+    }
     this.techRolledRound = {};
     if (data.techRolledRound && typeof data.techRolledRound === 'object') {
       for (const [id, round] of Object.entries(data.techRolledRound)) {
@@ -11360,6 +11473,7 @@ export class GameState {
     grantPurchaseGarrison(this, this.currentPlayer?.id);
     this.notePurchasePhaseLog();
     this.notePhaseLogPhaseChange();
+    this._maybeGrantStartingTech();
     return true;
   }
 
@@ -11426,9 +11540,23 @@ export class GameState {
       if (session.selectedDefenderCasualties) {
         copy.selectedDefenderCasualties = { ...session.selectedDefenderCasualties };
       }
+      if (session.lastRolls && typeof session.lastRolls === 'object') {
+        copy.lastRolls = {
+          attackRolls: Array.isArray(session.lastRolls.attackRolls) ? session.lastRolls.attackRolls.map((row) => ({ ...row })) : [],
+          defenseRolls: Array.isArray(session.lastRolls.defenseRolls) ? session.lastRolls.defenseRolls.map((row) => ({ ...row })) : [],
+          attackHits: Number(session.lastRolls.attackHits) || 0,
+          defenseHits: Number(session.lastRolls.defenseHits) || 0,
+          attackerSubHits: Number(session.lastRolls.attackerSubHits) || 0,
+          defenderSubHits: Number(session.lastRolls.defenderSubHits) || 0,
+          attackerAirHits: Number(session.lastRolls.attackerAirHits) || 0,
+          defenderAirHits: Number(session.lastRolls.defenderAirHits) || 0,
+        };
+      }
       this.activeCombatSession = copy;
     }
-    if (!this._suppressPersist && !this.isMultiplayer) this.autoSave();
+    // Combat rounds have to reach the cloud before the dice are shown.
+    // Notify so the online push runs; local autosave still happens there.
+    if (!this._suppressPersist) this._notify();
   }
 
   // Auto-save to localStorage for pass-and-play

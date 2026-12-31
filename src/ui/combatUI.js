@@ -722,7 +722,21 @@ export class CombatUI {
       defenderAirHits: state.defenderAirHits || 0,
       attackerHasDestroyer: !!state.attackerHasDestroyer,
       defenderHasDestroyer: !!state.defenderHasDestroyer,
+      lastRolls: this.lastRolls ? {
+        attackRolls: (this.lastRolls.attackRolls || []).map((row) => ({ ...row })),
+        defenseRolls: (this.lastRolls.defenseRolls || []).map((row) => ({ ...row })),
+        attackHits: Number(this.lastRolls.attackHits) || 0,
+        defenseHits: Number(this.lastRolls.defenseHits) || 0,
+        attackerSubHits: Number(this.lastRolls.attackerSubHits) || 0,
+        defenderSubHits: Number(this.lastRolls.defenderSubHits) || 0,
+        attackerAirHits: Number(this.lastRolls.attackerAirHits) || 0,
+        defenderAirHits: Number(this.lastRolls.defenderAirHits) || 0,
+      } : null,
     });
+    const sync = this.gameState?.syncManager;
+    if (sync?.pushStateNow) {
+      try { sync.pushStateNow(); } catch { /* the next notify still retries */ }
+    }
   }
 
   _applySavedCombatSession(saved) {
@@ -752,6 +766,24 @@ export class CombatUI {
     if (saved.defenderAirHits) this.combatState.defenderAirHits = Number(saved.defenderAirHits) || 0;
     if (saved.attackerHasDestroyer) this.combatState.attackerHasDestroyer = true;
     if (saved.defenderHasDestroyer) this.combatState.defenderHasDestroyer = true;
+    if (saved.lastRolls && typeof saved.lastRolls === 'object') {
+      this.lastRolls = {
+        attackRolls: Array.isArray(saved.lastRolls.attackRolls) ? saved.lastRolls.attackRolls.map((row) => ({ ...row })) : [],
+        defenseRolls: Array.isArray(saved.lastRolls.defenseRolls) ? saved.lastRolls.defenseRolls.map((row) => ({ ...row })) : [],
+        attackHits: Number(saved.lastRolls.attackHits) || 0,
+        defenseHits: Number(saved.lastRolls.defenseHits) || 0,
+        attackerSubHits: Number(saved.lastRolls.attackerSubHits) || 0,
+        defenderSubHits: Number(saved.lastRolls.defenderSubHits) || 0,
+        attackerAirHits: Number(saved.lastRolls.attackerAirHits) || 0,
+        defenderAirHits: Number(saved.lastRolls.defenderAirHits) || 0,
+      };
+      // A reload during the roll animation must keep the faces already thrown.
+      if (this.combatState.phase === 'rolling' && (this.lastRolls.attackRolls.length || this.lastRolls.defenseRolls.length)) {
+        this.combatState.phase = 'selectCasualties';
+        this.combatState.pendingDefenderCasualties = this.lastRolls.attackHits;
+        this.combatState.pendingAttackerCasualties = this.lastRolls.defenseHits;
+      }
+    }
   }
 
   // Subs facing only aircraft leave the fight and stay in the zone.
@@ -1513,8 +1545,16 @@ export class CombatUI {
       this._render();
       return { attackHits: 0, defenseHits: 0 };
     }
-    this.combatState.phase = 'rolling';
+    // Roll and save before the faces are shown. A reload then restores
+    // the same dice instead of throwing a new round.
+    const result = this._rollDice();
+    this.combatState.pendingDefenderCasualties = result.attackHits;
+    this.combatState.pendingAttackerCasualties = result.defenseHits;
+    this.combatState.phase = 'selectCasualties';
+    this._autoSelectCasualties();
     this._persistCombatSession();
+
+    this.combatState.phase = 'rolling';
     this._render();
 
     // Animate dice for 0.5 seconds (faster animation)
@@ -1529,14 +1569,7 @@ export class CombatUI {
           this._renderDiceAnimation();
           requestAnimationFrame(animate);
         } else {
-          // Final roll
-          const result = this._rollDice();
-
-          // Bombardment casualties are now applied separately before combat
-          this.combatState.pendingDefenderCasualties = result.attackHits;
-          this.combatState.pendingAttackerCasualties = result.defenseHits;
           this.combatState.phase = 'selectCasualties';
-          this._autoSelectCasualties();
           this._persistCombatSession();
           this._render();
           resolve(result);

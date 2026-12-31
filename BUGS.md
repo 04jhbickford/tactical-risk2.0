@@ -2,6 +2,24 @@
 
 ---
 
+## 12.31.26 — Online saves, right-click move, owned tech, Purchase starting tech
+
+Stamp `V2.81.57-unified.121`. Schema stays 13.
+
+Online turns were losing progress for three separate reasons. Combat dice lived only in the overlay (`lastRolls`) and `setActiveCombatSession` did not notify, so a refresh mid-battle restored the pre-roll board and the next Roll threw new dice. A long match log can push the game document over Firestore's 1 MiB cap (measured: 400 sections × 40 lines exceeds 1 MiB); the earlier p0-save-timeout change only bounded a hung transaction at 15s and left that payload alone. Phase snapshots also retried a wrapped "snapshot exists" error as a hard failure, and a permission miss during a long turn did not refresh the auth token. Saves now keep rolled faces on `activeCombatSession`, push each combat round before the faces are shown, trim an oversized online payload under 900 KB, bump a colliding snapshot seq, and refresh auth before retrying. A failed save keeps the local turn. There is still no turn timer.
+
+Desktop right-click started a map pan on mousedown. A one-pixel pan moved the board under the pointer, so the contextmenu hit missed the reachable land and `.118` treated that miss as a no-op. Right-click no longer pans. A reachable dest still stages `Confirm move <name>?`.
+
+Research already skipped owned ids in `getAvailableTechs`, but a starting grant that logged without unlocking (the `.120` bug) left Radar researchable. The roll pool and AI unlock now refuse a tech the seat already owns.
+
+Start with Random Tech now grants the current seat one tech when that seat's turn-1 Purchase begins, not during setup. The shared unlock body stays. Convoy Blockades and War Bonds still change that turn's IPCs if income was already paid. Games already past turn 1 are not repaired.
+
+Reports 1587987615859347652, 1587994259271979050, 1587987809598185513, 1588005927104290877, 1587991149069467730, 1587982744846078012, 1587983150661763105, 1587991908360257712. Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-121-save-timeout.mjs`, `node tools/test-unified-121-right-click.mjs`, `node tools/test-unified-121-tech.mjs`.
+
+FIX-1: a War Bonds or Convoy Blockades payout from that Purchase grant now names the owning seat on the economy log, and the line starts with that player's name. Other economy rows still call `onEconomyLog` with the message only. The bridge-log fixture pins the starting tech so a random War Bonds draw cannot add an extra line to the three-seat check.
+
 ## 12.30.26 — Start with Random Tech at game start
 
 Stamp `V2.81.57-unified.120`. Schema stays 13.

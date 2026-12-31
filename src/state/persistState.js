@@ -23,13 +23,54 @@ export function omitUndefinedDeep(value) {
   return out;
 }
 
+// Firestore rejects a document over 1 MiB. Stay under that with room for
+// the rest of the game doc. Oldest match-log sections drop first.
+export const ONLINE_STATE_BYTE_BUDGET = 900000;
+
+export function serializedByteLength(value) {
+  try {
+    return JSON.stringify(value).length;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
+export function trimOnlineState(state, budget = ONLINE_STATE_BYTE_BUDGET) {
+  if (!state || typeof state !== 'object') return state;
+  const copy = { ...state };
+  const over = () => serializedByteLength(copy) > budget;
+  if (!over()) return copy;
+  if (Array.isArray(copy.matchLog) && copy.matchLog.length) {
+    const log = copy.matchLog.slice();
+    while (log.length > 1 && serializedByteLength({ ...copy, matchLog: log }) > budget) {
+      log.shift();
+    }
+    copy.matchLog = log;
+  }
+  if (over() && Array.isArray(copy.turnEvents) && copy.turnEvents.length) {
+    const events = copy.turnEvents.slice();
+    while (events.length > 1 && serializedByteLength({ ...copy, turnEvents: events }) > budget) {
+      events.shift();
+    }
+    copy.turnEvents = events;
+  }
+  if (over() && Array.isArray(copy.phaseLog) && copy.phaseLog.length) {
+    const rows = copy.phaseLog.slice();
+    while (rows.length > 1 && serializedByteLength({ ...copy, phaseLog: rows }) > budget) {
+      rows.shift();
+    }
+    copy.phaseLog = rows;
+  }
+  return copy;
+}
+
 // localMatchId is the desktop autosave identity. It must not ride on the
 // Firestore game doc, or every client would share one local log key.
 export function onlineSyncState(state) {
   if (!state || typeof state !== 'object') return state;
   const copy = { ...state };
   delete copy.localMatchId;
-  return copy;
+  return trimOnlineState(copy);
 }
 
 export function findUndefinedPaths(value, prefix = '') {

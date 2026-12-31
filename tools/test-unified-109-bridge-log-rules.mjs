@@ -1,4 +1,4 @@
-// V2.81.57-unified.120 — Wake Island–Midway land-bridge blocking, starting-tech
+// V2.81.57-unified.121 — Wake Island–Midway land-bridge blocking, starting-tech
 // log lines, tech display names, and Game Rules copy.
 // Run: node tools/test-unified-109-bridge-log-rules.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.120';
+const STAMP = 'V2.81.57-unified.121';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -109,7 +109,7 @@ function sectionHtml(html, id) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.120', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.121', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .109', [
     `name="tr-game-version" content="${STAMP}"`,
@@ -223,7 +223,15 @@ console.log('=== (2) starting random tech logs once per player ===');
   gs.turnEvents = [];
   const logged = [];
   gs.onEconomyLog = (message, actor) => logged.push({ message, actorId: actor?.id || '' });
+  // Pin the grant so this fixture never draws War Bonds or Convoy Blockades.
+  // Those payouts add an extra economy line; the checks below stay unchanged.
+  gs._uniformIndexFromDice = () => {
+    const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
+    const idx = pool.indexOf('jets');
+    return idx >= 0 ? idx : 0;
+  };
   gs._beginPlayFromPlacement();
+  gs._grantStartingTechs();
 
   const starts = (gs.turnEvents || []).filter((ev) => ev.starting === true);
   check('each player gets one starting-tech event', starts.length === 3, starts);
@@ -251,7 +259,7 @@ console.log('=== (2) starting random tech logs once per player ===');
     pp._techRolledThisTurn = () => false;
     const html = pp._renderInlineTech(player);
     const others = gs.players.filter((other) => other.id !== player.id);
-    check(`${player.name} Develop Tech panel shows only that player's starting tech`,
+    check(`${player.name} tech panel shows only that player's starting tech`,
       html.includes(`${player.name} starts with`)
       && others.every((other) => !html.includes(`${other.name} starts with`)),
       html.slice(0, 280));
@@ -266,13 +274,13 @@ console.log('=== (2) starting random tech logs once per player ===');
   const tree = buildLogDisclosure(mergeLogEntries(log.entries, gs));
   const linesFor = (name) => {
     const turn = tree[0]?.turns?.find((item) => item.title === `${name} Turn 1`);
-    const phase = turn?.phases?.find((item) => item.title === 'Develop Tech');
+    const phase = turn?.phases?.find((item) => item.title === 'Purchase Units' || item.title === 'Develop Tech');
     return (phase?.entries || []).map((entry) => String(entry?.data?.message || ''));
   };
   for (const player of gs.players) {
     const lines = linesFor(player.name);
     const own = lines.filter((line) => line.includes('starts with'));
-    check(`${player.name} Turn 1 Develop Tech shows only that player's starting tech`,
+    check(`${player.name} Turn 1 Purchase shows only that player's starting tech`,
       own.length === 1 && own[0].startsWith(`${player.name} starts with`),
       lines);
     check(`${player.name} Turn 1 does not repeat the other starting techs`,
@@ -280,6 +288,60 @@ console.log('=== (2) starting random tech logs once per player ===');
         .every((other) => !lines.some((line) => line.startsWith(`${other.name} starts with`))),
       lines);
   }
+}
+
+console.log('=== (2b) a War Bonds starting grant logs that seat\'s income ===');
+{
+  const gs = new GameState({ risk: { factions: [] } }, territories, continents);
+  quiet(gs);
+  gs.mapId = 'classic';
+  gs.gameOptions = { startWithRandomTech: true, techSet: 'battleSphere', chooseTechnology: true };
+  gs.players = [
+    { id: 'Russians', name: 'Russians' },
+    { id: 'Germans', name: 'Germans' },
+    { id: 'Japanese', name: 'Japanese' },
+  ];
+  gs.playerState = {
+    Russians: { ipcs: 40, capitalTerritory: 'Russia', hasPlacedCapital: true },
+    Germans: { ipcs: 40, capitalTerritory: 'Germany', hasPlacedCapital: true },
+    Japanese: { ipcs: 40, capitalTerritory: 'Japan', hasPlacedCapital: true },
+  };
+  gs.playerTechs = {
+    Russians: { techTokens: 0, unlockedTechs: [] },
+    Germans: { techTokens: 0, unlockedTechs: [] },
+    Japanese: { techTokens: 0, unlockedTechs: [] },
+  };
+  gs.phase = GAME_PHASES.CAPITAL_PLACEMENT;
+  gs.currentPlayerIndex = 0;
+  gs.round = 1;
+  gs.turnEvents = [];
+  gs.playTurnOrderRolled = true;
+  const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
+  const wants = ['jets', 'warBonds', 'jets'];
+  let grant = 0;
+  gs._uniformIndexFromDice = () => Math.max(0, pool.indexOf(wants[grant++] || 'jets'));
+  gs._rollDie = () => 4;
+  const logged = [];
+  gs.onEconomyLog = (message, actor) => logged.push({ message, actorId: actor?.id || '' });
+  gs._beginPlayFromPlacement();
+  gs._grantStartingTechs();
+
+  const income = logged.find((row) => String(row.message).includes('War Bonds IPC Gained'));
+  const starts = logged.filter((row) => String(row.message).includes('starts with'));
+  check('Germans starts with War Bonds',
+    gs.hasTech('Germans', 'warBonds')
+    && starts.some((row) => row.actorId === 'Germans' && row.message === 'Germans starts with War Bonds'),
+    { techs: gs.playerTechs, logged });
+  check('the War Bonds income row exists, names Germans, and carries that actorId',
+    !!income
+    && income.actorId === 'Germans'
+    && income.message.startsWith('Germans ')
+    && income.message === 'Germans War Bonds IPC Gained 8',
+    { income, logged });
+  check('the other starting lines stay attributed to their own player',
+    starts.length === 3
+    && starts.every((row) => row.actorId && row.message.startsWith(`${gs.players.find((p) => p.id === row.actorId)?.name || row.actorId} starts with`)),
+    starts);
 }
 
 console.log('=== (3) tech keys render as display names ===');
