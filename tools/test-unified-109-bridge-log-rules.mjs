@@ -223,6 +223,13 @@ console.log('=== (2) starting random tech logs once per player ===');
   gs.turnEvents = [];
   const logged = [];
   gs.onEconomyLog = (message, actor) => logged.push({ message, actorId: actor?.id || '' });
+  // Pin the grant so this fixture never draws War Bonds or Convoy Blockades.
+  // Those payouts add an extra economy line; the checks below stay unchanged.
+  gs._uniformIndexFromDice = () => {
+    const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
+    const idx = pool.indexOf('jets');
+    return idx >= 0 ? idx : 0;
+  };
   gs._beginPlayFromPlacement();
   gs._grantStartingTechs();
 
@@ -281,6 +288,60 @@ console.log('=== (2) starting random tech logs once per player ===');
         .every((other) => !lines.some((line) => line.startsWith(`${other.name} starts with`))),
       lines);
   }
+}
+
+console.log('=== (2b) a War Bonds starting grant logs that seat\'s income ===');
+{
+  const gs = new GameState({ risk: { factions: [] } }, territories, continents);
+  quiet(gs);
+  gs.mapId = 'classic';
+  gs.gameOptions = { startWithRandomTech: true, techSet: 'battleSphere', chooseTechnology: true };
+  gs.players = [
+    { id: 'Russians', name: 'Russians' },
+    { id: 'Germans', name: 'Germans' },
+    { id: 'Japanese', name: 'Japanese' },
+  ];
+  gs.playerState = {
+    Russians: { ipcs: 40, capitalTerritory: 'Russia', hasPlacedCapital: true },
+    Germans: { ipcs: 40, capitalTerritory: 'Germany', hasPlacedCapital: true },
+    Japanese: { ipcs: 40, capitalTerritory: 'Japan', hasPlacedCapital: true },
+  };
+  gs.playerTechs = {
+    Russians: { techTokens: 0, unlockedTechs: [] },
+    Germans: { techTokens: 0, unlockedTechs: [] },
+    Japanese: { techTokens: 0, unlockedTechs: [] },
+  };
+  gs.phase = GAME_PHASES.CAPITAL_PLACEMENT;
+  gs.currentPlayerIndex = 0;
+  gs.round = 1;
+  gs.turnEvents = [];
+  gs.playTurnOrderRolled = true;
+  const pool = researchableTechIds(Object.keys(TECHNOLOGIES), gs.gameOptions);
+  const wants = ['jets', 'warBonds', 'jets'];
+  let grant = 0;
+  gs._uniformIndexFromDice = () => Math.max(0, pool.indexOf(wants[grant++] || 'jets'));
+  gs._rollDie = () => 4;
+  const logged = [];
+  gs.onEconomyLog = (message, actor) => logged.push({ message, actorId: actor?.id || '' });
+  gs._beginPlayFromPlacement();
+  gs._grantStartingTechs();
+
+  const income = logged.find((row) => String(row.message).includes('War Bonds IPC Gained'));
+  const starts = logged.filter((row) => String(row.message).includes('starts with'));
+  check('Germans starts with War Bonds',
+    gs.hasTech('Germans', 'warBonds')
+    && starts.some((row) => row.actorId === 'Germans' && row.message === 'Germans starts with War Bonds'),
+    { techs: gs.playerTechs, logged });
+  check('the War Bonds income row exists, names Germans, and carries that actorId',
+    !!income
+    && income.actorId === 'Germans'
+    && income.message.startsWith('Germans ')
+    && income.message === 'Germans War Bonds IPC Gained 8',
+    { income, logged });
+  check('the other starting lines stay attributed to their own player',
+    starts.length === 3
+    && starts.every((row) => row.actorId && row.message.startsWith(`${gs.players.find((p) => p.id === row.actorId)?.name || row.actorId} starts with`)),
+    starts);
 }
 
 console.log('=== (3) tech keys render as display names ===');

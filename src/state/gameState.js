@@ -9377,17 +9377,18 @@ export class GameState {
     if (!pState) return;
     let gained = 0;
     const actor = this.getPlayer(playerId) || { id: playerId };
+    const who = actor.name || actor.id || playerId;
     if (this.hasTech(playerId, WAR_BONDS) && !this._economyMarked(playerId, WAR_BONDS)) {
       const bonus = (Number(this._rollDie('warBonds')) || 0) + (Number(this._rollDie('warBonds')) || 0);
       const amount = Math.max(0, Math.floor(bonus));
       gained += amount;
-      this._noteEconomy(playerId, WAR_BONDS, warBondsLogLine(amount), { actor });
+      this._noteEconomy(playerId, WAR_BONDS, `${who} ${warBondsLogLine(amount)}`, { actor });
     }
     if (this.hasTech(playerId, CONVOY_BLOCKADES) && !this._economyMarked(playerId, CONVOY_BLOCKADES)) {
       const bonus = convoyBlockadeIpc(this, playerId);
       if (bonus > 0) {
         gained += bonus;
-        this._noteEconomy(playerId, CONVOY_BLOCKADES, convoyLogLine(bonus), { actor });
+        this._noteEconomy(playerId, CONVOY_BLOCKADES, `${who} ${convoyLogLine(bonus)}`, { actor });
       }
     }
     if (gained > 0) pState.ipcs += gained;

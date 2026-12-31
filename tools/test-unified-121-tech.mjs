@@ -243,7 +243,7 @@ console.log('=== Convoy Blockades starting grant pays and logs the owner ===');
   const before = gs.getIPCs(player.id);
   if (typeof gs._grantStartingTechFor === 'function') gs._grantStartingTechFor(player);
   const convoy = convoyBlockadeIpc(gs, player.id);
-  const income = logged.find((row) => String(row.message).startsWith('Convoy Blockades IPC Gained'));
+  const income = logged.find((row) => String(row.message).includes('Convoy Blockades IPC Gained'));
   check('a qualifying bridge pays the convoy amount at the Purchase grant',
     gs.hasTech(player.id, 'convoyBlockades')
     && convoy > 0
@@ -252,7 +252,8 @@ console.log('=== Convoy Blockades starting grant pays and logs the owner ===');
   check('the Convoy Blockades income row is logged for the owning seat',
     !!income
     && income.actorId === player.id
-    && income.message === `Convoy Blockades IPC Gained ${convoy}`,
+    && income.message.startsWith(`${player.name || player.id} `)
+    && income.message === `${player.name || player.id} Convoy Blockades IPC Gained ${convoy}`,
     { income, player: player.id, convoy, logged });
 }
 
@@ -297,7 +298,7 @@ console.log('=== starting-grant economy rows carry the owning actor ===');
       if (gs.getIPCs(player.id) <= 30) bad = { seed, ipcs: gs.getIPCs(player.id), logged };
     }
     if (want === 'convoyBlockades' && gs.hasTech(player.id, 'convoyBlockades')) sawConvoy = true;
-    const unowned = logged.filter((row) => row.actorId !== player.id);
+    const unowned = logged.filter((row) => row.actorId !== player.id || !String(row.message).startsWith(`${player.name || player.id} `));
     if (unowned.length) bad = { seed, unowned, logged };
     if (!logged.some((row) => String(row.message).includes('starts with') && row.actorId === player.id)) {
       bad = { seed, logged, reason: 'missing starting line' };
