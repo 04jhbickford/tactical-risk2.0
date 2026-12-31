@@ -1,4 +1,4 @@
-// V2.81.57-unified.122 — Advanced Cruiser Transports copy and two bombard shots.
+// V2.81.57-unified.123 — Advanced Cruiser Transports copy and two bombard shots.
 // Run: node tools/test-unified-118-cruiser-transports.mjs
 
 import { readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.122';
+const STAMP = 'V2.81.57-unified.123';
 const COPY = 'Each cruiser can now transport 1x ground unit (AA gun, tank, infantry, or artillery), and functions the same as a transport and follows all rules for transports. The cruiser still retains all abilities of a cruiser including shore bombardment, and acting as a combat naval unit. Cruisers now get two bombardment shots in each shore bombardment.';
 
 if (typeof globalThis.localStorage === 'undefined') {
@@ -105,7 +105,7 @@ function makeGs({ tech = true } = {}) {
 console.log('=== stamp and copy ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.122', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.123', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .118', html.includes(`content="${STAMP}"`));
   const info = resolveTechInfo('cruiserTransports', TECHNOLOGIES, { techSet: 'battleSphere' });

@@ -1,4 +1,4 @@
-// V2.81.57-unified.122 — side-pane log, deferred Industrial Espionage, Risk Cards copy.
+// V2.81.57-unified.123 — side-pane log, deferred Industrial Espionage, Risk Cards copy.
 // Run: node tools/test-unified-111-log-espionage-rules.mjs
 
 import { readFileSync } from 'node:fs';
@@ -57,7 +57,7 @@ const {
 const { PlayerPanel } = await import(pathToFileURL(join(root, 'src/ui/playerPanel.js')).href);
 const { promptEspionage } = await import(pathToFileURL(join(root, 'src/ui/espionagePrompt.js')).href);
 
-const STAMP = 'V2.81.57-unified.122';
+const STAMP = 'V2.81.57-unified.123';
 const RISK_COPY = 'Risk Cards: Earn a card when conquering at least one territory per turn. Trade sets for IPCs. A RISK set is three of a kind or one of each kind. RISKs must be traded in after a set number of turns.';
 let failures = 0;
 const check = (label, cond, extra) => {
@@ -140,14 +140,14 @@ function messages(entries) {
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.122', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.123', GAME_VERSION === STAMP);
   check('schema is 13 for deferred espionage', SCHEMA_VERSION === 13);
   check('index.html pins .111', [
-    'name="tr-game-version" content="V2.81.57-unified.122"',
-    "window.__TR_GAME_VERSION = 'V2.81.57-unified.122'",
-    "var LOCKED = 'V2.81.57-unified.122'",
-    'style.css?v=V2.81.57-unified.122',
-    'src/main.js?v=V2.81.57-unified.122',
+    'name="tr-game-version" content="V2.81.57-unified.123"',
+    "window.__TR_GAME_VERSION = 'V2.81.57-unified.123'",
+    "var LOCKED = 'V2.81.57-unified.123'",
+    'style.css?v=V2.81.57-unified.123',
+    'src/main.js?v=V2.81.57-unified.123',
   ].every((pin) => html.includes(pin)));
 }
 

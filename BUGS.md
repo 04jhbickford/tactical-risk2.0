@@ -2,6 +2,18 @@
 
 ---
 
+## 12.31.26 — Continent Values for IPC Bonus, online push-failure log
+
+Stamp `V2.81.57-unified.123`. Schema stays 13.
+
+New-game options add a slider labelled Continent Values for IPC Bonus, integer steps 1–5, default 3. Holding a continent pays that continent's land-territory count times the slider, on Classic, Classic-Beta, and Pacific. Income, the continent panel, tooltips, and AI continent valuation read the stamped bonus. The host's value is stored on game options for hotseat and online play. An old save with no slider keeps the catalog bonuses already on that map, including Classic Middle East at 18.
+
+The pre-.121 debug log from a non-active client showed `push_failed: version=undefined ... isActivePlayer=undefined`. On this build a client whose confirmed seat is another human still cannot push. A failed push now logs the real local version and active flag. Exhausted retries stop after the bounded attempt budget and keep the local turn.
+
+Reports 1588250852085211167 (robfox007) and 1588251263550750750 (dne44). Approved under standing rule t7642u.
+
+Receipt: `node tools/test-unified-123-continent-bonus.mjs`, `node tools/test-unified-123-push-failure.mjs`.
+
 ## 12.31.26 — AI stack screens, East Indies–Australia and Australia–New Zealand bridges
 
 Stamp `V2.81.57-unified.122`. Schema stays 13.

@@ -441,7 +441,10 @@ export class TerritoryTooltip {
     this.currentTerritory = territory;
     const t = territory;
     const isLand = !t.isWater;
-    const continent = isLand ? this.continentByTerritory[t.name] : null;
+    const liveContinents = this.gameState?.continents || this.continents;
+    const continent = isLand
+      ? (liveContinents || []).find((row) => (row.territories || []).includes(t.name)) || this.continentByTerritory[t.name]
+      : null;
     const edgeInspect = !!(inspect && isMobileShell());
     this.el.classList.toggle('territory-tooltip--edge', edgeInspect);
 

@@ -1,4 +1,4 @@
-// V2.81.57-unified.122 — six Core In-Game AI Gameplay Strategies,
+// V2.81.57-unified.123 — six Core In-Game AI Gameplay Strategies,
 // including capital defence at initial setup, on every difficulty.
 // Run: node tools/test-unified-119-ai-core-strategies.mjs
 
@@ -61,7 +61,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } =
   await import(pathToFileURL(join(root, 'src/state/gameState.js')).href);
 const gameOptions = await import(pathToFileURL(join(root, 'src/gameOptions.js')).href);
 
-const STAMP = 'V2.81.57-unified.122';
+const STAMP = 'V2.81.57-unified.123';
 const EXPECTED = [
   'During initial set up, place enough units in the capital to defend it from being taken first turn by opponents with their first turn units in nearby territories.',
   'Defend capital - if an enemy with a large force is one or two territories away from the capital, prioritize purchasing units for the capital for defense and counter attack. If a large enemy force is adjacent to your capital, consider a ‘Strafing Attack’ where you use all forces in the capital to attack, but retreat back to the capital after one round.',
@@ -90,14 +90,14 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.122', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.123', GAME_VERSION === STAMP);
 check('schema stays 13', SCHEMA_VERSION === 13);
 check('index.html pins .119', [
-  'name="tr-game-version" content="V2.81.57-unified.122"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.122'",
-  "var LOCKED = 'V2.81.57-unified.122'",
-  'style.css?v=V2.81.57-unified.122',
-  'src/main.js?v=V2.81.57-unified.122',
+  'name="tr-game-version" content="V2.81.57-unified.123"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.123'",
+  "var LOCKED = 'V2.81.57-unified.123'",
+  'style.css?v=V2.81.57-unified.123',
+  'src/main.js?v=V2.81.57-unified.123',
 ].every((pin) => html.includes(pin)));
 
 console.log('=== seven core strategies copy ===');

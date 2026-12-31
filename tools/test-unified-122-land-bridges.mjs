@@ -1,4 +1,4 @@
-// V2.81.57-unified.122 — East Indies–Australia and Australia–New Zealand
+// V2.81.57-unified.123 — East Indies–Australia and Australia–New Zealand
 // land bridges cross only the two named sea zones on Classic and Classic-Beta.
 // Run: node tools/test-unified-122-land-bridges.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.122';
+const STAMP = 'V2.81.57-unified.123';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();
@@ -118,7 +118,7 @@ const BRIDGES = [
 console.log('=== stamp ===');
 {
   const html = readFileSync(join(root, 'index.html'), 'utf8');
-  check('display stamp is V2.81.57-unified.122', GAME_VERSION === STAMP);
+  check('display stamp is V2.81.57-unified.123', GAME_VERSION === STAMP);
   check('schema stays 13', SCHEMA_VERSION === 13);
   check('index.html pins .122', [
     `name="tr-game-version" content="${STAMP}"`,

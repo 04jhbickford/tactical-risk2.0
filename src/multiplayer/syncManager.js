@@ -710,8 +710,10 @@ export class SyncManager {
         });
         const currentPlayer = this.gameState?.currentPlayer;
         this._notifyListeners('push_failed', {
+          version: this.localVersion,
           attemptedVersion: this.localVersion + 1,
           currentPlayerId: currentPlayer?.oderId ?? null,
+          isActivePlayer: this.checkIsActivePlayer(),
           phase: this.gameState?.turnPhase ?? null,
           attempt,
           willRetry: plan.action !== 'keep-local',
@@ -727,7 +729,10 @@ export class SyncManager {
           await this._reloadRemoteState({ force: true });
         }
         this._notifyListeners('push_exhausted', {
+          version: this.localVersion,
           attemptedVersion: this.localVersion + 1,
+          currentPlayerId: this.gameState?.currentPlayer?.oderId ?? null,
+          isActivePlayer: this.checkIsActivePlayer(),
           error: lastError?.message || String(lastError)
         });
         return false;

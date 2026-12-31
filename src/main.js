@@ -1843,9 +1843,9 @@ async function init() {
         confirmedSeat: data?.confirmedSeat,
         remoteSeat: data?.remoteSeat,
       } : {
-        version: data?.version,
+        version: data?.version ?? data?.attemptedVersion,
         currentPlayerId: data?.currentPlayerId,
-        isActivePlayer: data?.isActivePlayer
+        isActivePlayer: data?.isActivePlayer ?? syncManager.checkIsActivePlayer()
       });
 
       if (event === 'host_changed') {

@@ -1,4 +1,4 @@
-// V2.81.57-unified.122 — Core strategy 7: expensive stacks keep cheap screens
+// V2.81.57-unified.123 — Core strategy 7: expensive stacks keep cheap screens
 // on land and at sea, on every difficulty. Strategies 1–6 stay in force.
 // Run: node tools/test-unified-122-ai-stack-protection.mjs
 
@@ -64,7 +64,7 @@ const airLanding = await import(pathToFileURL(join(root, 'src/state/airLanding.j
 const preferProtectedAirLandingOption = airLanding.preferProtectedAirLandingOption
   || airLanding.preferAirLandingOption;
 
-const STAMP = 'V2.81.57-unified.122';
+const STAMP = 'V2.81.57-unified.123';
 const STRATEGY_7 = 'Do not leave more expensive units without the protection of inexpensive units for both ground and naval units. e.g. Base air units along with infantry to defend them.';
 const STRATEGY_1 = 'During initial set up, place enough units in the capital to defend it from being taken first turn by opponents with their first turn units in nearby territories.';
 
@@ -244,14 +244,14 @@ function escortedSea(gs) {
 }
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.122', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.123', GAME_VERSION === STAMP);
 check('schema stays 13', SCHEMA_VERSION === 13);
 check('index.html pins .122', [
-  'name="tr-game-version" content="V2.81.57-unified.122"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.122'",
-  "var LOCKED = 'V2.81.57-unified.122'",
-  'style.css?v=V2.81.57-unified.122',
-  'src/main.js?v=V2.81.57-unified.122',
+  'name="tr-game-version" content="V2.81.57-unified.123"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.123'",
+  "var LOCKED = 'V2.81.57-unified.123'",
+  'style.css?v=V2.81.57-unified.123',
+  'src/main.js?v=V2.81.57-unified.123',
 ].every((pin) => html.includes(pin)));
 
 console.log('=== strategy 7 copy ===');

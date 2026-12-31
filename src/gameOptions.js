@@ -72,12 +72,17 @@ export const DEFAULT_GAME_OPTIONS = Object.freeze({
   // Start with Random Tech is off until the host turns it on. A missing
   // field loads off, so an old save begins with no free technology.
   startWithRandomTech: false,
+  // Continent IPC bonus multiplier. A new game writes 3, so each continent
+  // pays its land-territory count times 3. A missing field is an old save
+  // and keeps the catalog bonus on that map. Schema stays 13.
+  continentIpcBonus: 3,
   // Null derives each count from the catalog, or from the legacy single
   // value. A map is one count per starting type.
   startingUnitCounts: null,
 });
 
 export const STARTING_IPC_VALUES = Object.freeze([40, 60, 80, 100, 120, 150]);
+export const CONTINENT_IPC_BONUS_VALUES = Object.freeze([1, 2, 3, 4, 5]);
 export const MAX_PLAYER_VALUES = Object.freeze([2, 3, 4, 5, 6, 7]);
 export const UNITS_PER_ROUND_VALUES = Object.freeze([3, 4, 5, 6, 7, 8, 9, 10]);
 export const STARTING_ARMY_VALUES = Object.freeze(['standard', 'light', 'heavy']);
@@ -259,6 +264,8 @@ export function normalizeGameOptions(raw, legacy = {}) {
   const randomTechRaw = src.startWithRandomTech !== undefined
     ? src.startWithRandomTech
     : old.startWithRandomTech;
+  const hasContinentBonus = src.continentIpcBonus !== undefined || old.continentIpcBonus !== undefined;
+  const continentBonusRaw = src.continentIpcBonus !== undefined ? src.continentIpcBonus : old.continentIpcBonus;
   const hasChoose = src.chooseTechnology !== undefined || old.chooseTechnology !== undefined;
   const chooseRaw = src.chooseTechnology !== undefined ? src.chooseTechnology : old.chooseTechnology;
   const hasGrant = src.garrisonGrant !== undefined || old.garrisonGrant !== undefined;
@@ -339,6 +346,15 @@ export function normalizeGameOptions(raw, legacy = {}) {
     // Absent on an in-progress save: that game still respawns a missing garrison.
     // A new game writes true and uses the purchase grant instead.
     ...(hasGrant ? { garrisonGrant: grantRaw === true } : {}),
+    // Absent on an in-progress save: keep that map's catalog continent bonuses.
+    // A new game writes 3. Do not fill it in here.
+    ...(hasContinentBonus ? {
+      continentIpcBonus: pickNumber(
+        continentBonusRaw,
+        CONTINENT_IPC_BONUS_VALUES,
+        DEFAULT_GAME_OPTIONS.continentIpcBonus,
+      ),
+    } : {}),
   };
 }
 
@@ -361,8 +377,51 @@ export function stampFreshGameOptions(gameState, raw) {
   } else if (!Object.prototype.hasOwnProperty.call(next, 'garrisonGrant')) {
     next.garrisonGrant = true;
   }
+  if (Object.prototype.hasOwnProperty.call(src, 'continentIpcBonus')) {
+    next.continentIpcBonus = pickNumber(
+      src.continentIpcBonus,
+      CONTINENT_IPC_BONUS_VALUES,
+      DEFAULT_GAME_OPTIONS.continentIpcBonus,
+    );
+  } else if (!Object.prototype.hasOwnProperty.call(next, 'continentIpcBonus')) {
+    next.continentIpcBonus = DEFAULT_GAME_OPTIONS.continentIpcBonus;
+  }
   gameState.gameOptions = next;
   return gameState;
+}
+
+/** Land territories that make up the continent. Sea zones are not counted. */
+export function continentLandTerritoryCount(continent, territoryByName = null) {
+  const names = Array.isArray(continent?.territories) ? continent.territories : [];
+  if (!territoryByName || typeof territoryByName !== 'object') return names.length;
+  let count = 0;
+  for (const name of names) {
+    const territory = territoryByName[name];
+    if (territory?.isWater) continue;
+    count += 1;
+  }
+  return count;
+}
+
+/**
+ * Continent IPC bonus. When the host set Continent Values for IPC Bonus,
+ * the bonus is land-territory count times that slider. An old save with
+ * no setting keeps the catalog bonus.
+ */
+export function continentIpcBonusValue(continent, gameOptions, territoryByName = null) {
+  const slider = gameOptions?.continentIpcBonus;
+  if (slider == null || slider === '') return Number(continent?.bonus) || 0;
+  const n = pickNumber(slider, CONTINENT_IPC_BONUS_VALUES, DEFAULT_GAME_OPTIONS.continentIpcBonus);
+  return continentLandTerritoryCount(continent, territoryByName) * n;
+}
+
+/** Clone continents and stamp the bonus the current game actually pays. */
+export function continentsWithIpcBonus(continents, gameOptions, territoryByName = null) {
+  return (continents || []).map((continent) => ({
+    ...continent,
+    territories: [...(continent.territories || [])],
+    bonus: continentIpcBonusValue(continent, gameOptions, territoryByName),
+  }));
 }
 
 /** True when a breakthrough is chosen. A missing key is an old save and stays pick. */
@@ -573,7 +632,8 @@ export function isStandardRules(raw, legacy) {
     && o.startingUnits == null
     && !startingUnitCountsAreCustom(o)
     && o.alwaysOnAA !== true
-    && o.startWithRandomTech !== true;
+    && o.startWithRandomTech !== true
+    && (o.continentIpcBonus == null || o.continentIpcBonus === DEFAULT_GAME_OPTIONS.continentIpcBonus);
 }
 
 /** Live summary. Standard rules, or "Custom: Heavy army, 8 per round, no land bridges". */
@@ -618,6 +678,9 @@ export function describe(raw, legacy) {
   }
   if (o.alwaysOnAA) parts.push('Always On AA');
   if (o.startWithRandomTech) parts.push('start with random tech');
+  if (o.continentIpcBonus != null && o.continentIpcBonus !== DEFAULT_GAME_OPTIONS.continentIpcBonus) {
+    parts.push(`continent bonus ×${o.continentIpcBonus}`);
+  }
   if (o.startingUnits != null) parts.push(`starting units ${o.startingUnits}`);
   else if (startingUnitCountsAreCustom(o)) parts.push('chosen starting units');
   if (parts.length === 0) return 'Standard rules';
@@ -680,6 +743,7 @@ export const PROTECTED_OPTION_KEYS = Object.freeze([
   'startingUnits',
   'startingUnitsEnabled',
   'startingUnitCounts',
+  'continentIpcBonus',
 ]);
 
 export function protectedGameOptions(raw) {

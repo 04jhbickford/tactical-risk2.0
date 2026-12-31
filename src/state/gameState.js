@@ -74,6 +74,7 @@ import {
   nonCapitalIpcOverride,
   choosesTechnology,
   clampStartingUnitOptions,
+  continentsWithIpcBonus,
   normalizeGameOptions,
   resolvedStartingUnits,
   stampFreshGameOptions,
@@ -654,6 +655,7 @@ export class GameState {
     this.setup = setup;
     this.territories = territories;
     this.continents = continents;
+    this._continentCatalog = continents;
     this.gameMode = null;
     this.alliancesEnabled = false;
     this.teamsEnabled = false;
@@ -1111,9 +1113,23 @@ export class GameState {
     }
 
     stampFreshGameOptions(this, options.gameOptions);
+    this._syncContinentIpcBonuses();
     this._ensureBoardTerritorySlots();
     this._notify();
     this._resetLedgerBaseline();
+  }
+
+  // Stamp each continent bonus from the host slider. An old save with no
+  // slider keeps the catalog bonus copied from the map file.
+  _syncContinentIpcBonuses() {
+    const catalog = this._continentCatalog || this.continents || [];
+    this.continents = continentsWithIpcBonus(catalog, this.gameOptions, this.territoryByName);
+    this.continentByTerritory = {};
+    for (const continent of this.continents || []) {
+      for (const name of continent.territories || []) {
+        this.continentByTerritory[name] = continent;
+      }
+    }
   }
 
   _resetLedgerBaseline() {
@@ -1244,7 +1260,10 @@ export class GameState {
     const board = getBoard(mapId);
     if (!board?.territories) return false;
     this.territories = board.territories;
-    if (board.continents) this.continents = board.continents;
+    if (board.continents) {
+      this._continentCatalog = board.continents;
+      this.continents = board.continents;
+    }
     if (board.setup) this.setup = board.setup;
     this.territoryByName = {};
     this.landTerritories = [];
@@ -1253,12 +1272,7 @@ export class GameState {
       if (!t.isWater && !t.impassable) this.landTerritories.push(t);
     }
     this._ensureBoardTerritorySlots();
-    this.continentByTerritory = {};
-    for (const c of this.continents || []) {
-      for (const tName of c.territories || []) {
-        this.continentByTerritory[tName] = c;
-      }
-    }
+    this._syncContinentIpcBonuses();
     return true;
   }
 
@@ -11250,6 +11264,7 @@ export class GameState {
     this.gameOptions = clampStartingUnitOptions(data.gameOptions, {
       teamsEnabled: this.teamsEnabled,
     });
+    this._syncContinentIpcBonuses();
     for (const playerId of Object.keys(this.playerTechs || {})) {
       this._ensurePlayerTechs(playerId);
     }

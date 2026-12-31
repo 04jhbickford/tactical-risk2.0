@@ -4,6 +4,7 @@
 
 import {
   DEFAULT_GAME_OPTIONS,
+  CONTINENT_IPC_BONUS_VALUES,
   STARTING_IPC_VALUES,
   DIRECT_TECH_IPC_COST,
   clampMaxPlayers,
@@ -103,6 +104,17 @@ function sliderHtml(name, value, max, editable, label) {
     <span class="go-slider">
       <input type="range" class="go-slider-input" data-go="${name}" id="go-${name}" min="-1" max="${max}" value="${stored}" aria-label="${esc(label)}" aria-valuemin="-1" aria-valuemax="${max}" aria-valuenow="${stored}" aria-valuetext="${esc(readout)}" ${editable ? '' : 'disabled'}>
       <span class="go-slider-readout" data-go-readout="${name}">${esc(readout)}</span>
+    </span>`;
+}
+
+function continentBonusSlider(value, editable) {
+  const stored = CONTINENT_IPC_BONUS_VALUES.includes(Number(value))
+    ? Number(value)
+    : DEFAULT_GAME_OPTIONS.continentIpcBonus;
+  return `
+    <span class="go-slider">
+      <input type="range" class="go-slider-input" data-go="continentIpcBonus" id="go-continentIpcBonus" min="1" max="5" step="1" value="${stored}" aria-label="Continent Values for IPC Bonus" aria-valuemin="1" aria-valuemax="5" aria-valuenow="${stored}" aria-valuetext="${stored}" ${editable ? '' : 'disabled'}>
+      <span class="go-slider-readout" data-go-readout="continentIpcBonus">${stored}</span>
     </span>`;
 }
 
@@ -274,6 +286,10 @@ function rowsHtml(options, { editable, teamsToggleId, teamsToggleClass, draftMod
         <span class="go-label">Purchased factory</span>
         ${shownValue(editable, sliderHtml('purchasedFactoryOutput', o.purchasedFactoryOutput, 50, editable, 'Purchased factory'), o.purchasedFactoryOutput == null ? '5' : String(o.purchasedFactoryOutput))}
       </div>
+      <div class="go-row" title="Holding a continent pays this number times that continent's land territories.">
+        <span class="go-label">Continent Values for IPC Bonus</span>
+        ${shownValue(editable, continentBonusSlider(o.continentIpcBonus, editable), String(o.continentIpcBonus ?? DEFAULT_GAME_OPTIONS.continentIpcBonus))}
+      </div>
     </div>
     <div class="go-group">
       <h3 class="go-group-label">Players</h3>
@@ -439,6 +455,12 @@ export function readGameOptionsFrom(root) {
       const known = set === TECH_SET_CLASSIC || set === TECH_SET_EXPANDED || set === TECH_SET_BATTLE_SPHERE;
       if (!known) return false;
       return flag('startWithRandomTech');
+    })(),
+    continentIpcBonus: (() => {
+      const el = valueOf('continentIpcBonus');
+      if (!el || el.type !== 'range') return undefined;
+      const n = Number(el.value);
+      return Number.isFinite(n) ? n : DEFAULT_GAME_OPTIONS.continentIpcBonus;
     })(),
   });
 }
@@ -620,6 +642,15 @@ export function bindGameOptions(root, { onChange, onToggle, onMapChange } = {}) 
         el.setAttribute('aria-valuetext', readout);
         const label = panel.querySelector(`[data-go-readout="${name}"]`);
         if (label) label.textContent = readout;
+      }
+      const continentSlider = panel.querySelector('[data-go="continentIpcBonus"]');
+      if (continentSlider) {
+        const shown = String(DEFAULT_GAME_OPTIONS.continentIpcBonus);
+        continentSlider.value = shown;
+        continentSlider.setAttribute('aria-valuenow', shown);
+        continentSlider.setAttribute('aria-valuetext', shown);
+        const label = panel.querySelector('[data-go-readout="continentIpcBonus"]');
+        if (label) label.textContent = shown;
       }
       emit(next);
     }

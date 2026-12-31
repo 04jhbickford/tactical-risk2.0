@@ -3288,10 +3288,11 @@ export class PlayerPanel {
         <div class="pp-stat-header">🌍 Continent Control</div>
         <div class="pp-continent-table-all">`;
 
-    if (this.continents && this.continents.length > 0) {
+    const continents = this.gameState?.continents || this.continents;
+    if (continents && continents.length > 0) {
       const players = this.gameState.getPlayers?.() || [];
 
-      for (const continent of this.continents) {
+      for (const continent of continents) {
         const total = continent.territories.length;
 
         // Get ownership breakdown for all players

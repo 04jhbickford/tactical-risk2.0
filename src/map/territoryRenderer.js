@@ -698,7 +698,7 @@ export class TerritoryRenderer {
       'North America': { x: 550, y: 450 },  // Centered on US, away from Alaska
     };
 
-    for (const continent of this.continents) {
+    for (const continent of (this.gameState?.continents || this.continents)) {
       // Use override if available, otherwise calculate center
       let cx, cy;
       if (LABEL_OVERRIDES[continent.name]) {
