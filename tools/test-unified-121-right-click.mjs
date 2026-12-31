@@ -1,4 +1,4 @@
-// V2.81.57-unified.121 — reachable right-click stages a pending move.
+// V2.81.57-unified.122 — reachable right-click stages a pending move.
 // Run: node tools/test-unified-121-right-click.mjs
 
 import { readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.121';
+const STAMP = 'V2.81.57-unified.122';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();

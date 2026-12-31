@@ -1,4 +1,4 @@
-// V2.81.57-unified.121 — six Core In-Game AI Gameplay Strategies,
+// V2.81.57-unified.122 — six Core In-Game AI Gameplay Strategies,
 // including capital defence at initial setup, on every difficulty.
 // Run: node tools/test-unified-119-ai-core-strategies.mjs
 
@@ -61,7 +61,7 @@ const { GameState, GAME_PHASES, TURN_PHASES } =
   await import(pathToFileURL(join(root, 'src/state/gameState.js')).href);
 const gameOptions = await import(pathToFileURL(join(root, 'src/gameOptions.js')).href);
 
-const STAMP = 'V2.81.57-unified.121';
+const STAMP = 'V2.81.57-unified.122';
 const EXPECTED = [
   'During initial set up, place enough units in the capital to defend it from being taken first turn by opponents with their first turn units in nearby territories.',
   'Defend capital - if an enemy with a large force is one or two territories away from the capital, prioritize purchasing units for the capital for defense and counter attack. If a large enemy force is adjacent to your capital, consider a ‘Strafing Attack’ where you use all forces in the capital to attack, but retreat back to the capital after one round.',
@@ -90,23 +90,23 @@ AIController.prototype._delay = async function silent() {};
 AIController.prototype._getActionDelay = function noDelay() { return 0; };
 
 console.log('=== stamp ===');
-check('display stamp is V2.81.57-unified.121', GAME_VERSION === STAMP);
+check('display stamp is V2.81.57-unified.122', GAME_VERSION === STAMP);
 check('schema stays 13', SCHEMA_VERSION === 13);
 check('index.html pins .119', [
-  'name="tr-game-version" content="V2.81.57-unified.121"',
-  "window.__TR_GAME_VERSION = 'V2.81.57-unified.121'",
-  "var LOCKED = 'V2.81.57-unified.121'",
-  'style.css?v=V2.81.57-unified.121',
-  'src/main.js?v=V2.81.57-unified.121',
+  'name="tr-game-version" content="V2.81.57-unified.122"',
+  "window.__TR_GAME_VERSION = 'V2.81.57-unified.122'",
+  "var LOCKED = 'V2.81.57-unified.122'",
+  'style.css?v=V2.81.57-unified.122',
+  'src/main.js?v=V2.81.57-unified.122',
 ].every((pin) => html.includes(pin)));
 
-console.log('=== six core strategies copy ===');
+console.log('=== seven core strategies copy ===');
 const model = inGameAiRulesModel();
 const panel = inGameAiPanelHtml(model);
 check('core title is present', model.coreTitle === CORE_IN_GAME_AI_STRATEGIES_TITLE
   && panel.includes(CORE_IN_GAME_AI_STRATEGIES_TITLE));
-check('exactly six core strategies in the tester order',
-  CORE_IN_GAME_AI_STRATEGIES.length === 6
+check('the original six core strategies stay in the tester order',
+  CORE_IN_GAME_AI_STRATEGIES.length === 7
   && EXPECTED.every((line, index) => CORE_IN_GAME_AI_STRATEGIES[index] === line));
 check('panel lists the six points in order',
   EXPECTED.every((line) => panel.includes(line))
@@ -122,12 +122,12 @@ check('each difficulty still follows the core strategies',
   ['Easier', 'Medium', 'Harder', 'Hardest'].every((name) => panel.includes(name))
   && (panel.match(/Follows Core In-Game AI Gameplay Strategies/g) || []).length === 4);
 
-console.log('=== every difficulty applies all six core strategies ===');
-check('core strategy ids are the six gameplay jobs',
-  CORE_STRATEGY_IDS.join(',') === 'setupCapitalDefense,defendCapital,recaptureCapital,claimContinents,denyContinents,repairFactories');
+console.log('=== every difficulty applies all seven core strategies ===');
+check('core strategy ids are the seven gameplay jobs',
+  CORE_STRATEGY_IDS.join(',') === 'setupCapitalDefense,defendCapital,recaptureCapital,claimContinents,denyContinents,repairFactories,protectExpensiveUnits');
 for (const level of AI_LEVEL_ORDER) {
   const knobs = difficultyKnobs(level);
-  check(`${level} knobs include all six core strategies`,
+  check(`${level} knobs include all seven core strategies`,
     CORE_STRATEGY_IDS.every((id) => knobs[id] === true),
     JSON.stringify(knobs));
 }

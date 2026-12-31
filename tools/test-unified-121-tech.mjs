@@ -1,4 +1,4 @@
-// V2.81.57-unified.121 — owned tech cannot be researched again; start tech
+// V2.81.57-unified.122 — owned tech cannot be researched again; start tech
 // grants once at turn-1 Purchase and the effect applies.
 // Run: node tools/test-unified-121-tech.mjs
 
@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const STAMP = 'V2.81.57-unified.121';
+const STAMP = 'V2.81.57-unified.122';
 
 if (typeof globalThis.localStorage === 'undefined') {
   const mem = new Map();

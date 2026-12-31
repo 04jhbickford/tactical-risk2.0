@@ -28,6 +28,7 @@ import {
   isAirUnitType,
   markPendingAirLandingsApplied,
   preferAirLandingOption,
+  preferProtectedAirLandingOption,
   takeAirUnitsFromTerritory,
   unappliedLandingPlan,
   upsertPendingAirLanding,
@@ -2191,8 +2192,9 @@ export class GameState {
 
   // The sea zones a land bridge crosses: every zone on a shortest sea
   // route between a zone touching one end and a zone touching the other.
-  // Kenya-Rhodesia–Madagascar is Mozambique only; East Indies–Australia
-  // is East Indies, North Australia, and West Australia.
+  // Kenya-Rhodesia–Madagascar is Mozambique only.
+  // East Indies–Australia is East Indies Sea Zone and West Australia Sea Zone.
+  // Australia–New Zealand is South Australia Sea Zone and New Zealand Sea Zone.
   // Brazil–French West Africa is South Brazil and West Africa only.
   // Hawaiian Islands–West US is Hawaii and West US only.
   // When two shortest routes have the same length, the drawn stroke
@@ -6524,7 +6526,7 @@ export class GameState {
       while (left > 0 && guard++ < 40) {
         const options = (this.getAirLandingOptions(combatTerritory, unit.type, unitDefs) || [])
           .filter((opt) => airMayUseLandingOption(unit.type, opt));
-        const choice = preferAirLandingOption(options);
+        const choice = this._preferAiAirLanding(options);
         if (!choice?.territory) {
           const origin = this.units[combatTerritory] || [];
           const taken = takeAirUnitsFromTerritory(origin, {
@@ -10491,7 +10493,7 @@ export class GameState {
           const options = (this.getAirLandingOptions(name, unit.type, unitDefs, {
             allowFreshMove: true,
           }) || []).filter((opt) => opt.territory && opt.territory !== name);
-          const choice = preferAirLandingOption(options);
+          const choice = this._preferAiAirLanding(options);
           if (!choice?.territory) {
             const origin = this.units[name] || [];
             crashed += takeAirUnitsFromTerritory(origin, {
@@ -10555,7 +10557,7 @@ export class GameState {
         const options = this.getAirLandingOptions(group.territory, group.type, unitDefs, {
           allowFreshMove: true,
         }) || [];
-        const choice = preferAirLandingOption(options);
+        const choice = this._preferAiAirLanding(options);
         const sameHex = choice?.territory === group.territory;
         if (!choice?.territory || (sameHex && !choice.isCarrier)) {
           // No legal landing. Park the aircraft for the end-of-NCM check.
@@ -10645,6 +10647,14 @@ export class GameState {
     }
   }
 
+  _preferAiAirLanding(options) {
+    const player = this.currentPlayer;
+    if (player?.isAI) {
+      return preferProtectedAirLandingOption(options, this, player.id);
+    }
+    return preferAirLandingOption(options);
+  }
+
   // Host AI turn: fly aircraft that are still airborne to the nearest
   // legal landing. No legal spot stays on the board until the end of
   // non-combat destroys it. Every map uses this path.
@@ -10674,7 +10684,7 @@ export class GameState {
             movementUsed: group.movementUsed,
           }) || [])
             .filter((opt) => opt?.territory && (opt.territory !== name || opt.isCarrier));
-          const choice = preferAirLandingOption(options);
+          const choice = this._preferAiAirLanding(options);
           if (!choice?.territory) break;
           const applied = applyAirLandingPlan({
             units: this.units,
