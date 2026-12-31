@@ -50,7 +50,10 @@ export class Sidebar {
 
     const t = territory;
     const isLand = !t.isWater;
-    const continent = isLand ? this.continentByTerritory[t.name] : null;
+    const continents = this.gameState?.continents || this.continents;
+    const continent = isLand
+      ? (continents || []).find((row) => (row.territories || []).includes(t.name)) || this.continentByTerritory[t.name]
+      : null;
 
     let html = `<div class="sb-name">${t.name}</div>`;
 

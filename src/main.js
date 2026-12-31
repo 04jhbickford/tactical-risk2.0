@@ -166,6 +166,7 @@ import { localDiceGameId, setDiceSessionProvider } from './stats/diceTracker.js'
 import { getAuthManager } from './multiplayer/auth.js';
 import { getLobbyManager } from './multiplayer/lobbyManager.js';
 import { createSyncManager } from './multiplayer/syncManager.js';
+import { syncDebugLogDetails } from './multiplayer/syncDebugLog.js';
 import { leaveGame, isAllResignDeleteFailure, retryDeleteFinishedGame } from './multiplayer/surrender.js';
 import {
   applySurrenderToState,
@@ -1836,17 +1837,15 @@ async function init() {
     syncManager.subscribe(async (event, data) => {
       // Log all sync events to debug tab
       playerPanel.logSyncEvent(event, event === 'push_stale_blocked' ? {
-        localVersion: data?.localVersion,
+        version: data?.localVersion ?? syncManager.localVersion,
+        localVersion: data?.localVersion ?? syncManager.localVersion,
         remoteVersion: data?.remoteVersion,
         localSeq: data?.localSeq,
         remoteSeq: data?.remoteSeq,
         confirmedSeat: data?.confirmedSeat,
         remoteSeat: data?.remoteSeat,
-      } : {
-        version: data?.version,
-        currentPlayerId: data?.currentPlayerId,
-        isActivePlayer: data?.isActivePlayer
-      });
+        isActivePlayer: data?.isActivePlayer ?? syncManager.checkIsActivePlayer(),
+      } : syncDebugLogDetails(event, data, syncManager));
 
       if (event === 'host_changed') {
         const next = applyLiveHostHandoff({

@@ -151,7 +151,7 @@ export class ContinentPanel {
           <div class="continent-list">
     `;
 
-    for (const continent of this.continents) {
+    for (const continent of (this.gameState?.continents || this.continents)) {
       const controller = this._getController(continent);
       const controllerName = controller ? controller.name : 'Contested';
       const controllerColor = controller ? controller.color : '#555';
@@ -294,7 +294,7 @@ export class ContinentPanel {
 
   _getControlledContinents(playerId) {
     const controlled = [];
-    for (const continent of this.continents) {
+    for (const continent of (this.gameState?.continents || this.continents)) {
       const controller = this._getController(continent);
       if (controller && controller.id === playerId) {
         controlled.push(continent);

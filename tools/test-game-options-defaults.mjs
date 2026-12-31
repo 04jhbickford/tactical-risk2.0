@@ -125,12 +125,13 @@ check(
 );
 {
   const saved = normalizeGameOptions(withDefaults.gameOptions);
-  const { chooseTechnology, garrisonGrant, ...rest } = saved;
+  const { chooseTechnology, garrisonGrant, continentIpcBonus, ...rest } = saved;
   check(
     'saved defaults are today\'s rules',
     JSON.stringify(rest) === JSON.stringify(normalizeGameOptions(null))
     && chooseTechnology === false
-    && garrisonGrant === true,
+    && garrisonGrant === true
+    && continentIpcBonus === 3,
   );
 }
 
